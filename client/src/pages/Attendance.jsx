@@ -292,7 +292,7 @@ export default function Attendance() {
                       padding: '12px 14px',
                       fontFamily: 'monospace',
                     }}
-                    placeholder={`Enter ${labels.memberSingular.toLowerCase()} phone or barcode (e.g. 9876543210)`}
+                    placeholder={`Enter ${labels.memberSingular.toLowerCase()} phone, ID or barcode (e.g. 9876543210 / MBR-123456)`}
                     value={scanCode}
                     onChange={(e) => setScanCode(e.target.value)}
                     autoFocus

@@ -80,7 +80,7 @@ export default function Students() {
           <Search size={16} />
           <input
             className="input"
-            placeholder={`Search by ${labels.memberSingular.toLowerCase()}, ${labels.contactPersonLabel.toLowerCase()} or phone…`}
+            placeholder={`Search by ${labels.memberSingular.toLowerCase()}, ID, ${labels.contactPersonLabel.toLowerCase()} or phone…`}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
