@@ -127,6 +127,7 @@ function fmtTime(d) {
 function initials(name) {
   return (name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 }
+const dayCount = (n) => `${n} day${Number(n) === 1 ? '' : 's'}`;
 function planLabel(plan) {
   return plan ? plan[0].toUpperCase() + plan.slice(1) : '—';
 }
@@ -184,7 +185,7 @@ const money = (show, v) => (show ? `₹${(v || 0).toLocaleString('en-IN')}` : '�
 function EyeToggle({ show, onToggle, style }) {
   return (
     <button
-      type="button" className="eye-toggle" style={style}
+      type="button" className={`eye-toggle${show ? ' is-on' : ''}`} style={style} title={show ? 'Amounts visible — tap to hide' : 'Amounts hidden — tap to show'}
       aria-label={show ? 'Hide amounts' : 'Show amounts'} aria-pressed={show}
       onClick={(e) => { e.stopPropagation(); onToggle(); }}
     ><Ic name={show ? 'eyeOff' : 'eye'} /></button>
@@ -224,7 +225,7 @@ function Barcode({ value, height = 44, dark = '#141a2c' }) {
   const width = x + 9;
   return (
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Member ID barcode ${text}`}
-      style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="none">
+      style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="xMidYMid meet">
       <rect x={0} y={0} width={width} height={height} fill="#f4f6fc" />
       {rects}
     </svg>
@@ -300,16 +301,17 @@ function InstallHint() {
 
 /* ---------------- Toast + bottom sheet (prototype) ---------------- */
 function useToast() {
-  const [msg, setMsg] = useState('');
+  const [toastState, setToastState] = useState({ msg: '', type: 'success' });
   const timer = useRef(null);
-  const toast = useCallback((m) => {
-    setMsg(m);
+  const toast = useCallback((m, type = 'success') => {
+    setToastState({ msg: m, type });
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMsg(''), 2600);
+    timer.current = setTimeout(() => setToastState((t) => ({ ...t, msg: '' })), 3200);
   }, []);
+  const { msg, type } = toastState;
   const node = (
-    <div className={`toast${msg ? ' show' : ''}`} role="status" aria-live="polite">
-      <Ic name="check" /><span>{msg}</span>
+    <div className={`toast toast-${type}${msg ? ' show' : ''}`} role={type === 'error' ? 'alert' : 'status'} aria-live="polite">
+      <Ic name={type === 'error' ? 'x' : type === 'info' ? 'alert' : 'check'} /><span>{msg}</span>
     </div>
   );
   return [toast, node];
@@ -319,6 +321,11 @@ function Sheet({ sheet, close }) {
   const open = !!sheet;
   const sheetRef = useRef(null);
   const returnFocusRef = useRef(null);
+  const [lastSheet, setLastSheet] = useState(null);
+  const [dragY, setDragY] = useState(0);
+  const dragRef = useRef(null);
+  useEffect(() => { if (sheet) { setLastSheet(sheet); setDragY(0); } }, [sheet]);
+  const shown = sheet || lastSheet;
   useEffect(() => {
     if (!open) return undefined;
     returnFocusRef.current = document.activeElement;
@@ -338,25 +345,37 @@ function Sheet({ sheet, close }) {
       }
     };
     document.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden'; // no scroll-chaining behind sheet
+    if (node) node.scrollTop = 0;
     return () => {
       clearTimeout(t);
       document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
       returnFocusRef.current?.focus?.();
     };
   }, [open, close]);
   return (
     <>
       <div className={`sheet-backdrop${open ? ' show' : ''}`} onClick={close} />
-      <div ref={sheetRef} className={`sheet${open ? ' show' : ''}`} role="dialog" aria-modal="true" aria-hidden={!open} aria-label={sheet?.title}>
-        <div className="grab" />
-        {sheet && (
+      <div ref={sheetRef} className={`sheet${open ? ' show' : ''}${dragY ? ' dragging' : ''}`}
+        style={dragY ? { transform: `translate(-50%, ${dragY}px)` } : undefined}
+        role="dialog" aria-modal="true" aria-hidden={!open} aria-label={shown?.title}>
+        <div className="grab" role="button" aria-label="Drag down or tap to close" tabIndex={open ? 0 : -1}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); close(); } }}
+          onPointerDown={(e) => { dragRef.current = { y: e.clientY, moved: false }; e.currentTarget.setPointerCapture?.(e.pointerId); }}
+          onPointerMove={(e) => { if (dragRef.current) { const dy = Math.max(0, e.clientY - dragRef.current.y); if (dy > 4) dragRef.current.moved = true; setDragY(dy); } }}
+          onPointerUp={() => { const d = dragRef.current; dragRef.current = null; if (!d?.moved || dragY > 90) close(); setDragY(0); }}
+          onPointerCancel={() => { dragRef.current = null; setDragY(0); }} />
+        <button type="button" className="sheet-close" aria-label="Close" onClick={close}><Ic name="x" /></button>
+        {shown && (
           <>
-            <div className={`sheet-icon ${sheet.tone || 'green'}`}><Ic name={sheet.icon || 'check'} /></div>
-            <h3>{sheet.title}</h3>
-            <div className="sheet-body">{sheet.body}</div>
-            {sheet.extra}
+            <div className={`sheet-icon ${shown.tone || 'green'}`}><Ic name={shown.icon || 'check'} /></div>
+            <h3>{shown.title}</h3>
+            <div className="sheet-body">{shown.body}</div>
+            {shown.extra}
             <div className="sheet-actions">
-              {(sheet.actions || [{ label: 'Done', primary: true }]).map((a, i) => (
+              {(shown.actions || [{ label: 'Done', primary: true }]).map((a, i) => (
                 <button
                   key={i} type="button" className={a.primary ? 'btn-primary' : 'btn-ghost'}
                   disabled={a.disabled}
@@ -404,6 +423,7 @@ function PinDots({ pin, total = 4, shake }) {
 /* ---------------- Login (prototype screen) ---------------- */
 
 // Member routes only: lock viewport zoom (restored on unmount so landing/admin keep a11y zoom).
+// H5 wontfix-owner: zoom-lock is owner-requested for the member PWA; do not remove.
 function useMemberViewportLock() {
   useEffect(() => {
     const meta = document.querySelector('meta[name="viewport"]');
@@ -610,7 +630,7 @@ export function MemberLogin() {
                   id="login-id" type="text" inputMode="text" autoComplete="username"
                   autoCapitalize="characters" autoCorrect="off" spellCheck={false}
                   value={identifier} onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Mobile number or Member ID (e.g. TIC57)"
+                  placeholder="Mobile number or Member ID"
                   readOnly={setupMode} aria-readonly={setupMode}
                 />
               </div>
@@ -644,7 +664,7 @@ export function MemberLogin() {
                 </label>
               )}
 
-              <p className="pin-label">{pinLabel}</p>
+              <p className="pin-label">{busy && <span className="pin-spinner" aria-hidden="true" />}{pinLabel}</p>
               <PinDots pin={activePin} shake={shake} />
               <PinPad pin={activePin} setPin={setActivePin} busy={busy} onSubmit={() => submit(activePin)} />
 
@@ -688,7 +708,7 @@ const NAV = [
   { id: 'payments', label: 'Payments', icon: 'card' },
   { id: 'profile', label: 'Profile', icon: 'user' },
 ];
-const NAV_FOR = { home: 'home', attendance: 'attendance', scan: 'scan', payments: 'payments', profile: 'profile', diet: 'home', notices: 'home' };
+const NAV_FOR = { home: 'home', attendance: 'attendance', scan: 'scan', payments: 'payments', profile: 'profile', diet: null, notices: null };
 
 const TAB_IDS = ['home', 'attendance', 'scan', 'payments', 'profile', 'diet', 'notices'];
 export function MemberHome() {
@@ -722,6 +742,7 @@ export function MemberHome() {
   const [payments, setPayments] = useState([]);
   const [support, setSupport] = useState(null);
   const [notices, setNotices] = useState([]);
+  const [dataErrors, setDataErrors] = useState({});
   const [sheet, setSheet] = useState(null);
   const [toast, toastNode] = useToast();
   const tokenRef = useRef(memoryToken);
@@ -745,8 +766,12 @@ export function MemberHome() {
     if (p.status === 'fulfilled') setPayments(p.value.payments || []);
     if (sup.status === 'fulfilled') setSupport(sup.value);
     if (not.status === 'fulfilled') setNotices(Array.isArray(not.value.notices) ? not.value.notices : []);
+    setDataErrors({
+      attendance: a.status === 'rejected', payments: p.status === 'rejected',
+      support: sup.status === 'rejected', notices: not.status === 'rejected',
+    });
     if ([a, p, sup, not].some((r) => r.status === 'rejected' && !isAuthError(r.reason))) {
-      toast('Some details could not load — pull back later or reopen the app.');
+      toast('Some details could not load. Check your connection and reopen the app.', 'error');
     }
   }, [toast]);
 
@@ -840,7 +865,7 @@ export function MemberHome() {
     };
   }, [load, boot]);
 
-  const ctx = { member, summary, attendance, payments, support, notices, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
+  const ctx = { member, summary, attendance, payments, support, notices, dataErrors, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
 
   async function logout() {
     // Always clear local state and go to login, even if the server call
@@ -949,7 +974,7 @@ function isStaleOpenVisit(a) {
     && (Date.now() - new Date(a.checkIn).getTime() > 12 * 60 * 60 * 1000);
 }
 
-function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggleAmounts }) {
+function HomeTab({ member, summary, attendance, notices, go, setSheet, showAmounts, toggleAmounts }) {
   const st = statusOf(member);
   const start = member.subscriptionStart ? new Date(member.subscriptionStart) : null;
   const end = member.subscriptionEnd ? new Date(member.subscriptionEnd) : null;
@@ -978,15 +1003,16 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
           <p className="gym">{member.workspace?.name}</p>
           <h2>Namaste, {member.name?.split(' ')[0]}</h2>
         </div>
-        <button type="button" className="icon-btn" aria-label="Notices" onClick={() => go('notices')}>
+        <button type="button" className="icon-btn" aria-label={notices?.length ? `Notices, ${notices.length} announcement${notices.length === 1 ? '' : 's'}` : 'Notices'} onClick={() => go('notices')}>
           <Ic name="bell" />
+          {(notices?.length > 0 || (member.daysLeft !== null && member.daysLeft <= 30)) && <span className="badge" aria-hidden="true" />}
         </button>
       </div>
 
       <div className="member-card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <span className={`pill ${st.pill}`}><span className="dot" />{st.card}</span>
-          <span className="pill amber">{member.expired ? 'Renew to continue' : member.daysLeft !== null ? `${member.daysLeft} days left` : ''}</span>
+          <span className="pill amber">{member.expired ? 'Renew to continue' : member.daysLeft !== null ? `${dayCount(member.daysLeft)} left` : ''}</span>
         </div>
         <p className="plan">{planLabel(member.plan)}{member.plan && !/plan/i.test(member.plan) ? '' : ''}</p>
         <p className="mid">Member ID · {member.memberId}{member.classPlan ? `  ·  ${member.classPlan}` : ''}</p>
@@ -1013,14 +1039,14 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
         </button>
         <button type="button" className="stat-card" onClick={() => go('attendance')}>
           <span className="lab" style={{ color: 'var(--saffron)' }}><Ic name="flame" />STREAK</span>
-          <span className="big" style={{ display: 'block' }}>{streak} days</span>
+          <span className="big" style={{ display: 'block' }}>{dayCount(streak)}</span>
           <span className="sub" style={{ display: 'block' }}>{visits} visits in {monthName}</span>
         </button>
         <div className="stat-card">
-          <span className="lab" style={{ color: 'var(--coral)' }}><Ic name="rupee" />AMOUNT DUE<EyeToggle show={showAmounts} onToggle={toggleAmounts} style={{ marginLeft: 'auto' }} /></span>
+          <span className="lab due-lab" style={{ color: summary.amountDue > 0 ? 'var(--coral)' : 'var(--emerald)' }}><Ic name={summary.amountDue > 0 ? 'rupee' : 'check'} />AMOUNT DUE<EyeToggle show={showAmounts} onToggle={toggleAmounts} style={{ marginLeft: 'auto' }} /></span>
           <button type="button" className="stat-card-link" onClick={() => go('payments')} aria-label="Open payments">
-            <span className="big" style={{ display: 'block' }}>{money(showAmounts, summary.amountDue)}</span>
-            <span className="sub" style={{ display: 'block' }}>{summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
+            <span className="big" style={{ display: 'block' }}>{summary.amountDue == null ? '—' : money(showAmounts, summary.amountDue)}</span>
+            <span className="sub" style={{ display: 'block' }}>{summary.amountDue == null ? 'Could not load — reopen the app' : summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
           </button>
         </div>
         <button type="button" className="stat-card" onClick={() => go('diet')}>
@@ -1034,15 +1060,15 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
 
       <div className="section-head"><h3>Quick actions</h3></div>
       <div className="quick-grid">
-        <button type="button" className="quick" onClick={() => go('scan')}><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span>Scan desk code</button>
-        <button type="button" className="quick" onClick={() => go('diet')}><span className="tile" style={{ color: 'var(--emerald)' }}><Ic name="food" /></span>Diet plan</button>
-        <button type="button" className="quick" onClick={() => go('profile')}><span className="tile" style={{ color: 'var(--sky)' }}><Ic name="qr" /></span>My ID card</button>
-        <button type="button" className="quick" onClick={() => go('notices')}><span className="tile" style={{ color: 'var(--violet)' }}><Ic name="chat" /></span>Contact gym</button>
+        <button type="button" className="quick" onClick={() => go('scan')} aria-label="Scan gym QR to check in"><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span>Scan QR</button>
+        <button type="button" className="quick" onClick={() => go('diet')} aria-label="Diet plan"><span className="tile" style={{ color: 'var(--emerald)' }}><Ic name="food" /></span>Diet</button>
+        <button type="button" className="quick" onClick={() => go('profile')} aria-label="My ID card"><span className="tile" style={{ color: 'var(--sky)' }}><Ic name="qr" /></span>ID card</button>
+        <button type="button" className="quick" onClick={() => go('notices')}><span className="tile" style={{ color: 'var(--violet)' }}><Ic name="chat" /></span>Contact</button>
       </div>
 
       <div className="section-head"><h3>For you</h3><button type="button" onClick={() => go('notices')}>See all</button></div>
       <button
-        type="button" className="offer-card"
+        type="button" className={`offer-card${member.expired ? ' expired' : ''}`}
         onClick={() => setSheet({
           icon: 'spark', tone: 'amber', title: member.expired ? 'Renew now' : 'Renew your membership',
           body: member.expired
@@ -1079,7 +1105,7 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
   );
 }
 
-function AttendanceTab({ member, attendance }) {
+function AttendanceTab({ member, attendance, dataErrors, reload }) {
   const istNow = istParts();
   const todayKey = dateKey(istNow.year, istNow.month, istNow.day);
   const [view, setView] = useState({ year: istNow.year, month: istNow.month });
@@ -1125,6 +1151,7 @@ function AttendanceTab({ member, attendance }) {
       out.push({
         n, hot: w === 0,
         label: w === 0 ? 'This week' : fmtKey(start, { day: 'numeric', month: 'short' }),
+        short: w === 0 ? 'This wk' : fmtKey(start, { day: 'numeric', month: 'short' }),
       });
     }
     return out;
@@ -1150,7 +1177,7 @@ function AttendanceTab({ member, attendance }) {
       <div className="att-summary">
         <div className="stat-card"><span className="lab" style={{ color: 'var(--emerald)' }}>VISITS</span><span className="big" style={{ display: 'block' }}>{presentDays.size}</span><span className="sub" style={{ display: 'block' }}>{isCurrentMonth ? 'this month' : 'that month'}</span></div>
         <div className="stat-card"><span className="lab" style={{ color: 'var(--sky)' }}>ATTENDANCE</span><span className="big" style={{ display: 'block' }}>{pct}%</span><span className="sub" style={{ display: 'block' }}>of {openDays} open days</span></div>
-        <div className="stat-card"><span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span><span className="big" style={{ display: 'block' }}>{streak}<span style={{ fontSize: 15, color: 'var(--dim)' }}> days</span></span><span className="sub" style={{ display: 'block' }}>Sundays skipped</span></div>
+        <div className="stat-card"><span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span><span className="big" style={{ display: 'block' }}>{streak}<span style={{ fontSize: 15, color: 'var(--dim)' }}> {streak === 1 ? 'day' : 'days'}</span></span><span className="sub" style={{ display: 'block' }}>Sundays skipped</span></div>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
@@ -1175,15 +1202,16 @@ function AttendanceTab({ member, attendance }) {
             else if (key > todayKey) { cls += ' future'; }
             else if (isSunday) { cls += ' rest'; label += ', closed (Sunday)'; }
             else if (beforeJoin) { cls += ' future'; label += ', before joining'; }
-            else if (absentDays.has(day) || key < todayKey) { cls += ' absent'; label += ', missed'; }
+            else if (absentDays.has(day)) { cls += ' absent'; label += ', marked absent'; }
+            else if (key < todayKey) { cls += ' novisit'; label += ', no visit recorded'; }
             if (isToday) { cls += ' today'; label += ', today'; }
             return <span key={day} className={cls} role="img" aria-label={label}>{day}</span>;
           })}
         </div>
         <div className="cal-legend">
-          <span><i style={{ background: 'rgba(52,211,154,.5)' }} />Present</span>
-          <span><i style={{ background: 'rgba(255,107,107,.45)' }} />Missed</span>
-          <span><i style={{ background: 'var(--surface-3)' }} />Closed / rest</span>
+          <span><i style={{ background: 'rgba(52,211,154,.15)', border: '1px solid rgba(52,211,154,.5)' }} />Present</span>
+          <span><i style={{ background: 'rgba(255,107,107,.1)', border: '1px solid rgba(255,107,107,.45)' }} />Absent</span>
+          <span><i style={{ background: 'var(--surface-2)', border: '1px solid var(--border)' }} />No visit / closed</span>
           <span><i style={{ background: 'var(--saffron)' }} />Today</span>
         </div>
       </div>
@@ -1193,8 +1221,8 @@ function AttendanceTab({ member, attendance }) {
         <div className="bars">
           {weeks.map((w, i) => (
             <div key={i} className="bar-col">
-              <div className={`bar${w.hot ? ' hot' : ''}`} style={{ height: `${Math.max(10, (w.n / maxWeek) * 72)}%` }} role="img" aria-label={`${w.label}: ${w.n} visits`}><span className="n">{w.n}</span></div>
-              <span className="blab">{w.label}</span>
+              <div className={`bar${w.hot ? ' hot' : ''}${w.n === 0 ? ' zero' : ''}`} style={{ height: w.n === 0 ? '3px' : `${Math.max(10, (w.n / maxWeek) * 72)}%` }} role="img" aria-label={`${w.label}: ${w.n} visit${w.n === 1 ? '' : 's'}`}><span className="n">{w.n}</span></div>
+              <span className="blab">{w.short}</span>
             </div>
           ))}
         </div>
@@ -1202,7 +1230,9 @@ function AttendanceTab({ member, attendance }) {
 
       <div className="section-head"><h3>Recent visits</h3></div>
       <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
-        {attendance.length === 0 && <p className="empty-note">No attendance yet. Scan the desk code at the gym to check in.</p>}
+        {attendance.length === 0 && (dataErrors?.attendance
+          ? <div className="empty-note"><p>Attendance could not load — this does not mean you have no visits.</p><button type="button" className="btn-ghost retry-btn" onClick={reload}>Try again</button></div>
+          : <p className="empty-note">No attendance yet. Scan the gym QR at the entrance to check in.</p>)}
         {attendance.slice(0, 10).map((a) => {
           const absent = a.status === 'absent';
           const isToday = a.date === todayKey;
@@ -1239,6 +1269,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
   const [cameraError, setCameraError] = useState('');
   const [scanHint, setScanHint] = useState('');
   const [manualCode, setManualCode] = useState('');
+  const [showManual, setShowManual] = useState(false);
   const [locStatus, setLocStatus] = useState('');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -1423,13 +1454,13 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
     <section className="screen active" aria-label="Scan desk QR to check in">
       <div className="scan-wrap">
         <div className="screen-title">
-          <h2>Scan to enter</h2>
+          <h2>Scan to check in</h2>
           <p>Point your camera at the QR poster at the gym entrance. Your location confirms you are at the gym.</p>
         </div>
 
         <div className="door-status">
           <span className="pulse" aria-hidden="true" style={denied ? { background: 'var(--coral)', boxShadow: 'none', animation: 'none' } : undefined} />
-          <span className="grow"><b>Main door</b> <span className="muted">· {member.workspace?.name}</span></span>
+          <span className="grow"><b>Gym entrance</b> <span className="muted">· {member.workspace?.name}</span></span>
           <span className={`pill ${denied ? 'red' : 'green'}`}>{denied ? (member.expired ? 'Expired' : planLabel(member.status)) : today && !today.checkOut && !todayStale ? 'Checked in' : 'Ready'}</span>
         </div>
 
@@ -1449,7 +1480,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
           <span className="corner bl" /><span className="corner br" />
           {cameraOn && <span className="scan-line" />}
           {cameraOn && (
-            <p className="vf-label" style={{ zIndex: 3 }}>{member.workspace?.name} · Main Entrance</p>
+            <p className="vf-label vf-pill" style={{ zIndex: 3 }}>{member.workspace?.name} · Gym entrance</p>
           )}
         </div>
 
@@ -1457,6 +1488,26 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
           <div className="form-error" role="alert" aria-live="polite" style={{ marginTop: 14 }}>
             <Ic name="alert" /><p>{scanHint}</p>
           </div>
+        )}
+
+        {cameraOn && !showManual && (
+          <div className="scan-actions">
+            <button type="button" className="btn-ghost" onClick={() => setShowManual(true)}>Type gym code instead</button>
+          </div>
+        )}
+        {cameraOn && showManual && (
+          <form className="manual-code" onSubmit={(e) => { e.preventDefault(); submitDeskToken(manualCode); }}>
+            <label htmlFor="manual-gym-code">Type the gym code</label>
+            <div className="manual-code-row">
+              <input id="manual-gym-code" type="text" inputMode="text" autoCapitalize="characters"
+                autoComplete="off" spellCheck={false} placeholder="FEASY-GYM:…"
+                value={manualCode} onChange={(e) => setManualCode(e.target.value)} />
+              <button type="submit" className="btn-primary" disabled={busy || !manualCode.trim()}>
+                {today && !today.checkOut && !todayStale ? 'Check out' : 'Check in'}
+              </button>
+            </div>
+            <p className="small muted" style={{ marginTop: 8, lineHeight: 1.5 }}>Ask reception for the gym code. Your location must be at the gym for check-in to work.</p>
+          </form>
         )}
 
         {cameraError && (
@@ -1474,7 +1525,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
                 className="manual-code"
                 onSubmit={(e) => { e.preventDefault(); submitDeskToken(manualCode); }}
               >
-                <label htmlFor="manual-desk-code">No camera? Type the desk code</label>
+                <label htmlFor="manual-desk-code">No camera? Type the gym code</label>
                 <div className="manual-code-row">
                   <input
                     id="manual-desk-code" type="text" inputMode="text" autoCapitalize="characters"
@@ -1494,10 +1545,12 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
           </>
         )}
 
-        <div className="denied-note" style={{ marginTop: 16 }}>
-          <Ic name="alert" />
-          <p><b>If check-in is denied</b> — expired plan, paused membership, or being away from the gym — you will see the reason here. Reception can always check you in with your member ID.</p>
-        </div>
+        {denied && (
+          <div className="denied-note" style={{ marginTop: 16 }} role="alert">
+            <Ic name="alert" />
+            <p><b>Check-in is currently blocked</b> — your membership is {member.expired ? 'expired' : planLabel(member.status).toLowerCase()}. Please visit reception; they can renew or check you in with your member ID.</p>
+          </div>
+        )}
 
         <div className="section-head"><h3>No code? Use your ID</h3></div>
         <button type="button" className="card id-fallback" onClick={() => go('profile')}>
@@ -1533,7 +1586,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
   );
 }
 
-function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleAmounts }) {
+function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleAmounts, dataErrors, reload }) {
   const due = summary.amountDue || 0;
   return (
     <section className="screen active" aria-label="Payments">
@@ -1563,12 +1616,12 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
         <div className="stat-card">
           <span className="lab" style={{ color: 'var(--saffron)' }}><Ic name="cal" />RENEWAL</span>
           <span className="big" style={{ display: 'block', fontSize: 21, paddingTop: 3 }}>{fmtDate(member.subscriptionEnd)}</span>
-          <span className="sub" style={{ display: 'block' }}>{member.expired ? 'expired' : member.daysLeft !== null ? `${member.daysLeft} days remaining` : ''}</span>
+          <span className="sub" style={{ display: 'block' }}>{member.expired ? 'expired' : member.daysLeft !== null ? `${dayCount(member.daysLeft)} remaining` : ''}</span>
         </div>
       </div>
 
       <button
-        type="button" className="offer-card" style={{ marginTop: 14 }}
+        type="button" className={`offer-card${member.expired ? ' expired' : ''}`} style={{ marginTop: 14 }}
         onClick={() => setSheet({
           icon: 'spark', tone: 'amber', title: member.expired ? 'Renew now' : 'Renew your membership',
           body: member.expired
@@ -1591,10 +1644,12 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
 
       <div className="section-head"><h3>Payment history</h3></div>
       <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
-        {payments.length === 0 && <p className="empty-note">No payments recorded yet.</p>}
-        {payments.map((p, i) => (
+        {payments.length === 0 && (dataErrors?.payments
+          ? <div className="empty-note"><p>Payments could not load — this does not mean you have no payments.</p><button type="button" className="btn-ghost retry-btn" onClick={reload}>Try again</button></div>
+          : <p className="empty-note">No payments recorded yet.</p>)}
+        {payments.map((p) => (
           <div key={p._id} className="list-row">
-            <span className={`tile ${['green', 'green', 'amber', 'violet'][Math.min(i, 3)]}`}><Ic name={i < 2 ? 'rupee' : i === 2 ? 'dumbbell' : 'spark'} /></span>
+            <span className="tile green"><Ic name={/upi|card|online|bank/i.test(p.method || '') ? 'card' : /cash/i.test(p.method || '') ? 'rupee' : 'doc'} /></span>
             <span className="grow">
               <b style={{ fontSize: 15 }}>{money(showAmounts, p.amount)} {p.note && <span className="muted small" style={{ fontWeight: 500 }}>· {p.note}</span>}</b>
               <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
@@ -1610,8 +1665,9 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
                   <span className="receipt-print" style={{ display: 'block', textAlign: 'left' }}>
                     <b>{member.workspace?.name || 'Feasy'}</b><br />
                     Member: {member.name} ({member.memberId})<br />
-                    Amount: <b>₹{(p.amount || 0).toLocaleString('en-IN')}</b>
-                    {p.discountAmount > 0 ? <> · Discount ₹{p.discountAmount.toLocaleString('en-IN')}</> : null}<br />
+                    Amount: <b>{money(showAmounts, p.amount)}</b>
+                    {p.discountAmount > 0 ? <> · Discount {money(showAmounts, p.discountAmount)}</> : null}
+                    {!showAmounts ? <><br />Amounts are hidden — close this, tap the eye to show them, then open the receipt again.</> : null}<br />
                     Paid: {fmtDate(p.paidAt)} · {planLabel(p.method)}
                     {p.forMonth ? <><br />Covers: {p.forMonth}</> : null}
                     {p.note ? <><br />Note: {p.note}</> : null}
@@ -1689,11 +1745,11 @@ function DietTab({ member, go, toast }) {
                 <span className="row" style={{ justifyContent: 'center', gap: 9 }}><Ic name="doc" />View full plan PDF</span>
               </a>
             ) : (
-              <button type="button" className="btn-primary" onClick={() => toast('Ask your trainer for the plan PDF')}>
-                <span className="row" style={{ justifyContent: 'center', gap: 9 }}><Ic name="doc" />View full plan PDF</span>
+              <button type="button" className="btn-primary" onClick={() => toast('Ask your trainer for the plan PDF', 'info')}>
+                <span className="row" style={{ justifyContent: 'center', gap: 9 }}><Ic name="doc" />Ask trainer for plan PDF</span>
               </button>
             )}
-            <button type="button" className="btn-ghost" onClick={() => go('notices')}>Ask coach for a change</button>
+            <button type="button" className="btn-ghost" onClick={() => go('notices')}>Ask trainer for a change</button>
           </div>
         </>
       ) : (
@@ -1707,7 +1763,7 @@ function DietTab({ member, go, toast }) {
             <p className="empty-note">No diet plan assigned yet. Your trainer can add calories, meals and a PDF here.</p>
           </div>
           <div style={{ display: 'grid', gap: 11, marginTop: 18 }}>
-            <button type="button" className="btn-ghost" onClick={() => go('notices')}>Ask coach for a plan</button>
+            <button type="button" className="btn-ghost" onClick={() => go('notices')}>Ask trainer for a plan</button>
           </div>
         </>
       )}
@@ -1715,7 +1771,7 @@ function DietTab({ member, go, toast }) {
   );
 }
 
-function NoticesTab({ member, support, notices: gymNotices, setSheet, go }) {
+function NoticesTab({ member, support, notices: gymNotices, setSheet, go, dataErrors, reload }) {
   const ws = support?.workspace || member.workspace || {};
   // Real gym contact from tenant branding (set by the gym) — never a
   // placeholder. Owner's number arrives via branding contactPhone.
@@ -1752,8 +1808,9 @@ function NoticesTab({ member, support, notices: gymNotices, setSheet, go }) {
           <div className="card notice-card">
             <span className="tile sky" style={{ width: 46, height: 46, borderRadius: 14, display: 'grid', placeItems: 'center' }}><Ic name="bell" /></span>
             <span className="grow">
-              <h4>No new notices</h4>
-              <p>Announcements from your gym will appear here.</p>
+              <h4>{dataErrors?.notices ? 'Notices could not load' : 'No new notices'}</h4>
+              <p>{dataErrors?.notices ? 'Check your connection and try again.' : 'Announcements from your gym will appear here.'}</p>
+              {dataErrors?.notices && <button type="button" className="btn-ghost retry-btn" onClick={reload}>Try again</button>}
               <p className="tiny" style={{ color: 'var(--faint)', marginTop: 7 }}>{ws.name || member.workspace?.name}</p>
             </span>
           </div>
@@ -1777,11 +1834,13 @@ function NoticesTab({ member, support, notices: gymNotices, setSheet, go }) {
             <span className="tile amber" style={{ width: 46, height: 46, borderRadius: 14, display: 'grid', placeItems: 'center' }}><Ic name="spark" /></span>
             <span className="grow">
               <span className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-                <h4>{member.expired ? 'Membership expired — renew now' : `Renewal due in ${member.daysLeft} days`}</h4>
+                <h4>{member.expired ? 'Membership expired — renew now' : `Renewal due in ${dayCount(member.daysLeft)}`}</h4>
                 <span className={`pill ${member.expired ? 'red' : 'amber'}`}>{member.expired ? 'Expired' : 'Renewal'}</span>
               </span>
               <p>Your {planLabel(member.plan)} plan {member.expired ? 'expired on' : 'runs till'} {fmtDate(member.subscriptionEnd)}. Renew at reception.</p>
+              <p className="small" style={{ color: 'var(--saffron)', fontWeight: 700, marginTop: 6 }}>View payments ›</p>
             </span>
+            <span className="chev"><Ic name="chev" /></span>
           </button>
         )}
       </div>
@@ -1797,11 +1856,11 @@ function NoticesTab({ member, support, notices: gymNotices, setSheet, go }) {
               <span className="row" style={{ justifyContent: 'center', gap: 8 }}><Ic name="phone" style={{ color: 'var(--sky)' }} />Call gym</span>
             </a>
           </div>
-          <p className="small muted" style={{ marginTop: 10 }}>{rawPhone}</p>
+          <p style={{ marginTop: 4 }}><a className="phone-link" href={`tel:${telPhone}`}>{rawPhone}</a></p>
         </>
       ) : (
         <div className="card">
-          <p className="empty-note">Gym contact number has not been added yet. Please ask at reception in person — they can update it so it appears here.</p>
+          <p className="empty-note">{dataErrors?.support ? 'Gym contact could not load. Check your connection and reopen the app.' : 'Gym contact number has not been added yet. Please ask at reception in person — they can update it so it appears here.'}</p>
         </div>
       )}
       {ws.address && <p className="small muted" style={{ marginTop: 14, lineHeight: 1.55 }}>{ws.address}</p>}
@@ -1843,7 +1902,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
     try { localStorage.setItem(key, value ? '1' : '0'); } catch { /* ignore */ }
     toast(value
       ? 'Preference saved on this phone. Push notifications are not enabled yet.'
-      : 'Preference saved on this phone.');
+      : 'Preference saved on this phone.', 'info');
   };
   const rememberedId = (() => { try { return localStorage.getItem(REMEMBER_ID_KEY) || ''; } catch { return ''; } })();
 
@@ -1878,6 +1937,11 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
             <span className={`pill ${st.pill}`} style={{ marginTop: 13 }}>
               {member.expired ? 'Expired member' : member.status === 'active' ? 'Valid member' : `${planLabel(member.status)} member`}
             </span>
+          </div>
+          <div className="digital-id-side">
+            <p className="lab">Plan</p><p className="val">{planLabel(member.plan)}</p>
+            <p className="lab" style={{ marginTop: 12 }}>Expires</p><p className="val">{fmtDate(member.subscriptionEnd)}</p>
+            {member.shiftTiming && <><p className="lab" style={{ marginTop: 12 }}>Shift</p><p className="val">{member.shiftTiming}</p></>}
           </div>
         </div>
         <div className="barcode-real"><Barcode value={member.memberId} height={48} /></div>
@@ -2020,7 +2084,7 @@ function ChangePinForm({ tokenRef, setSheet, toast, reload }) {
       reload();
     } catch (err) {
       if (!cancelledRef.current) fail(err.message || 'Could not change PIN.');
-      else toast(err.message || 'PIN change failed — your PIN is unchanged.');
+      else toast(err.message || 'PIN change failed — your PIN is unchanged.', 'error');
     } finally { setBusy(false); }
   }
 
@@ -2050,7 +2114,7 @@ function ChangePinForm({ tokenRef, setSheet, toast, reload }) {
             cancelledRef.current = true;
             setCurrentPin(''); setNewPin(''); setConfirmPin('');
             setSheet(null);
-            if (busy) toast('PIN change already sent — we will confirm the result.');
+            if (busy) toast('PIN change already sent — we will confirm the result.', 'info');
           }}
         >Cancel</button>
       </div>

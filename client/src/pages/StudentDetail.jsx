@@ -29,6 +29,7 @@ import DietPlanModal from '../components/students/DietPlanModal.jsx';
 import { PLAN_LABELS, PLAN_MONTHS } from '../lib/constants.js';
 import { money as moneyFmt, formatDate, formatMonthKey, initials } from '../lib/format.js';
 import { Utensils } from 'lucide-react';
+import ErrorState from './ErrorState.jsx';
 
 // forMonth keys are IST business months.
 const monthLabel = formatMonthKey;
@@ -38,10 +39,11 @@ export default function StudentDetail() {
   const navigate = useNavigate();
   const { money, labels } = useSettings();
 
-  const { data: student, loading, refetch } = useApi(() => StudentsAPI.get(id), [id]);
+  const { data: student, loading, error, refetch } = useApi(() => StudentsAPI.get(id), [id]);
   const {
     data: payments,
     loading: payLoading,
+    error: payError,
     refetch: refetchPayments,
   } = useApi(() => StudentsAPI.payments(id), [id]);
 
@@ -56,6 +58,10 @@ export default function StudentDetail() {
   const [memberPin, setMemberPin] = useState('');
   const [settingPin, setSettingPin] = useState(false);
 
+  if (error && !student) {
+    return <ErrorState title={`${labels.memberSingular} profile couldn’t load`} error={error}
+      onRetry={() => { refetch().catch(() => {}); refetchPayments().catch(() => {}); }} />;
+  }
   if (loading || !student) return <Loading label="Loading profile…" />;
 
   const windowDays = (PLAN_MONTHS[student.plan] || 1) * 30;
@@ -73,8 +79,8 @@ export default function StudentDetail() {
       await StudentsAPI.update(id, { status: nextStatus });
       toast.success(
         nextStatus === 'paused'
-          ? 'Membership paused (student on leave)'
-          : 'Membership resumed (student active)'
+          ? 'Membership paused (on leave)'
+          : 'Membership resumed (active)'
       );
       setConfirmPause(false);
       afterChange();
@@ -89,7 +95,7 @@ export default function StudentDetail() {
     setDeleting(true);
     try {
       await StudentsAPI.remove(id);
-      toast.success('Student deleted');
+      toast.success(`${labels.memberSingular} deleted`);
       navigate('/students');
     } catch (e) {
       toast.error(e.message || 'Could not delete');
@@ -240,6 +246,9 @@ export default function StudentDetail() {
               <div style={{ padding: 24 }}>
                 <div className="spinner" />
               </div>
+            ) : payError ? (
+              <ErrorState title="Payment history couldn’t load" error={payError}
+                onRetry={() => refetchPayments().catch(() => {})} />
             ) : (payments || []).length === 0 ? (
               <EmptyState
                 icon={Receipt}

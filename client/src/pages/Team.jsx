@@ -21,6 +21,7 @@ import Modal from '../components/ui/Modal.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import { Spinner } from '../components/ui/Loader.jsx';
 import { formatDate } from '../lib/format.js';
+import ErrorState from './ErrorState.jsx';
 
 function AddUserModal({ onClose, onAdded }) {
   const [form, setForm] = useState({
@@ -69,8 +70,8 @@ function AddUserModal({ onClose, onAdded }) {
       }
     >
       <form onSubmit={handleSubmit} className="stack" style={{ gap: 14 }}>
-        <Field label="Full Name">
-          <input
+        <Field label="Full Name" htmlFor="fld-team-1">
+          <input id="fld-team-1"
             className="input"
             value={form.name}
             onChange={set('name')}
@@ -80,8 +81,8 @@ function AddUserModal({ onClose, onAdded }) {
         </Field>
 
         <div className="form-grid">
-          <Field label="Email Address">
-            <input
+          <Field label="Email Address" htmlFor="fld-team-2">
+            <input id="fld-team-2"
               type="email"
               className="input"
               value={form.email}
@@ -90,8 +91,8 @@ function AddUserModal({ onClose, onAdded }) {
               required
             />
           </Field>
-          <Field label="Mobile Phone">
-            <input
+          <Field label="Mobile Phone" htmlFor="fld-team-3">
+            <input id="fld-team-3"
               className="input"
               value={form.phone}
               onChange={set('phone')}
@@ -100,8 +101,8 @@ function AddUserModal({ onClose, onAdded }) {
           </Field>
         </div>
 
-        <Field label="Role & Permissions">
-          <select className="select" value={form.role} onChange={set('role')}>
+        <Field label="Role & Permissions" htmlFor="fld-team-4">
+          <select id="fld-team-4" className="select" value={form.role} onChange={set('role')}>
             <option value="admin">Admin (Manage members, fees, settings & team)</option>
             <option value="accountant">Accountant (Manage payments & receipts)</option>
             <option value="staff">Staff (View & edit members, record fees)</option>
@@ -109,8 +110,8 @@ function AddUserModal({ onClose, onAdded }) {
           </select>
         </Field>
 
-        <Field label="Initial Temporary Password">
-          <input
+        <Field label="Initial Temporary Password" htmlFor="fld-team-5">
+          <input id="fld-team-5"
             type="password"
             className="input"
             value={form.password}
@@ -128,6 +129,7 @@ export default function Team() {
   const { user: currentUser } = useAuth();
   const [team, setTeam] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
   const [delTarget, setDelTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -136,10 +138,12 @@ export default function Team() {
 
   async function loadTeam() {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await UsersAPI.list();
       setTeam(data);
     } catch (err) {
+      setLoadError(err);
       toast.error(err.message || 'Failed to load team members');
     } finally {
       setLoading(false);
@@ -189,6 +193,8 @@ export default function Team() {
       >
         {loading ? (
           <Spinner />
+        ) : loadError ? (
+          <ErrorState title="Team couldn’t load" error={loadError} onRetry={loadTeam} />
         ) : team.length === 0 ? (
           <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-dim)' }}>
             No team members found.

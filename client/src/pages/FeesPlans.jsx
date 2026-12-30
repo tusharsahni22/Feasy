@@ -12,6 +12,7 @@ import Modal from '../components/ui/Modal.jsx';
 import { Spinner } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
+import ErrorState from './ErrorState.jsx';
 
 function ClassModal({ initial, labels, onClose, onSaved }) {
   const [name, setName] = useState(initial?.name || '');
@@ -52,12 +53,12 @@ function ClassModal({ initial, labels, onClose, onSaved }) {
         </>
       }
     >
-      <Field label={`${labels.categorySingular} name`}>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={`e.g. Standard ${labels.categorySingular}`} />
+      <Field label={`${labels.categorySingular} name`} htmlFor="fld-feesplans-1">
+        <input id="fld-feesplans-1" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={`e.g. Standard ${labels.categorySingular}`} />
       </Field>
       <div className="form-grid">
-        <Field label={`Base monthly ${labels.feeLabel.toLowerCase()}`}>
-          <input
+        <Field label={`Base monthly ${labels.feeLabel.toLowerCase()}`} htmlFor="fld-feesplans-2">
+          <input id="fld-feesplans-2"
             type="number"
             className="input"
             value={baseMonthlyFee}
@@ -65,8 +66,8 @@ function ClassModal({ initial, labels, onClose, onSaved }) {
             onChange={(e) => setBaseMonthlyFee(e.target.value)}
           />
         </Field>
-        <Field label="Display order" hint="Lower shows first">
-          <input type="number" className="input" value={order} onChange={(e) => setOrder(e.target.value)} />
+        <Field label="Display order" hint="Lower shows first" htmlFor="fld-feesplans-3">
+          <input id="fld-feesplans-3" type="number" className="input" value={order} onChange={(e) => setOrder(e.target.value)} />
         </Field>
       </div>
     </Modal>
@@ -124,11 +125,11 @@ function SubjectModal({ initial, classes, labels, onClose, onSaved }) {
       }
     >
       <div className="form-grid">
-        <Field label={`${labels.itemSingular} name`} className="full">
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={`e.g. Standard ${labels.itemSingular}`} />
+        <Field label={`${labels.itemSingular} name`} className="full" htmlFor="fld-feesplans-4">
+          <input id="fld-feesplans-4" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={`e.g. Standard ${labels.itemSingular}`} />
         </Field>
-        <Field label={labels.categorySingular} className="full">
-          <select className="select" value={classPlan} onChange={(e) => setClassPlan(e.target.value)}>
+        <Field label={labels.categorySingular} className="full" htmlFor="fld-feesplans-5">
+          <select id="fld-feesplans-5" className="select" value={classPlan} onChange={(e) => setClassPlan(e.target.value)}>
             <option value="">Select a {labels.categorySingular.toLowerCase()}…</option>
             {(classes || []).map((c) => (
               <option key={c._id} value={c._id}>
@@ -137,11 +138,11 @@ function SubjectModal({ initial, classes, labels, onClose, onSaved }) {
             ))}
           </select>
         </Field>
-        <Field label="Code (optional)">
-          <input className="input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. CODE" />
+        <Field label="Code (optional)" htmlFor="fld-feesplans-6">
+          <input id="fld-feesplans-6" className="input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. CODE" />
         </Field>
-        <Field label={`Add-on ${labels.feeLabel.toLowerCase()} / month`}>
-          <input
+        <Field label={`Add-on ${labels.feeLabel.toLowerCase()} / month`} htmlFor="fld-feesplans-7">
+          <input id="fld-feesplans-7"
             type="number"
             className="input"
             value={addOnFee}
@@ -167,8 +168,8 @@ function SubjectModal({ initial, classes, labels, onClose, onSaved }) {
 
 export default function FeesPlans() {
   const { money, labels } = useSettings();
-  const { data: classes, loading: lc, refetch: refetchClasses } = useApi(() => ClassesAPI.list(), []);
-  const { data: subjects, loading: ls, refetch: refetchSubjects } = useApi(() => SubjectsAPI.list(), []);
+  const { data: classes, loading: lc, error: classesError, refetch: refetchClasses } = useApi(() => ClassesAPI.list(), []);
+  const { data: subjects, loading: ls, error: subjectsError, refetch: refetchSubjects } = useApi(() => SubjectsAPI.list(), []);
 
   const [classModal, setClassModal] = useState(null); // {} for new, obj for edit
   const [subjectModal, setSubjectModal] = useState(null);
@@ -220,6 +221,8 @@ export default function FeesPlans() {
         >
           {lc ? (
             <Spinner />
+          ) : classesError ? (
+            <ErrorState title={`${labels.categoryPlural} couldn’t load`} error={classesError} onRetry={() => refetchClasses().catch(() => {})} />
           ) : (classes || []).length === 0 ? (
             <EmptyState icon={GraduationCap} title={`No ${labels.categoryPlural.toLowerCase()} yet`} hint={`Add ${labels.categoryPlural.toLowerCase()} to organize pricing.`} />
           ) : (
@@ -264,6 +267,7 @@ export default function FeesPlans() {
             <div className="hstack wrap" style={{ gap: 8, flex: '1 1 auto', justifyContent: 'flex-end' }}>
               {(classes || []).length > 0 && (
                 <select
+                  aria-label={`Filter by ${labels.categorySingular.toLowerCase()}`}
                   className="select head-select"
                   value={subjFilter}
                   onChange={(e) => setSubjFilter(e.target.value)}
@@ -285,6 +289,8 @@ export default function FeesPlans() {
         >
           {ls ? (
             <Spinner />
+          ) : subjectsError ? (
+            <ErrorState title={`${labels.itemPlural} couldn’t load`} error={subjectsError} onRetry={() => refetchSubjects().catch(() => {})} />
           ) : (subjects || []).length === 0 ? (
             <EmptyState icon={BookOpen} title={`No ${labels.itemPlural.toLowerCase()} yet`} hint={`Add ${labels.itemPlural.toLowerCase()} with their monthly add-on ${labels.feeLabel.toLowerCase()}.`} />
           ) : (

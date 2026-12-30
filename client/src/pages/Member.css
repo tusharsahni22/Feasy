@@ -518,3 +518,124 @@
   .mapp:has(.screen.no-nav){height:auto;min-height:100dvh;overflow:visible}
   .mapp .screen.no-nav{height:auto;min-height:100dvh;overflow:visible}
 }
+
+/* ---------- UI-defect crawl 2026-12-31 §2 fixes (additive overrides) ----------
+   Desk check-in reuses .mapp/.screen.no-nav: every rule below keeps those
+   classes working (scrollable, same look) — no desk class renamed/removed.
+   H5 zoom-lock and text-select block are owner-requested: kept as-is. */
+.mapp{--faint:#8592b3;line-height:1.4;overflow-x:clip}
+.mapp .screens{overflow-x:clip}
+.mapp .screen:not(.no-nav){padding-bottom:calc(128px + env(safe-area-inset-bottom,0px))}
+/* H4: login (and desk) scrolls when content exceeds viewport instead of clipping links */
+.mapp:has(.screen.no-nav){height:auto;min-height:100dvh;overflow:visible}
+.mapp .screen.no-nav{height:auto;min-height:100dvh;overflow:visible;overscroll-behavior:contain}
+.mapp .screen.no-nav .install-hint{margin-top:auto}
+.mapp .screen.no-nav .login-links{margin-bottom:18px}
+.mapp .login-links button,.mapp .section-head button{min-height:44px;display:inline-flex;align-items:center;padding:8px 6px}
+.mapp .pin-label{display:flex;align-items:center;justify-content:center;gap:9px}
+.mapp .pin-spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--saffron);animation:pin-spin .7s linear infinite;flex:none}
+@keyframes pin-spin{to{transform:rotate(360deg)}}
+.mapp .keypad button.tick:disabled{opacity:.72}
+/* H1: manual-code row button must not take width:100% */
+.mapp .manual-code-row .btn-primary{width:auto;flex:none;white-space:nowrap}
+@media (max-width:360px){.mapp .manual-code-row .btn-primary{width:100%}}
+/* H3: amount-due label + eye fits 360-390 and aligns with neighbouring cards */
+.mapp .stat-card .lab{min-height:44px}
+.mapp .due-lab{white-space:nowrap;font-size:11.5px;letter-spacing:.01em;gap:5px}
+.mapp .due-lab svg.ic{width:15px;height:15px}
+.mapp .due-lab .eye-toggle{margin-top:-6px;margin-bottom:-6px;margin-right:-8px}
+.mapp .eye-toggle.is-on{color:var(--saffron);border-color:rgba(246,169,59,.55);background:rgba(246,169,59,.14)}
+.mapp .stat-card .big,.mapp .pay-hero .amount{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+/* Toast: clear of nav/FAB + safe area, stays inside 430 column, typed colours */
+.mapp .toast{bottom:calc(134px + env(safe-area-inset-bottom,0px));max-width:min(398px,calc(100vw - 32px));width:max-content}
+.mapp .toast-error svg.ic{color:var(--coral)}
+.mapp .toast-info svg.ic{color:var(--saffron)}
+/* Bottom nav labels fit 320-360 */
+.mapp .nav-item,.mapp .nav-scan{min-width:0;white-space:nowrap}
+@media (max-width:400px){.mapp .nav-item,.mapp .nav-scan{font-size:10.5px}}
+@media (max-width:340px){.mapp .nav-item,.mapp .nav-scan{font-size:9.5px}.mapp .nav-bar{padding-left:4px;padding-right:4px}}
+/* Calendar header + truthful day states + weekly labels */
+.mapp .cal-head{gap:6px}
+.mapp .cal-head h3{white-space:nowrap}
+.mapp .cal-head .pill{flex:none}
+@media (max-width:430px){
+  .mapp .cal-head h3{font-size:15px}
+  .mapp .cal-head .pill{font-size:10.5px;padding:4px 8px}
+  .mapp .att-summary .lab{font-size:10.5px;white-space:nowrap}
+  .mapp .att-summary .sub{font-size:11.5px}
+  .mapp .att-summary .big{font-size:22px}
+}
+.mapp .cal-day.novisit{background:var(--surface-2);color:var(--dim)}
+.mapp .cal-day.rest{opacity:1;color:var(--faint)}
+.mapp .bars{position:relative}
+.mapp .bars::after{content:"";position:absolute;left:0;right:0;bottom:25px;border-bottom:1px solid var(--border-soft)}
+.mapp .bar-col .bar.zero{background:var(--border);min-height:3px}
+.mapp .bar-col .blab{font-size:10.5px}
+/* Profile switch: 32px visual track, 44px hit area */
+.mapp .switch{width:52px;height:44px;min-height:44px;background:transparent}
+.mapp .switch::before{content:"";position:absolute;top:6px;left:0;width:52px;height:32px;border-radius:99px;background:var(--surface-3);transition:background .2s}
+.mapp .switch[aria-checked="true"]{background:transparent}
+.mapp .switch[aria-checked="true"]::before{background:var(--emerald)}
+.mapp .switch::after{top:9px;left:3px;width:26px;height:26px;z-index:1}
+.mapp .switch[aria-checked="true"]::after{left:23px}
+/* Home pills/dates/quick labels at 360 */
+@media (max-width:400px){
+  .mapp .member-card{padding:18px}
+  .mapp .member-card .pill{font-size:10.5px;padding:4px 8px;white-space:nowrap}
+  .mapp .member-card .dates{gap:14px;flex-wrap:nowrap}
+  .mapp .member-card .dates .val{font-size:13.5px;white-space:nowrap}
+  .mapp .member-card .dates .lab{font-size:10px}
+  .mapp .quick{font-size:11.5px;white-space:nowrap}
+  .mapp .stat-card{padding:14px}
+  .mapp .stat-card .big{font-size:22px}
+}
+.mapp .offer-card.expired{background:linear-gradient(120deg,rgba(255,107,107,.18),rgba(255,107,107,.05));border-color:rgba(255,107,107,.45)}
+.mapp .offer-card.expired .pct{color:var(--coral)}
+.mapp .offer-card .grow,.mapp .notice-card .grow{min-width:0;overflow-wrap:anywhere}
+.mapp .meal p,.mapp .notice-card p,.mapp .notice-card h4,.mapp .sheet .sheet-body{overflow-wrap:anywhere}
+/* Sheet: scroll containment, close, drag, compact PIN */
+.mapp .sheet{overscroll-behavior:contain;max-height:92dvh}
+.mapp .sheet.dragging{transition:none}
+.mapp .sheet .grab{height:24px;display:grid;place-items:center;cursor:grab;touch-action:none;background:transparent;margin-bottom:8px}
+.mapp .sheet .grab::after{content:"";width:44px;height:5px;border-radius:99px;background:var(--surface-3)}
+.mapp .sheet-close{position:absolute;top:10px;right:12px;width:44px;height:44px;min-height:44px;border-radius:14px;display:grid;place-items:center;color:var(--dim);background:var(--surface-2);border:1px solid var(--border-soft);z-index:2}
+.mapp .sheet-close svg.ic{width:20px;height:20px}
+.mapp .sheet .keypad button{height:46px}
+.mapp .sheet .pin-label{margin:8px 0 10px}
+/* Scan: readable viewfinder label, landscape fit */
+.mapp .vf-pill{left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);background:rgba(10,14,26,.72);color:var(--text);padding:6px 12px;border-radius:999px;backdrop-filter:blur(4px)}
+@media (orientation:landscape) and (max-height:520px){
+  .mapp .viewfinder{aspect-ratio:auto;height:min(72dvh,420px)}
+  .mapp .scan-wrap{padding-top:0}
+}
+/* Payments crowding / retry / phone link */
+.mapp .retry-btn{margin-top:12px;min-height:44px}
+.mapp .phone-link{display:inline-flex;align-items:center;min-height:44px;color:var(--sky);font-size:14px;font-weight:600;text-decoration:none}
+@media (max-width:400px){
+  .mapp .list-row{gap:10px}
+  .mapp .list-row .tile{width:40px;height:40px}
+  .mapp .receipt-btn{padding:9px 9px;font-size:12px}
+  .mapp .pay-hero .amount{font-size:25px}
+}
+/* Profile digital ID fills width; caption fits */
+.mapp .digital-id-side{text-align:right;flex:none;margin-left:16px}
+.mapp .digital-id-side .lab{font-size:10.5px;color:var(--faint);font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.mapp .digital-id-side .val{font-size:14.5px;font-weight:700;margin-top:3px;overflow-wrap:anywhere}
+.mapp .profile-screen .barcode-real{height:52px}
+.mapp .digital-id .tiny.muted{letter-spacing:.18em;overflow-wrap:anywhere}
+/* Shell border from 431, press feedback, member scrollbar */
+@media (min-width:431px){.mapp{border-left:1px solid #26304a;border-right:1px solid #26304a;box-shadow:0 0 80px rgba(0,0,0,.5)}}
+.mapp button{transition:transform .08s ease,background-color .12s ease,border-color .12s ease,filter .12s ease}
+.mapp button:active{transform:scale(.98)}
+.mapp .keypad button:active,.mapp .nav-scan:active{transform:none}
+@media (prefers-reduced-motion:reduce){.mapp button{transition:none}.mapp button:active{transform:none}.mapp .pin-spinner{animation-duration:1.6s}}
+html:has(.mapp){scrollbar-width:thin;scrollbar-color:#33406a #0e1220}
+html:has(.mapp)::-webkit-scrollbar{width:8px}
+html:has(.mapp)::-webkit-scrollbar-thumb{background:#33406a;border-radius:99px}
+html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
+/* Receipt print: dark on white, no sheet chrome */
+@media print{
+  .mapp .sheet{background:#fff;color:#111;border:none;max-height:none;overflow:visible}
+  .mapp .sheet .sheet-body,.mapp .sheet h3{color:#111}
+  .mapp .sheet .sheet-icon,.mapp .sheet-close{display:none}
+}

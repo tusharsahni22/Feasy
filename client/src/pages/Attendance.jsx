@@ -27,6 +27,7 @@ import { AttendanceAPI, StudentsAPI } from '../api/endpoints.js';
 import { formatDate, formatTime, istToday, istTimeInput } from '../lib/format.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import ErrorState from './ErrorState.jsx';
 
 // Business day/clock are IST, not the device timezone.
 const getTodayString = istToday;
@@ -43,6 +44,7 @@ export default function Attendance() {
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [markingId, setMarkingId] = useState(null);
 
   // Desk QR Code Printable Poster state
@@ -68,6 +70,7 @@ export default function Attendance() {
 
   async function loadData() {
     setLoading(true);
+    setLoadError(null);
     try {
       const [attRes, stuRes] = await Promise.all([
         AttendanceAPI.list({ date: selectedDate }),
@@ -76,6 +79,7 @@ export default function Attendance() {
       setAttendanceLogs(attRes.records || []);
       setStudents(stuRes || []);
     } catch (err) {
+      setLoadError(err);
       toast.error('Failed to load attendance');
     } finally {
       setLoading(false);
@@ -198,10 +202,13 @@ export default function Attendance() {
 
   return (
     <div className="stack" style={{ gap: 24 }}>
+      {loadError && !loading && (
+        <ErrorState title="Attendance couldn’t load" error={loadError} onRetry={loadData} />
+      )}
       <div className="page-head">
         <div>
           <div className="eyebrow">Smart Access &amp; Operations</div>
-          <h2>Student &amp; Member Attendance</h2>
+          <h2>{labels.memberSingular} Attendance</h2>
           <p>
             Track in/out times, calculate duration, scan barcodes, or manage complete daily attendance rosters.
           </p>
@@ -519,7 +526,7 @@ export default function Attendance() {
       {activeTab === 'roster' && (
         <Card
           title={`All ${labels.memberPlural} Daily Roster (${selectedDate})`}
-          subtitle="Check in any student directly, review in/out time stamps and total time spent"
+          subtitle={`Check in any ${labels.memberSingular.toLowerCase()} directly, review in/out time stamps and total time spent`}
           actions={
             <Button variant="ghost" size="sm" icon={CheckSquare} onClick={markAllPresent}>
               Mark All Present
@@ -530,7 +537,7 @@ export default function Attendance() {
             <table className="tbl">
               <thead>
                 <tr>
-                  <th>Student / Member</th>
+                  <th>{labels.memberSingular}</th>
                   <th className="hide-lg">Contact</th>
                   <th className="hide-lg">Shift Timing</th>
                   <th>Days Left</th>
@@ -658,7 +665,7 @@ export default function Attendance() {
               <table className="tbl">
                 <thead>
                   <tr>
-                    <th>Student</th>
+                    <th>{labels.memberSingular}</th>
                     <th className="hide-lg">Contact</th>
                     <th className="hide-lg">Shift</th>
                     <th>Check In Time</th>
@@ -736,13 +743,13 @@ export default function Attendance() {
           }
         >
           <div className="form-grid">
-            <Field label="Select Student / Member" className="full">
-              <select
+            <Field label={`Select ${labels.memberSingular}`} className="full" htmlFor="fld-attendance-1">
+              <select id="fld-attendance-1"
                 className="select"
                 value={manualForm.studentId}
                 onChange={(e) => setManualForm({ ...manualForm, studentId: e.target.value })}
               >
-                <option value="">Choose student...</option>
+                <option value="">Choose {labels.memberSingular.toLowerCase()}…</option>
                 {students.map((s) => (
                   <option key={s._id} value={s._id}>
                     {s.name} ({s.parentPhone}) - {s.shiftTiming || 'General'}
@@ -751,8 +758,8 @@ export default function Attendance() {
               </select>
             </Field>
 
-            <Field label="Check-In Time">
-              <input
+            <Field label="Check-In Time" htmlFor="fld-attendance-2">
+              <input id="fld-attendance-2"
                 type="time"
                 className="input"
                 value={manualForm.checkInTime}
@@ -760,8 +767,8 @@ export default function Attendance() {
               />
             </Field>
 
-            <Field label="Check-Out Time (Optional)">
-              <input
+            <Field label="Check-Out Time (Optional)" htmlFor="fld-attendance-3">
+              <input id="fld-attendance-3"
                 type="time"
                 className="input"
                 value={manualForm.checkOutTime}
@@ -769,8 +776,8 @@ export default function Attendance() {
               />
             </Field>
 
-            <Field label="Notes (optional)" className="full">
-              <input
+            <Field label="Notes (optional)" className="full" htmlFor="fld-attendance-4">
+              <input id="fld-attendance-4"
                 className="input"
                 placeholder="e.g. Late by 15 mins"
                 value={manualForm.notes}

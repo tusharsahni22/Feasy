@@ -23,11 +23,13 @@ import Badge from '../components/ui/Badge.jsx';
 import { StudentsAPI, DietAPI } from '../api/endpoints.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import DietPlanModal from '../components/students/DietPlanModal.jsx';
+import ErrorState from './ErrorState.jsx';
 
 export default function DietPlans() {
   const { labels } = useSettings();
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [showBulkUpload, setShowBulkUpload] = useState(false);
   const [csvText, setCsvText] = useState('');
@@ -46,11 +48,12 @@ export default function DietPlans() {
 
   async function loadMembers() {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await StudentsAPI.list();
       setStudents(data || []);
-    } catch {
-      // ignore
+    } catch (err) {
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -241,6 +244,7 @@ ${template.tips}`);
               <Search size={14} />
               <input
                 className="input"
+                aria-label="Search members"
                 placeholder="Search member, phone, or plan..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -249,6 +253,7 @@ ${template.tips}`);
             </div>
             <select
               className="select"
+              aria-label="Filter by shift"
               value={filterShift}
               onChange={(e) => setFilterShift(e.target.value)}
               style={{ fontSize: 13, padding: '7px 28px 7px 12px' }}
@@ -267,6 +272,8 @@ ${template.tips}`);
           <div style={{ padding: 24, textAlign: 'center' }}>
             <div className="spinner" />
           </div>
+        ) : loadError ? (
+          <ErrorState title="Diet roster couldn’t load" error={loadError} onRetry={loadMembers} />
         ) : (
           <div className="table-scroll">
             <table className="tbl">
@@ -380,8 +387,8 @@ ${template.tips}`);
               </code>
             </p>
 
-            <Field label="CSV Data Content">
-              <textarea
+            <Field label="CSV Data Content" htmlFor="fld-dietplans-1">
+              <textarea id="fld-dietplans-1"
                 className="input"
                 rows={10}
                 style={{ fontFamily: 'monospace', fontSize: 12, resize: 'vertical' }}
@@ -446,8 +453,8 @@ ${template.tips}`);
               </div>
             </Field>
 
-            <Field label="2. Apply to Which Members?">
-              <select
+            <Field label="2. Apply to Which Members?" htmlFor="fld-dietplans-2">
+              <select id="fld-dietplans-2"
                 className="select"
                 value={batchTargetGroup}
                 onChange={(e) => setBatchTargetGroup(e.target.value)}

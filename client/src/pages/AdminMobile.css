@@ -21,8 +21,8 @@
 .aapp{position:relative;width:min(430px,100vw);height:min(932px,100dvh);background:radial-gradient(620px 420px at 50% -8%,#1d2745 0%,transparent 62%),linear-gradient(180deg,#10162a,#0e1220 42%);border-radius:46px;border:1px solid rgba(170,185,225,.22);box-shadow:0 40px 100px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.06);overflow:hidden;flex:none}
 .aapp .screen{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;padding:26px 20px 128px;scrollbar-width:none;display:none}
 .aapp .screen::-webkit-scrollbar{display:none}
-.aapp .screen.on{display:block;animation:fade .28s ease}
-@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.aapp .screen.on{display:block;animation:aapp-fade .28s ease}
+@keyframes aapp-fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){
 .aapp .screen.on{animation:none}
 }
@@ -118,9 +118,9 @@
 .aapp .nav .fab{flex:none;width:62px;height:62px;border-radius:50%;background:linear-gradient(145deg,#ffc15c,#f0931f);color:#171006;align-self:flex-start;transform:translateY(-26px);border:6px solid #0e1220;box-shadow:0 16px 34px rgba(246,169,59,.42);display:grid;place-items:center}
 .aapp .sheetwrap{position:absolute;inset:0;background:rgba(4,6,12,.66);z-index:40;display:none;align-items:flex-end}
 .aapp .sheetwrap.on{display:flex}
-.aapp .sheet{width:100%;max-height:88%;overflow-y:auto;background:#171f35;border-radius:30px 30px 0 0;border-top:1px solid var(--line);padding:14px 20px calc(26px + env(safe-area-inset-bottom));animation:up .3s ease;scrollbar-width:none}
+.aapp .sheet{width:100%;max-height:88%;overflow-y:auto;background:#171f35;border-radius:30px 30px 0 0;border-top:1px solid var(--line);padding:14px 20px calc(26px + env(safe-area-inset-bottom));animation:aapp-up .3s ease;scrollbar-width:none}
 .aapp .sheet::-webkit-scrollbar{display:none}
-@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes aapp-up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
 .aapp .grab{width:44px;height:5px;border-radius:99px;background:#39466b;margin:0 auto 18px}
 .aapp .sheet h3{font-size:21px}
 .aapp .sheet .sub{color:var(--muted);font-size:13.5px;line-height:1.55;margin:6px 0 18px}
@@ -137,7 +137,7 @@
 .aapp .method{min-height:52px;border-radius:16px;background:#11182b;border:1px solid var(--line);font-weight:700;color:var(--muted)}
 .aapp .method.on{background:rgba(246,169,59,.16);border-color:var(--amber);color:var(--amber2)}
 .aapp .toast{position:absolute;left:20px;right:20px;bottom:104px;z-index:60;background:#222d4d;border:1px solid rgba(170,185,225,.3);border-radius:18px;padding:14px 16px;font-size:14px;font-weight:600;display:none;align-items:center;gap:10px;box-shadow:0 20px 44px rgba(0,0,0,.5)}
-.aapp .toast.on{display:flex;animation:fade .25s ease}
+.aapp .toast.on{display:flex;animation:aapp-fade .25s ease}
 .aapp .toast i{width:26px;height:26px;border-radius:50%;background:rgba(46,230,168,.18);color:var(--green);display:grid;place-items:center;font-style:normal;flex:none}
 .aapp .qrbox{background:#fff;border-radius:26px;padding:22px;width:262px;margin:8px auto 16px}
 .aapp .count{text-align:center;color:var(--muted);font-size:13.5px}
@@ -244,7 +244,6 @@
 .aapp .gym-poster-name{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:22px;font-weight:800;margin-bottom:14px}
 .aapp .gym-poster-title{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:26px;font-weight:800;margin-top:14px}
 .aapp .gym-poster-sub{color:#5a6a8a;font-size:13.5px;margin-top:6px;line-height:1.5}
-}
 
 /* ===== Detailed polish: match member UI tokens + kill remaining leaks ===== */
 /* Member tokens: --surface #161d2e, border-soft #1e2740, radius 20, radial bg */
@@ -312,8 +311,8 @@
 .aapp .skl-tile{width:46px;height:46px;border-radius:16px;flex:none}
 .aapp .skl-lines{flex:1;min-width:0}
 .aapp .skl-line{height:12px;border-radius:6px;margin:6px 0}
-.aapp .skl-tile,.aapp .skl-line{background:linear-gradient(90deg,#1a2238 25%,#232e4c 50%,#1a2238 75%);background-size:200% 100%;animation:skl 1.2s ease-in-out infinite}
-@keyframes skl{from{background-position:200% 0}to{background-position:-200% 0}}
+.aapp .skl-tile,.aapp .skl-line{background:linear-gradient(90deg,#1a2238 25%,#232e4c 50%,#1a2238 75%);background-size:200% 100%;animation:aapp-skl 1.2s ease-in-out infinite}
+@keyframes aapp-skl{from{background-position:200% 0}to{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){.aapp .skl-tile,.aapp .skl-line{animation:none}}
 
 /* ===== QA fixes: toast error, confirm, error cards, desktop, print scope ===== */
@@ -357,4 +356,103 @@
   .aapp .updatebar{width:calc(min(1100px,100vw) - 28px)}
   .aapp .login{max-width:480px;margin:0 auto}
   .aapp .gym-poster{width:min(420px,100%)}
+}
+
+/* ===== UI-defect fixes 2026-12-31 (section 3) ===== */
+/* H1: parent-span rules (.aapp .listrow span = 0-2-1) beat accent classes
+   (.aapp .a-amber = 0-2-0), greying icons/initials/pills/amounts. Restore
+   accent colour + shape with higher-specificity scoped rules. */
+.aapp span.ic,.aapp span.ini{display:grid;place-items:center;margin-top:0;line-height:1}
+.aapp .stat span.ic,.aapp .tile span.ic{margin-bottom:12px}
+.aapp .qa span.ic{margin-bottom:7px}
+.aapp span.ic.a-amber,.aapp span.ini.a-amber{background:rgba(246,169,59,.16);color:var(--amber2)}
+.aapp span.ic.a-green,.aapp span.ini.a-green{background:rgba(46,230,168,.14);color:var(--green)}
+.aapp span.ic.a-sky,.aapp span.ini.a-sky{background:rgba(56,189,248,.14);color:var(--sky)}
+.aapp span.ic.a-violet,.aapp span.ini.a-violet{background:rgba(167,139,250,.16);color:var(--violet)}
+.aapp span.ic.a-coral,.aapp span.ini.a-coral{background:rgba(255,107,107,.14);color:#ff8585}
+.aapp span.pill{display:inline-flex;align-items:center;justify-content:center;font-size:11px;line-height:1.35;margin-top:0;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+.aapp span.pill.p-green{background:rgba(46,230,168,.14);color:var(--green)}
+.aapp span.pill.p-amber{background:rgba(246,169,59,.16);color:var(--amber2)}
+.aapp span.pill.p-coral{background:rgba(255,107,107,.14);color:#ff8585}
+.aapp span.pill.p-sky{background:rgba(56,189,248,.14);color:var(--sky)}
+.aapp span.pill.p-violet{background:rgba(167,139,250,.16);color:var(--violet)}
+.aapp span.amt{display:inline-block;color:var(--text);font-size:15px;margin-top:0}
+.aapp .stat span.up{color:var(--green)} .aapp .stat span.warn{color:var(--amber2)}
+/* H3: select chevron (appearance:none removed the native one) */
+.aapp select.input{-webkit-appearance:none;appearance:none;padding-right:46px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%239aa7c7' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 16px center}
+.aapp select.input:disabled{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%237482a3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")}
+/* Tap targets >=44px */
+.aapp .chip{min-height:44px}
+.aapp .delbtn{width:44px;height:44px}
+.aapp .eye{width:44px;height:44px;right:6px}
+.aapp .sec button{min-height:44px;padding:6px 8px;margin:-6px -8px}
+.aapp .changebtn{min-height:44px;padding:8px 10px}
+.aapp .link{min-height:44px;display:inline-flex;align-items:center}
+.aapp .check{min-height:44px}
+.aapp .updatebar .later,.aapp .updatebar .now{min-height:44px}
+.aapp .listrow .link{min-height:44px;padding:4px 2px}
+.aapp .nav button{min-height:44px}
+/* Contrast: faint text + placeholders + coral badge (white on #ff6b6b was 2.78:1) */
+.aapp{--muted2:#8b99bb}
+.aapp .input::placeholder,.aapp textarea.input::placeholder{color:#8b99bb;opacity:1}
+.aapp .badge{background:#c93a3a;color:#fff}
+.aapp .hint,.aapp .picklabel{color:var(--muted)}
+/* Truncation / overflow discipline in rows and cards */
+.aapp .studentrow b,.aapp .selectedcard b,.aapp .actionrow b,.aapp .tile b{
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aapp .studentrow span,.aapp .selectedcard span,.aapp .actionrow span{overflow-wrap:anywhere}
+.aapp .head h2,.aapp .head .gym{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aapp .head>div{min-width:0}
+.aapp .kv b{min-width:0;overflow-wrap:anywhere}
+.aapp .kv span{flex:none}
+.aapp .stat b,.aapp .summary .big{overflow-wrap:anywhere}
+.aapp .qa{overflow-wrap:anywhere}
+.aapp .notice b,.aapp .notice p{overflow-wrap:anywhere}
+.aapp .pillrow .pill{max-width:100%}
+/* Copyable text (phone/email/notice/URL) despite app-wide no-select */
+.aapp .kv b,.aapp .notice p,.aapp .notice b,.aapp .expnote,.aapp .gym-poster,
+.aapp .listrow .grow>span,.aapp .studentrow .grow>span{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+/* Sheet: scroll containment, close button, sticky grab+close row */
+.aapp .sheetwrap{overscroll-behavior:contain}
+.aapp .sheet{overscroll-behavior:contain;position:relative}
+.aapp .sheet-close{position:absolute;top:10px;right:14px;width:44px;height:44px;border-radius:14px;
+  background:#11182b;border:1px solid var(--line);color:var(--muted);display:grid;place-items:center;z-index:2}
+.aapp .sheet-close:disabled{opacity:.45;cursor:not-allowed}
+.aapp .sheet h3{padding-right:52px}
+.aapp .confirmsheet h3{padding-right:52px}
+/* Toast above confirm + update bar so errors are never hidden */
+.aapp .toast{z-index:95}
+.aapp.has-updatebar .toast{bottom:calc(196px + env(safe-area-inset-bottom,0px))}
+/* Role-gated quick grid: no empty columns when actions are hidden */
+.aapp .qa-grid{grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
+/* Login on short screens: compact logo so form + links stay reachable */
+@media(max-height:720px){
+  .aapp .logo{width:60px;height:60px;border-radius:19px;font-size:32px;margin:8px auto 14px}
+  .aapp .login h1{font-size:26px}
+  .aapp .login .sub{margin:8px 8px 18px}
+}
+/* Tablet dead zone (700-1023): use the width instead of a 430px column */
+@media(min-width:700px) and (max-width:1023px){
+  .aapp{max-width:720px}
+  .aapp .screen{padding-left:28px;padding-right:28px}
+  .aapp .tiles{grid-template-columns:repeat(3,1fr)}
+  .aapp .nav{width:calc(min(720px,100vw) - 28px)}
+  .aapp .toast{width:calc(min(560px,100vw) - 40px)}
+  .aapp .updatebar{width:calc(min(720px,100vw) - 28px)}
+  .aapp .login{max-width:480px;margin:0 auto}
+}
+/* H4 desktop-wide caps: keep wide dashboard grids, cap nav/forms/search */
+@media(min-width:1024px){
+  .aapp .nav{width:min(720px,calc(100vw - 28px))}
+  .aapp .updatebar{width:min(720px,calc(100vw - 28px))}
+  .aapp .screen>.search,.aapp .screen>.chips{max-width:720px}
+  .aapp .screen>.field,.aapp .screen>form{max-width:720px}
+  .aapp .qa-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .aapp span.pill{max-width:320px}
+}
+/* Print: never print chrome/toast/sheets (poster isolation above wins) */
+@media print{
+  .aapp .nav,.aapp .toast,.aapp .updatebar,.aapp .sheetwrap{display:none !important}
 }

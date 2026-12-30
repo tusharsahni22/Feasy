@@ -26,6 +26,7 @@ import StudentsByClass from '../components/charts/StudentsByClass.jsx';
 import SubscriptionDonut from '../components/charts/SubscriptionDonut.jsx';
 import AttendanceBarChart from '../components/charts/AttendanceBarChart.jsx';
 import { initials } from '../lib/format.js';
+import ErrorState from './ErrorState.jsx';
 
 function ExpiringRow({ s }) {
   return (
@@ -46,10 +47,12 @@ function ExpiringRow({ s }) {
 
 export default function Dashboard() {
   const { money, labels } = useSettings();
-  const { data: summary, loading } = useApi(() => DashboardAPI.summary(), []);
-  const { data: charts } = useApi(() => DashboardAPI.charts(), []);
-  const { data: expiring } = useApi(() => DashboardAPI.expiring({ limit: 7 }), []);
+  const { data: summary, loading, error, refetch } = useApi(() => DashboardAPI.summary(), []);
+  const { data: charts, error: chartsError, refetch: refetchCharts } = useApi(() => DashboardAPI.charts(), []);
+  const { data: expiring, error: expiringError, refetch: refetchExpiring } = useApi(() => DashboardAPI.expiring({ limit: 7 }), []);
+  const retryAll = () => { refetch().catch(() => {}); refetchCharts().catch(() => {}); refetchExpiring().catch(() => {}); };
 
+  if (error && !summary) return <ErrorState title="Dashboard couldn’t load" error={error} onRetry={retryAll} />;
   if (loading || !summary) return <Loading label="Loading your dashboard…" />;
 
   const m = summary.money;
@@ -72,6 +75,11 @@ export default function Dashboard() {
         </Link>
       </div>
 
+      {(chartsError || expiringError) && (
+        <div style={{ marginBottom: 18 }}>
+          <ErrorState title="Some dashboard data couldn’t load" error={chartsError || expiringError} onRetry={retryAll} />
+        </div>
+      )}
       <div className="grid grid-kpi" style={{ marginBottom: 18 }}>
         <div className="rise rise-1">
           <StatCard

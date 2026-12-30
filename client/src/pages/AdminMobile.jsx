@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { MAIN_ORIGIN } from '../lib/host.js';
 import { PLAN_LABELS, PLAN_OPTIONS } from '../lib/constants.js';
-import { money as moneyFmt, moneyShort, initials } from '../lib/format.js';
+import { money as moneyFmt, moneyShort, initials, symbolFor } from '../lib/format.js';
 import './AdminMobile.css';
 
 /* Prototype icon set, verbatim paths (24x24, stroke 1.9). */
@@ -280,6 +280,7 @@ export default function AdminMobile() {
   const { user, tenant, loading: authLoading, isAuthenticated, login, logout } = useAuth();
   const { settings, refresh: refreshSettings, currency } = useSettings();
   const money = useCallback((a) => moneyFmt(a, currency), [currency]);
+  const curSym = symbolFor(currency).trim();
   /* Never show a previous tenant's name on the login screen after logout:
      settings context may still hold it, so only trust it while signed in. */
   const gymName = tenant?.name || (isAuthenticated ? settings?.instituteName : null) || 'Feasy workspace';
@@ -351,12 +352,38 @@ export default function AdminMobile() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [sheet, confirmDlg, confirmBusy, closeSheet]);
+  const confirmRef = useRef(null);
   useEffect(() => {
-    if (!sheet) return;
-    const el = sheetRef.current;
-    const target = el?.querySelector('input, select, textarea, button:not([disabled])') || el;
-    target?.focus?.({ preventScroll: true });
-  }, [sheet?.kind]);
+    if (!sheet && !confirmDlg) return undefined;
+    const prevFocus = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const container = () => confirmRef.current || sheetRef.current;
+    /* Focus the dialog itself, not its first input — no keyboard pop. */
+    container()?.focus?.({ preventScroll: true });
+    const onKey = (e) => {
+      if (e.key !== 'Tab') return;
+      const el = container();
+      if (!el) return;
+      const focusables = [...el.querySelectorAll(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+      )].filter((n) => n.offsetParent !== null);
+      if (!focusables.length) { e.preventDefault(); el.focus(); return; }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === el)) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      prevFocus?.focus?.({ preventScroll: true });
+    };
+  }, [sheet?.kind, Boolean(confirmDlg)]);
   const [updateWorker, setUpdateWorker] = useState(null);
   useEffect(() => {
     setupAdminPwa();
@@ -609,7 +636,7 @@ export default function AdminMobile() {
   const collectResults = collectAllResults.slice(0, 50);
   async function recordPayment() {
     if (collectBusyRef.current) return; // double-tap / double-submit guard
-    if (!collectSel) { toastErr('Search and select a student first'); return; }
+    if (!collectSel) { toastErr('Search and select a member first'); return; }
     const amount = Number(String(collect.amount).replace(/[^\d.]/g, ''));
     if (!amount || amount <= 0) { toastErr('Enter the fee amount'); return; }
     collectBusyRef.current = true;
@@ -1263,7 +1290,7 @@ export default function AdminMobile() {
         <div className="pagehead"><h2>Members</h2>
           <p>{summary?.students?.active ?? students.filter((s) => s.status === 'active').length} active · search by name, phone or member ID</p></div>
         <div className="search"><Ic n="search" />
-          <input className="input" placeholder="Search name, phone or member ID…"
+          <input className="input" aria-label="Search members" placeholder="Search name, phone or member ID…"
             value={memberQ} onChange={(e) => setMemberQ(e.target.value)} autoComplete="off" /></div>
         <div className="chips">
           {['All', 'Active', 'Expired', 'Dues'].map((c) => (
@@ -1275,7 +1302,7 @@ export default function AdminMobile() {
           : memberSearchError ? (
             <div className="card errorcard" role="alert"><div className="empty">{memberSearchError}</div></div>
           ) : core.loading && !students.length ? loadingCard() : memberRows.length ? (
-          <div className="card">{memberRows.map((s, i) => memberRow(s, i))}</div>
+          <><div className="card">{memberRows.slice(0, 50).map((s, i) => memberRow(s, i))}</div>{memberRows.length > 50 && <p className="small muted" style={{ marginTop: 10 }}>Showing first 50 of {memberRows.length} — refine your search to see the rest.</p>}</>
         ) : (
           <div className="card"><div className="empty">
             No members match{memberQ ? ` “${memberQ}”` : ''}.<br />Try a name, phone or member ID.
@@ -1327,7 +1354,7 @@ export default function AdminMobile() {
           {canRemind && <button type="button" onClick={() => openSub('reminders')}>Remind all</button>}</div>
         {core.loading ? loadingCard() : duesList.length ? (
           <div className="card">
-            {duesList.map((s, i) => (
+            {duesList.slice(0, 50).map((s, i) => (
               <div className="listrow" key={s._id}>
                 <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
                 <span className="grow"><b>{s.name}</b>
@@ -1554,9 +1581,9 @@ export default function AdminMobile() {
           </div>
           <div className="sec"><h3>Rotating desk QR</h3></div>
           <p className="small muted" style={{ lineHeight: 1.6, margin: '0 2px 12px' }}>
-            Optional, if a screen is ever available at reception. Refreshes in <b>{desk.secs}s</b> — no GPS needed for this one.
+            Optional, if a screen is ever available at reception. Refreshes in <b>{desk.secs > 0 ? `${desk.secs}s` : 'a moment'}</b> — no GPS needed for this one.
           </p>
-          <div className="qrbox" style={{ width: 190 }}>
+          <div className="qrbox">
             {desk.qr
               ? <img src={desk.qr} alt="Rotating desk QR code" />
               : <div className="empty" style={{ color: '#7482a3' }}>{desk.busy ? 'Loading…' : 'QR unavailable'}</div>}
@@ -2188,7 +2215,7 @@ export default function AdminMobile() {
           <h3>Quick add</h3><p className="sub">The things you do most at the desk.</p>
           {canWriteMembers && actionRow('userplus', 'a-amber', 'Add member', 'New admission with plan & fees',
             () => setSheet({ kind: 'addmember' }))}
-          {canCollect && actionRow('wallet', 'a-green', 'Record fee', 'Search student & record UPI, cash or card',
+          {canCollect && actionRow('wallet', 'a-green', 'Record fee', 'Search member & record UPI, cash or card',
             () => openCollect(null))}
           {canAttendance && actionRow('scan', 'a-sky', 'Mark attendance', 'Search by ID, phone or barcode',
             () => { forceCloseSheet(); openSub('attendance'); })}
@@ -2284,11 +2311,11 @@ export default function AdminMobile() {
       body = (
         <>
           <h3>Record fee</h3>
-          <p className="sub">Search the student, confirm the amount, and record the payment.</p>
+          <p className="sub">Search the member, confirm the amount, and record the payment.</p>
           {!collectSel && (
             <>
               <div className="field" style={{ marginBottom: 8 }}>
-                <label htmlFor="collect-q">Search student</label>
+                <label htmlFor="collect-q">Search member</label>
                 <div className="search" style={{ marginBottom: 0 }}><Ic n="search" />
                   <input id="collect-q" className="input" placeholder="Name, mobile or member ID…"
                     autoComplete="off" value={collect.q}
@@ -2297,9 +2324,9 @@ export default function AdminMobile() {
               <div className="picklabel">
                 {collect.q.trim()
                   ? (collectAllResults.length
-                    ? `${collectAllResults.length} student${collectAllResults.length === 1 ? '' : 's'} found${collectAllResults.length > collectResults.length ? ` · showing first ${collectResults.length}, refine search` : ''}`
-                    : `No student matches “${collect.q.trim()}”`)
-                  : `All students · dues first${collectAllResults.length > collectResults.length ? ` · showing first ${collectResults.length} of ${collectAllResults.length}` : ''}`}
+                    ? `${collectAllResults.length} member${collectAllResults.length === 1 ? '' : 's'} found${collectAllResults.length > collectResults.length ? ` · showing first ${collectResults.length}, refine search` : ''}`
+                    : `No member matches “${collect.q.trim()}”`)
+                  : `All members · dues first${collectAllResults.length > collectResults.length ? ` · showing first ${collectResults.length} of ${collectAllResults.length}` : ''}`}
               </div>
               <div style={{ marginBottom: 16 }}>
                 {collectResults.length ? collectResults.map((s, i) => (
@@ -2328,9 +2355,9 @@ export default function AdminMobile() {
                 onClick={() => setCollect((c) => ({ ...c, selId: '', selStudent: null, amount: '', idemKey: newIdempotencyKey() }))}>Change</button>
             </div>
           )}
-          <div className="field"><label htmlFor="collect-amt">Amount (₹)</label>
+          <div className="field"><label htmlFor="collect-amt">Amount ({curSym})</label>
             <input id="collect-amt" className="input" inputMode="numeric" disabled={collect.busy}
-              placeholder="Select a student first" value={collect.amount}
+              placeholder="Select a member first" value={collect.amount}
               onChange={(e) => setCollect((c) => ({ ...c, amount: e.target.value, idemKey: newIdempotencyKey() }))} />
             {collectSel && (
               <span className="small muted" style={{ display: 'block', marginTop: 7 }}>
@@ -2352,7 +2379,7 @@ export default function AdminMobile() {
           <button type="button" className="btn" disabled={!collectSel || collect.busy} onClick={recordPayment}>
             {collect.busy ? 'Recording…'
               : collectSel ? `Record payment for ${collectSel.name.split(' ')[0]}`
-                : 'Select a student to record fee'}
+                : 'Select a member to record fee'}
           </button>
         </>
       );
@@ -2406,7 +2433,7 @@ export default function AdminMobile() {
             <b className="feesummary-title">Membership fee summary</b>
             <span className="hint">Updates as you choose</span>
             <div className="kv"><span>{cls?.name || 'Plan'} base membership fee</span><b>{money(baseFee)}</b></div>
-            <div className="kv"><span>Add-ons / Training × {editForm.subjects.length}</span><b>{money(addOns)}</b></div>
+            {(addOns > 0 || editForm.subjects.length > 0) && <div className="kv"><span>Add-ons / Training × {editForm.subjects.length}</span><b>{money(addOns)}</b></div>}
             <div className="kv total"><span>Monthly membership fee</span><b>{money(baseFee + addOns)}</b></div>
           </div>
           <button type="button" className="btn" disabled={editForm.busy} onClick={saveEdit}>
@@ -2495,11 +2522,7 @@ export default function AdminMobile() {
             <textarea id="notice-msg" className="input" placeholder="What should members know?"
               value={noticeForm.message}
               onChange={(e) => setNoticeForm((f) => ({ ...f, message: e.target.value }))} /></div>
-          <div className="field"><label htmlFor="notice-audience">Audience</label>
-            <select id="notice-audience" className="input" value="all" disabled>
-              <option value="all">All members</option>
-            </select>
-            <span className="hint">Notices currently go to all members — targeted audiences are not supported yet.</span></div>
+          <p className="hint" style={{ margin: '0 2px 16px' }}>Audience: all members — targeted audiences are not supported yet.</p>
           <div className="field"><span style={{ display: 'block', fontSize: 13.5, fontWeight: 600, color: '#c6d0ea', margin: '0 0 8px 2px' }}>
             Expiry — when should it auto-delete? *</span>
             <div className="chips" style={{ marginBottom: 4 }}>
@@ -2579,7 +2602,7 @@ export default function AdminMobile() {
           <div className="field"><label htmlFor="plan-name">Plan name</label>
             <input id="plan-name" className="input" placeholder="e.g. Quarterly"
               value={planForm.name} onChange={(e) => setPlanForm((f) => ({ ...f, name: e.target.value }))} /></div>
-          <div className="field"><label htmlFor="plan-fee">Base monthly fee (₹)</label>
+          <div className="field"><label htmlFor="plan-fee">Base monthly fee ({curSym})</label>
             <input id="plan-fee" className="input" inputMode="numeric" placeholder="e.g. 1500"
               value={planForm.baseMonthlyFee}
               onChange={(e) => setPlanForm((f) => ({ ...f, baseMonthlyFee: e.target.value }))} /></div>
@@ -2617,7 +2640,7 @@ export default function AdminMobile() {
             <select id="disc-type" className="input" value={discountForm.discountType}
               onChange={(e) => setDiscountForm((f) => ({ ...f, discountType: e.target.value }))}>
               <option value="percentage">Percentage (%)</option>
-              <option value="flat">Flat amount (₹)</option>
+              <option value="flat">Flat amount ({curSym})</option>
             </select></div>
           <div className="field"><label htmlFor="disc-value">Value</label>
             <input id="disc-value" className="input" inputMode="numeric"
@@ -2746,11 +2769,26 @@ export default function AdminMobile() {
       plan: planForm.busy, discount: discountForm.busy, team: teamForm.busy, pin: pinForm.busy,
     };
     sheetLockedRef.current = Boolean(busyByKind[sheet.kind]);
+    const SHEET_TITLES = {
+      quickadd: 'Quick add', member: 'Member details', pin: 'Member PIN',
+      collect: 'Record fee', editmember: 'Edit member', addmember: 'Add member',
+      enquiry: 'New enquiry', notice: 'Add notice', register: 'Register workspace',
+      plan: 'Add plan', discount: 'Create discount', team: 'Invite staff',
+      enquiryDetail: 'Enquiry details',
+    };
     return (
       <div className="sheetwrap on" onClick={(e) => { if (e.target === e.currentTarget) closeSheet(); }}>
         <div className="sheet" ref={sheetRef} role="dialog" aria-modal="true"
-          aria-label={`${sheet.kind} dialog`} tabIndex={-1}>
-          <div className="grab" />{body}
+          aria-label={SHEET_TITLES[sheet.kind] || 'Dialog'} tabIndex={-1}>
+          <div className="grab" />
+          <button type="button" className="sheet-close" aria-label="Close"
+            disabled={sheetLockedRef.current} onClick={closeSheet}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+          {body}
         </div>
       </div>
     );
@@ -2761,7 +2799,7 @@ export default function AdminMobile() {
     return (
       <div className="sheetwrap on confirmwrap" role="presentation"
         onClick={(e) => { if (e.target === e.currentTarget && !confirmBusy) setConfirmDlg(null); }}>
-        <div className="sheet confirmsheet" role="alertdialog" aria-modal="true"
+        <div className="sheet confirmsheet" ref={confirmRef} tabIndex={-1} role="alertdialog" aria-modal="true"
           aria-label={confirmDlg.title} aria-describedby="confirm-msg">
           <h3>{confirmDlg.title}</h3>
           <p className="sub" id="confirm-msg">{confirmDlg.message}</p>
@@ -2857,7 +2895,7 @@ export default function AdminMobile() {
   }
   if (!isAuthenticated) {
     return (
-      <div className="aapp">
+      <div className={`aapp${updateWorker ? ' has-updatebar' : ''}`}>
         {renderLogin()}
         {updateBar}
         {toastEl}
@@ -2865,17 +2903,17 @@ export default function AdminMobile() {
     );
   }
   return (
-    <div className="aapp">
+    <div className={`aapp${updateWorker ? ' has-updatebar' : ''}`}>
       {sub ? renderSub()
         : tab === 'members' ? renderMembers()
           : tab === 'payments' ? renderPayments()
             : tab === 'more' ? renderMore()
               : renderHome()}
-      <nav className="nav on">
-        <button type="button" className={!sub && tab === 'home' ? 'on' : ''} onClick={() => go('home')}>
+      <nav className="nav on" aria-label="Admin">
+        <button type="button" aria-current={!sub && tab === 'home' ? 'page' : undefined} className={!sub && tab === 'home' ? 'on' : ''} onClick={() => go('home')}>
           <Ic n="home" />Home
         </button>
-        <button type="button" className={!sub && tab === 'members' ? 'on' : ''} onClick={() => go('members')}>
+        <button type="button" aria-current={!sub && tab === 'members' ? 'page' : undefined} className={!sub && tab === 'members' ? 'on' : ''} onClick={() => go('members')}>
           <Ic n="users" />Members
         </button>
         {(canWriteMembers || canCollect || canAttendance || canEnquiries || canNotices) ? (
@@ -2884,10 +2922,10 @@ export default function AdminMobile() {
             <Ic n="plus" />
           </button>
         ) : <span className="fab-spacer" aria-hidden="true" />}
-        <button type="button" className={!sub && tab === 'payments' ? 'on' : ''} onClick={() => go('payments')}>
+        <button type="button" aria-current={!sub && tab === 'payments' ? 'page' : undefined} className={!sub && tab === 'payments' ? 'on' : ''} onClick={() => go('payments')}>
           <Ic n="card" />Payments
         </button>
-        <button type="button" className={(sub || tab === 'more') ? 'on' : ''} onClick={() => go('more')}>
+        <button type="button" aria-current={(sub || tab === 'more') ? 'page' : undefined} className={(sub || tab === 'more') ? 'on' : ''} onClick={() => go('more')}>
           <Ic n="grid" />More
         </button>
       </nav>
