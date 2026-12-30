@@ -1302,7 +1302,7 @@ export default function AdminMobile() {
     if (sheet.kind === 'quickadd') {
       body = (
         <>
-          <h3>Quick add</h3><p className="sub">The four things you do most at the desk.</p>
+          <h3>Quick add</h3><p className="sub">The things you do most at the desk.</p>
           {actionRow('userplus', 'a-amber', 'Add member', 'New admission with plan & fees',
             () => setSheet({ kind: 'addmember' }))}
           {actionRow('wallet', 'a-green', 'Record fee', 'Search student & record UPI, cash or card',

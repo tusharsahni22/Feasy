@@ -233,3 +233,7 @@
 .aapp .listrow .ini,.aapp .ini{display:grid;place-items:center;text-align:center;line-height:1}
 .aapp .listrow .ic{display:grid;place-items:center}
 .aapp .avatar{display:grid;place-items:center;text-align:center;line-height:1}
+
+/* Popup/action-row icons centred (actionrow span leak) */
+.aapp .actionrow .ini,.aapp .actionrow .ic{display:grid;place-items:center;width:46px;height:46px;border-radius:16px;flex:none;margin:0}
+.aapp .stat .ic,.aapp .qa .ic,.aapp .tile .ic{display:grid;place-items:center}
