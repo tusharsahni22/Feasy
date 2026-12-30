@@ -1330,12 +1330,9 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
     }
     streamRef.current = stream;
     setCameraOn(true);
-    // Wait a tick so the <video> is mounted before attaching the stream.
-    await new Promise((r) => requestAnimationFrame(r));
-    const video = videoRef.current;
-    if (!video || streamRef.current !== stream) return; // tab left meanwhile
-    video.srcObject = stream;
-    video.play().catch(() => {});
+    // Attach immediately if mounted; the effect below re-attaches after
+    // render (iOS: video must exist + muted/playsInline before play()).
+    attachStream(stream);
 
     // jsQR decodes in-browser everywhere, including iOS Safari where
     // BarcodeDetector does not exist. Loaded lazily with the Scan tab.
@@ -1373,7 +1370,23 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
         setScanHint('That QR is not a gym desk code. Point the camera at the QR shown at reception.');
       }
     }, 180);
-  }, [stopCamera, submitDeskToken]);
+  }, [stopCamera, submitDeskToken, attachStream]);
+  const attachStream = useCallback((stream) => {
+    const video = videoRef.current;
+    if (!video || !stream) return false;
+    if (video.srcObject !== stream) video.srcObject = stream;
+    video.muted = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
+    const pr = video.play();
+    if (pr?.catch) pr.catch(() => { setTimeout(() => video.play().catch(() => {}), 250); });
+    return true;
+  }, []);
+  // Re-attach after every render while camera is on: fixes iOS black
+  // viewfinder where getUserMedia resolved before <video> mounted.
+  useEffect(() => {
+    if (cameraOn && streamRef.current) attachStream(streamRef.current);
+  });
   const startCameraRef = useRef(startCamera);
   startCameraRef.current = startCamera;
 
@@ -1400,9 +1413,10 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
         </div>
 
         <div className="viewfinder" aria-label="Camera viewfinder for the desk QR">
-          {cameraOn ? (
-            <video ref={videoRef} className="scan-video" playsInline muted autoPlay aria-label="Camera preview" />
-          ) : (
+          <video ref={videoRef} className="scan-video" playsInline muted autoPlay
+            onLoadedMetadata={(e) => { e.currentTarget.muted = true; e.currentTarget.play().catch(() => {}); }}
+            aria-label="Camera preview" style={{ opacity: cameraOn ? 1 : 0 }} />
+          {!cameraOn && (
             <>
               <div className="grid-bg" />
               <p className="vf-label" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, textAlign: 'center' }}>
