@@ -53,6 +53,7 @@ const ICONS = {
   trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/>',
   back: '<path d="m14.5 5-7 7 7 7"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3.5v4h-4"/>',
+  device: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
 };
 function Ic({ n, s = 22 }) {
   return (
@@ -112,6 +113,95 @@ const monthKeyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStar
 const cap = (v) => (v ? v.charAt(0).toUpperCase() + v.slice(1) : '—');
 const errMsg = (e, fallback) => e?.message || fallback;
 
+/* ---------------- PWA: manifest, SW, install prompt (admin host only) ---------------- */
+const ADMIN_INSTALL_DISMISS_KEY = 'feasy_admin_install_dismissed';
+let adminSwRegistered = false;
+function isAdminPwaHost() {
+  const h = window.location.hostname;
+  return h.split('.')[0].endsWith('-admin') || h === 'localhost';
+}
+function setupAdminPwa() {
+  if (!isAdminPwaHost()) return;
+  // Manifest + iOS standalone meta, injected here so landing/member
+  // pages never become installable as the admin app.
+  if (!document.querySelector('link[rel="manifest"]')) {
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = '/admin-manifest.webmanifest';
+    document.head.appendChild(link);
+  }
+  const metas = [
+    ['apple-mobile-web-app-capable', 'yes'],
+    ['mobile-web-app-capable', 'yes'],
+    ['apple-mobile-web-app-title', 'Feasy Admin'],
+    ['apple-mobile-web-app-status-bar-style', 'black-translucent'],
+    ['theme-color', '#0e1220'],
+  ];
+  for (const [name, content] of metas) {
+    let meta = document.querySelector(`meta[name="${name}"]`);
+    if (!meta) { meta = document.createElement('meta'); meta.name = name; document.head.appendChild(meta); }
+    meta.setAttribute('content', content);
+  }
+  document.title = 'Feasy Admin';
+  // Zoom lock like member PWA (restored never — admin host only).
+  const vp = document.querySelector('meta[name="viewport"]');
+  if (vp) vp.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+  const prevent = (e) => e.preventDefault();
+  document.addEventListener('gesturestart', prevent);
+  document.addEventListener('gesturechange', prevent);
+  if (adminSwRegistered || !('serviceWorker' in navigator)) return;
+  adminSwRegistered = true;
+  navigator.serviceWorker.register('/admin-sw.js', { scope: '/' }).then((reg) => {
+    reg.addEventListener('updatefound', () => {
+      const worker = reg.installing;
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+          window.dispatchEvent(new CustomEvent('feasy-admin-sw-update', { detail: { worker } }));
+        }
+      });
+    });
+  }).catch(() => { /* PWA is progressive enhancement */ });
+}
+const isIOSDevice = () => /iphone|ipad|ipod/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandaloneApp = () => window.matchMedia('(display-mode: standalone)').matches
+  || window.navigator.standalone;
+
+function AdminInstallHint() {
+  const [promptEvent, setPromptEvent] = useState(null);
+  const [hidden, setHidden] = useState(() => {
+    try { return !!localStorage.getItem(ADMIN_INSTALL_DISMISS_KEY) || isStandaloneApp(); }
+    catch { return true; }
+  });
+  useEffect(() => {
+    const handler = (e) => { e.preventDefault(); setPromptEvent(e); };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+  if (hidden || (!promptEvent && !isIOSDevice())) return null;
+  return (
+    <button type="button" className="install-hint"
+      onClick={async () => {
+        if (promptEvent) {
+          promptEvent.prompt();
+          await promptEvent.userChoice.catch(() => {});
+        }
+        try { localStorage.setItem(ADMIN_INSTALL_DISMISS_KEY, '1'); } catch { /* ignore */ }
+        setHidden(true);
+      }}>
+      <span className="ini a-amber"><Ic n="device" /></span>
+      <span className="grow">
+        <b>Install Feasy Admin on your home screen</b>
+        <span>{promptEvent
+          ? 'Opens like an app — members, fees and attendance one tap away.'
+          : 'On iPhone: tap Share, then "Add to Home Screen". Opens like an app, no app store needed.'}</span>
+      </span>
+      <Ic n="chev" s={18} />
+    </button>
+  );
+}
+
 export default function AdminMobile() {
   const navigate = useNavigate();
   const { user, tenant, loading: authLoading, isAuthenticated, login, logout } = useAuth();
@@ -134,6 +224,24 @@ export default function AdminMobile() {
   const go = (name) => { setSub(null); setTab(name); scrollTop(); };
   const openSub = (key) => { setSub(key); scrollTop(); };
   const closeSheet = () => setSheet(null);
+  const [updateWorker, setUpdateWorker] = useState(null);
+  useEffect(() => {
+    setupAdminPwa();
+    const onUpdate = (e) => setUpdateWorker(e.detail.worker);
+    window.addEventListener('feasy-admin-sw-update', onUpdate);
+    return () => window.removeEventListener('feasy-admin-sw-update', onUpdate);
+  }, []);
+  const updateBar = updateWorker && (
+    <div className="updatebar" role="status">
+      <span className="grow"><b>Update available</b>
+        <span>A new version of Feasy Admin is ready.</span></span>
+      <button type="button" className="later" onClick={() => setUpdateWorker(null)}>Later</button>
+      <button type="button" className="now"
+        onClick={() => { updateWorker.postMessage('SKIP_WAITING'); setTimeout(() => window.location.reload(), 300); }}>
+        Update now
+      </button>
+    </div>
+  );
 
   /* ---------- login ---------- */
   const [loginForm, setLoginForm] = useState(() => {
@@ -336,6 +444,52 @@ export default function AdminMobile() {
     } catch (e) {
       toast(errMsg(e, 'Could not add member'));
       setAddForm((f) => ({ ...f, busy: false }));
+    }
+  }
+  /* ---------- edit member (in-app mobile sheet) ---------- */
+  const [editForm, setEditForm] = useState(null);
+  function openEdit(student) {
+    setEditForm({
+      id: student._id,
+      name: student.name || '',
+      mobile: student.parentPhone || '',
+      emergency: student.parentName || '',
+      classPlan: student.classPlan?._id || student.classPlan || '',
+      plan: student.plan || 'monthly',
+      start: toDateInput(student.subscriptionStart),
+      renews: toDateInput(student.subscriptionEnd),
+      notes: student.notes || '',
+      subjects: (student.subjects || []).map((x) => x?._id || x),
+      status: student.status || 'active',
+      monthlyFee: student.monthlyFee || 0,
+      busy: false,
+    });
+    setSheet({ kind: 'editmember', student });
+  }
+  async function saveEdit() {
+    if (!editForm) return;
+    if (!editForm.name.trim() || !editForm.mobile.trim()) { toast('Name and mobile number are required'); return; }
+    if (!editForm.classPlan) { toast('Select a plan'); return; }
+    setEditForm((f) => ({ ...f, busy: true }));
+    try {
+      const saved = await StudentsAPI.update(editForm.id, {
+        name: editForm.name.trim(),
+        parentName: editForm.emergency.trim() || editForm.name.trim(),
+        parentPhone: editForm.mobile.trim(),
+        classPlan: editForm.classPlan,
+        subjects: editForm.subjects,
+        plan: editForm.plan,
+        subscriptionStart: editForm.start || undefined,
+        subscriptionEnd: editForm.renews || undefined,
+        notes: editForm.notes.trim(),
+        status: editForm.status,
+      });
+      closeSheet();
+      toast(`Member updated — ${saved.name}`);
+      refreshCore();
+    } catch (e) {
+      toast(errMsg(e, 'Could not update member'));
+      setEditForm((f) => ({ ...f, busy: false }));
     }
   }
   const [enquiryForm, setEnquiryForm] = useState({
@@ -597,7 +751,15 @@ export default function AdminMobile() {
     </div>
   );
   const emptyCard = (text) => <div className="card"><div className="empty">{text}</div></div>;
-  const loadingCard = () => <div className="card"><div className="empty">Loading…</div></div>;
+  const loadingCard = () => (
+    <div className="card" aria-busy="true" aria-label="Loading">
+      <div className="skl">{[0, 1, 2].map((i) => (
+        <div className="skl-row" key={i}><span className="skl-tile" />
+          <span className="skl-lines"><span className="skl-line" style={{ display: 'block', width: '62%' }} />
+            <span className="skl-line" style={{ display: 'block', width: '42%' }} /></span></div>
+      ))}</div>
+    </div>
+  );
 
   /* ---------- screens ---------- */
   function renderHome() {
@@ -616,6 +778,7 @@ export default function AdminMobile() {
           </button>
         </div>
         {core.error && <div className="expnote"><b>Couldn’t refresh:</b> {core.error}</div>}
+        <AdminInstallHint />
         <div className="stats">
           <button type="button" className="stat" onClick={() => go('members')}>
             <span className="ic a-amber"><Ic n="users" /></span>
@@ -1430,7 +1593,7 @@ export default function AdminMobile() {
             </button>
           </div>
           <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-            onClick={() => navigate(`/students/${s._id}/edit`)}>Edit member</button>
+            onClick={() => openEdit(s)}>Edit member</button>
           <button type="button" className="btn ghost" style={{ marginTop: 10 }}
             onClick={() => navigate(`/students/${s._id}`)}>Full member profile</button>
         </>
@@ -1529,6 +1692,55 @@ export default function AdminMobile() {
               : collectSel ? `Record payment for ${collectSel.name.split(' ')[0]}`
                 : 'Select a student to record fee'}
           </button>
+        </>
+      );
+    } else if (sheet.kind === 'editmember' && editForm) {
+      const cls = classes.find((c) => c._id === editForm.classPlan);
+      const baseFee = cls?.baseMonthlyFee || 0;
+      const addOns = Math.max(0, (editForm.monthlyFee || 0)
+        - (classes.find((c) => c._id === (sheet.student.classPlan?._id || sheet.student.classPlan))?.baseMonthlyFee || 0));
+      const setE = (k) => (e) => setEditForm((f) => ({ ...f, [k]: e.target.value }));
+      body = (
+        <>
+          <h3>Edit member</h3>
+          <p className="sub">{memberIdOf(sheet.student)} · updates plan, dates and fee summary.</p>
+          <div className="field"><label htmlFor="edit-name">Full name</label>
+            <input id="edit-name" className="input" value={editForm.name} onChange={setE('name')} /></div>
+          <div className="field"><label htmlFor="edit-mobile">Mobile number</label>
+            <input id="edit-mobile" className="input" inputMode="tel" value={editForm.mobile} onChange={setE('mobile')} /></div>
+          <div className="field"><label htmlFor="edit-emergency">Emergency contact</label>
+            <input id="edit-emergency" className="input" placeholder="Name · mobile"
+              value={editForm.emergency} onChange={setE('emergency')} /></div>
+          <div className="field"><label htmlFor="edit-plan">Plan</label>
+            <select id="edit-plan" className="input" value={editForm.classPlan} onChange={setE('classPlan')}>
+              {classes.length ? classes.map((c) => (
+                <option key={c._id} value={c._id}>{c.name} — {money(c.baseMonthlyFee)}/month</option>
+              )) : <option value="">No plans yet</option>}
+            </select></div>
+          <div className="field"><label htmlFor="edit-duration">Duration</label>
+            <select id="edit-duration" className="input" value={editForm.plan} onChange={setE('plan')}>
+              {PLAN_OPTIONS.map((pp) => <option key={pp.value} value={pp.value}>{pp.label}</option>)}
+            </select></div>
+          <div className="field"><label htmlFor="edit-start">Start date</label>
+            <input id="edit-start" className="input" type="date" value={editForm.start} onChange={setE('start')} /></div>
+          <div className="field"><label htmlFor="edit-renews">Renews on</label>
+            <input id="edit-renews" className="input" type="date" value={editForm.renews} onChange={setE('renews')} />
+            <span className="hint">Current renewal date (can be corrected)</span></div>
+          <div className="field"><label htmlFor="edit-notes">Notes (optional)</label>
+            <textarea id="edit-notes" className="input" placeholder="Anything worth remembering about this member…"
+              value={editForm.notes} onChange={setE('notes')} /></div>
+          <div className="feesummary">
+            <b className="feesummary-title">Membership fee summary</b>
+            <span className="hint">Updates as you choose</span>
+            <div className="kv"><span>{cls?.name || 'Plan'} base membership fee</span><b>{money(baseFee)}</b></div>
+            <div className="kv"><span>Add-ons / Training × {editForm.subjects.length}</span><b>{money(addOns)}</b></div>
+            <div className="kv total"><span>Monthly membership fee</span><b>{money(baseFee + addOns)}</b></div>
+          </div>
+          <button type="button" className="btn" disabled={editForm.busy} onClick={saveEdit}>
+            {editForm.busy ? 'Saving…' : 'Save changes'}
+          </button>
+          <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+            onClick={() => navigate(`/students/${editForm.id}/edit`)}>Full edit form</button>
         </>
       );
     } else if (sheet.kind === 'addmember') {
@@ -1850,6 +2062,7 @@ export default function AdminMobile() {
             Staff access only · Session stays signed in on this phone<br />
             Members log in from the member app with their PIN.
           </p>
+          <div style={{ marginTop: 18, textAlign: 'left' }}><AdminInstallHint /></div>
         </form>
       </section>
     );
@@ -1869,6 +2082,7 @@ export default function AdminMobile() {
     return (
       <div className="aapp">
         {renderLogin()}
+        {updateBar}
         {toastMsg && <div className="toast on"><i>✓</i><span>{toastMsg}</span></div>}
       </div>
     );
@@ -1899,6 +2113,7 @@ export default function AdminMobile() {
         </button>
       </nav>
       {renderSheet()}
+      {updateBar}
       {toastMsg && <div className="toast on"><i>✓</i><span>{toastMsg}</span></div>}
     </div>
   );

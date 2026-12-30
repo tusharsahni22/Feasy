@@ -978,3 +978,15 @@ table.tbl {
     width: 100%;
   }
 }
+
+/* Mobile overflow guard (Edit member screenshot 2026-12-31): iOS date
+   inputs have a large intrinsic min-width and pushed past the card. */
+.input, .select, .textarea { box-sizing: border-box; max-width: 100%; min-width: 0; }
+input[type="date"].input, input[type="time"].input { min-width: 0; max-width: 100%; }
+.field { min-width: 0; }
+.form-grid > *, .grid-2 > *, .grid-3 > *, .grid-4 > * { min-width: 0; }
+.card { min-width: 0; }
+.content { min-width: 0; overflow-x: clip; }
+@media (max-width: 620px) {
+  .input, .select, .textarea { font-size: 16px; }
+}
