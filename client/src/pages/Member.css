@@ -500,3 +500,14 @@
 .mapp .keypad{gap:7px;margin-top:8px}
 .mapp .keypad button{height:50px;font-size:22px}
 .mapp .login-links{margin-top:12px}
+
+/* Login locked to viewport: no scroll, no rubber-band movement */
+.mapp:has(.screen.no-nav){height:100dvh;overflow:hidden}
+.mapp .screen.no-nav{height:100dvh;overflow:hidden;overscroll-behavior:none;display:flex;flex-direction:column}
+.mapp .login-hero .logo-mark{width:48px;height:48px;font-size:26px;margin-bottom:8px}
+.mapp .keypad button{height:48px}
+@media (max-height:760px){
+  .mapp .login-hero p{display:none}
+  .mapp .install-hint{display:none}
+  .mapp .keypad button{height:44px}
+}
