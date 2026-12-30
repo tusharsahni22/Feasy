@@ -92,11 +92,27 @@ const ICONS = {
   qr: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><path d="M13.5 13.5h3v3h-3zM20.5 13.5v.01M13.5 20.5v.01M17.5 17.5h3v3h-3z" /></>,
   rupee: <path d="M6 4h12M6 8.5h12M8.5 4c5 0 7.5 2 7.5 4.7S13.5 13.5 8.5 13.5H6l7.5 6.5" />,
   heart: <path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7Z" />,
+  eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></>,
+  eyeOff: <><path d="M4 4l16 16" /><path d="M9.9 6.2A9.4 9.4 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.3 3.7M6 8.2A16.8 16.8 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.6" /><path d="M9.6 9.8a3 3 0 0 0 4.2 4.2" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3A2.6 2.6 0 1 1 12 12.5v1.2M12 17h.01" /></>,
   spark: <><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z" /><path d="M19 16.5l.8 2.2 2.2.8-2.2.8L19 22.5l-.8-2.2-2.2-.8 2.2-.8Z" /></>,
 };
 function Ic({ name, style }) {
   return <svg className="ic" viewBox="0 0 24 24" style={style} aria-hidden="true">{ICONS[name]}</svg>;
+}
+
+/* Fee amounts hidden by default; eye toggle reveals. State lives in
+   MemberHome only (never persisted), so every app open starts hidden. */
+const money = (show, v) => (show ? `₹${(v || 0).toLocaleString('en-IN')}` : '₹••••');
+function EyeToggle({ show, onToggle, style }) {
+  return (
+    <span
+      role="button" tabIndex={0} className="eye-toggle" style={style}
+      aria-label={show ? 'Hide amounts' : 'Show amounts'} aria-pressed={show}
+      onClick={(e) => { e.stopPropagation(); onToggle(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onToggle(); } }}
+    ><Ic name={show ? 'eyeOff' : 'eye'} /></span>
+  );
 }
 
 /* Decorative QR pattern — same deterministic generator as the prototype */
@@ -464,6 +480,7 @@ export function MemberHome() {
   const [member, setMember] = useState(null);
   const [summary, setSummary] = useState({});
   const [tab, setTab] = useState('home');
+  const [showAmounts, setShowAmounts] = useState(false);
   // Every page opens at the top when switching tabs.
   useEffect(() => { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); }, [tab]);
   const [attendance, setAttendance] = useState([]);
@@ -528,7 +545,7 @@ export function MemberHome() {
     } else viaCookie();
   }, [load, navigate]);
 
-  const ctx = { member, summary, attendance, payments, support, go: setTab, toast, setSheet, tokenRef, reload: () => load(tokenRef.current).catch(() => {}) };
+  const ctx = { member, summary, attendance, payments, support, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
 
   async function logout() {
     await memberFetch('/logout', { method: 'POST' }).catch(() => {});
@@ -601,7 +618,7 @@ function streakOf(attendance) {
   return count;
 }
 
-function HomeTab({ member, summary, attendance, go, setSheet }) {
+function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggleAmounts }) {
   const st = statusOf(member);
   const start = member.subscriptionStart ? new Date(member.subscriptionStart) : null;
   const end = member.subscriptionEnd ? new Date(member.subscriptionEnd) : null;
@@ -663,8 +680,8 @@ function HomeTab({ member, summary, attendance, go, setSheet }) {
           <span className="sub" style={{ display: 'block' }}>{visits} visits in {monthName}</span>
         </button>
         <button type="button" className="stat-card" onClick={() => go('payments')}>
-          <span className="lab" style={{ color: 'var(--coral)' }}><Ic name="rupee" />AMOUNT DUE</span>
-          <span className="big" style={{ display: 'block' }}>₹{(summary.amountDue || 0).toLocaleString('en-IN')}</span>
+          <span className="lab" style={{ color: 'var(--coral)' }}><Ic name="rupee" />AMOUNT DUE<EyeToggle show={showAmounts} onToggle={toggleAmounts} style={{ marginLeft: 'auto' }} /></span>
+          <span className="big" style={{ display: 'block' }}>{money(showAmounts, summary.amountDue)}</span>
           <span className="sub" style={{ display: 'block' }}>{summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
         </button>
         <button type="button" className="stat-card" onClick={() => go('diet')}>
@@ -969,7 +986,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
   );
 }
 
-function PaymentsTab({ member, summary, payments, toast, setSheet }) {
+function PaymentsTab({ member, summary, payments, toast, setSheet, showAmounts, toggleAmounts }) {
   const due = summary.amountDue || 0;
   return (
     <section className="screen active" aria-label="Payments">
@@ -984,8 +1001,8 @@ function PaymentsTab({ member, summary, payments, toast, setSheet }) {
             <Ic name={due > 0 ? 'alert' : 'check'} />
           </span>
           <span className="grow">
-            <span className="small muted" style={{ display: 'block', fontWeight: 600 }}>Amount due{due > 0 ? ' · monthly fee' : ''}</span>
-            <span className="amount" style={{ fontSize: 29 }}>₹{due.toLocaleString('en-IN')}</span>
+            <span className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>Amount due{due > 0 ? ' · monthly fee' : ''}<EyeToggle show={showAmounts} onToggle={toggleAmounts} /></span>
+            <span className="amount" style={{ fontSize: 29 }}>{money(showAmounts, due)}</span>
             <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
               {due > 0 ? 'Pay at reception or UPI' : 'Nothing pending. Thank you!'}
             </span>
@@ -993,7 +1010,7 @@ function PaymentsTab({ member, summary, payments, toast, setSheet }) {
         </div>
         <div className="stat-card">
           <span className="lab" style={{ color: 'var(--emerald)' }}><Ic name="check" />TOTAL PAID</span>
-          <span className="big" style={{ display: 'block' }}>₹{(summary.totalPaid || 0).toLocaleString('en-IN')}</span>
+          <span className="big" style={{ display: 'block' }}>{money(showAmounts, summary.totalPaid)}</span>
           <span className="sub" style={{ display: 'block' }}>since {fmtDate(member.subscriptionStart)}</span>
         </div>
         <div className="stat-card">
@@ -1028,11 +1045,11 @@ function PaymentsTab({ member, summary, payments, toast, setSheet }) {
           <div key={p._id} className="list-row">
             <span className={`tile ${['green', 'green', 'amber', 'violet'][Math.min(i, 3)]}`}><Ic name={i < 2 ? 'rupee' : i === 2 ? 'dumbbell' : 'spark'} /></span>
             <span className="grow">
-              <b style={{ fontSize: 15 }}>₹{(p.amount || 0).toLocaleString('en-IN')} {p.note && <span className="muted small" style={{ fontWeight: 500 }}>· {p.note}</span>}</b>
+              <b style={{ fontSize: 15 }}>{money(showAmounts, p.amount)} {p.note && <span className="muted small" style={{ fontWeight: 500 }}>· {p.note}</span>}</b>
               <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
                 {fmtDate(p.paidAt)} · {planLabel(p.method)}{p.forMonth ? ` · covers ${p.forMonth}` : ''}
               </span>
-              {p.discountAmount > 0 && <span className="pill green" style={{ marginTop: 7 }}>₹{p.discountAmount.toLocaleString('en-IN')} discount applied</span>}
+              {p.discountAmount > 0 && <span className="pill green" style={{ marginTop: 7 }}>{money(showAmounts, p.discountAmount)} discount applied</span>}
             </span>
             <button type="button" className="receipt-btn" onClick={() => toast('Receipt available at reception')}><Ic name="download" />Receipt</button>
           </div>

@@ -404,3 +404,9 @@
 .mapp .keypad button.tick:active{background:linear-gradient(180deg,var(--saffron-strong),var(--saffron-600))}
 .mapp .keypad button.tick:disabled{opacity:.45;box-shadow:none}
 .mapp .keypad button:disabled{cursor:default}
+
+/* Eye toggle for hidden fee amounts */
+.mapp .eye-toggle{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--surface-3);border:1px solid var(--border-soft);color:var(--dim);cursor:pointer;flex:none}
+.mapp .eye-toggle svg.ic{width:19px;height:19px}
+.mapp .eye-toggle:active{transform:scale(.94)}
+.mapp .stat-card .lab{display:flex;align-items:center;gap:6px}
