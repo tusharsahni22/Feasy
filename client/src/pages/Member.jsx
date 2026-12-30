@@ -1180,7 +1180,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
   }
 
   return (
-    <section className="screen active" aria-label="Profile">
+    <section className="screen active profile-screen" aria-label="Profile">
       <div className="profile-head">
         <div className="avatar" aria-hidden="true">{initials(member.name)}</div>
         <h2>{member.name}</h2>
