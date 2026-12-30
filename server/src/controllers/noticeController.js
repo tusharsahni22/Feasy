@@ -2,6 +2,9 @@ import mongoose from 'mongoose';
 import Notice from '../models/Notice.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { logAudit } from '../services/auditService.js';
+
+const MAX_NOTICE_DAYS = 90;
 
 /** Strip internal fields from a notice row returned to clients. */
 function noticeView(row) {
@@ -19,6 +22,7 @@ async function activeNotices(tenantId, extraFilter = {}) {
     ...extraFilter,
   })
     .sort({ createdAt: -1 })
+    .limit(100)
     .lean();
   return rows.map(noticeView);
 }
@@ -66,6 +70,9 @@ export const createNotice = asyncHandler(async (req, res) => {
   if (expiry <= new Date()) {
     throw new ApiError(400, 'Notice expiry must be in the future');
   }
+  if (expiry.getTime() > Date.now() + MAX_NOTICE_DAYS * 24 * 60 * 60 * 1000) {
+    throw new ApiError(400, `Notice expiry cannot be more than ${MAX_NOTICE_DAYS} days from now`);
+  }
 
   const notice = await Notice.create({
     tenantId: req.tenantId,
@@ -74,6 +81,12 @@ export const createNotice = asyncHandler(async (req, res) => {
     audience: cleanAudience,
     expiresAt: expiry,
     createdBy: req.user?._id || null,
+  });
+  await logAudit({
+    tenantId: req.tenantId, user: req.user, action: 'notice.create', entityType: 'Notice',
+    entityId: notice._id, description: `Posted notice "${notice.title}"`,
+    changes: { title: notice.title, audience: notice.audience, expiresAt: notice.expiresAt },
+    ip: req.ip,
   });
   res.status(201).json({ notice: noticeView(notice) });
 });
@@ -90,6 +103,10 @@ export const deleteNotice = asyncHandler(async (req, res) => {
     tenantId: req.tenantId,
   });
   if (!deleted) throw new ApiError(404, 'Notice not found');
+  await logAudit({
+    tenantId: req.tenantId, user: req.user, action: 'notice.delete', entityType: 'Notice',
+    entityId: deleted._id, description: `Deleted notice "${deleted.title}"`, ip: req.ip,
+  });
   res.json({ ok: true, message: 'Notice deleted' });
 });
 

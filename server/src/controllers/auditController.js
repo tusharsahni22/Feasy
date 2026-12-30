@@ -1,5 +1,6 @@
 import AuditLog from '../models/AuditLog.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { clampLimit } from '../utils/validate.js';
 
 // GET /api/audit-logs?entityType=&action=&limit=
 export const listAuditLogs = asyncHandler(async (req, res) => {
@@ -11,7 +12,7 @@ export const listAuditLogs = asyncHandler(async (req, res) => {
 
   const logs = await AuditLog.find(filter)
     .sort({ createdAt: -1 })
-    .limit(Number(limit) || 150)
+    .limit(clampLimit(limit, 150, 500))
     .lean();
 
   res.json(logs);

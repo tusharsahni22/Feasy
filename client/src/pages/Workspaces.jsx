@@ -241,12 +241,12 @@ export default function Workspaces() {
                           slug: {ws.slug}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Niche / Type">
                         <span className="tag-pill" style={{ textTransform: 'capitalize' }}>
                           {ws.businessType}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Primary Owner">
                         {ws.owner ? (
                           <div>
                             <div style={{ fontWeight: 500 }}>{ws.owner.name}</div>
@@ -258,8 +258,8 @@ export default function Workspaces() {
                           <span style={{ color: 'var(--text-faint)' }}>—</span>
                         )}
                       </td>
-                      <td className="right num">{ws.stats?.members ?? 0}</td>
-                      <td className="right num">{ws.stats?.plans ?? 0}</td>
+                      <td className="right num" data-label="Members">{ws.stats?.members ?? 0}</td>
+                      <td className="right num" data-label="Plans">{ws.stats?.plans ?? 0}</td>
                       <td className="cell-actions">
                         <div className="row-actions">
                           <Button

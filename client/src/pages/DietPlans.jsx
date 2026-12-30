@@ -289,13 +289,13 @@ ${template.tips}`);
                         <strong>{s.name}</strong>
                         <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{s.parentPhone}</div>
                       </td>
-                      <td>{s.shiftTiming || 'General'}</td>
-                      <td>
+                      <td data-label="Shift / Batch">{s.shiftTiming || 'General'}</td>
+                      <td data-label="Blood Group">
                         <Badge tone={s.bloodGroup !== 'Unknown' ? 'rose' : 'neutral'}>
                           {s.bloodGroup || '—'}
                         </Badge>
                       </td>
-                      <td>
+                      <td data-label="Current Diet Plan">
                         {hasPlan ? (
                           <div>
                             <span style={{ fontWeight: 500, color: 'var(--text-high)' }}>

@@ -3,6 +3,7 @@ import ClassPlan from '../models/ClassPlan.js';
 import Subject from '../models/Subject.js';
 import Payment from '../models/Payment.js';
 import ReminderLog from '../models/ReminderLog.js';
+import Attendance from '../models/Attendance.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { computeFees } from '../utils/fees.js';
@@ -11,6 +12,34 @@ import { decorateStudent } from '../utils/decorate.js';
 import { getSettings } from '../services/settingsService.js';
 import { logAudit } from '../services/auditService.js';
 import { esc } from '../utils/memberSecurity.js';
+import { PLAN_MONTHS } from '../utils/subscription.js';
+import { computeDues, groupPaymentsByStudent, duesPaymentWindow } from '../utils/dues.js';
+import { clampLimit, clampOffset, requireValidDate } from '../utils/validate.js';
+
+const STUDENT_STATUSES = ['active', 'inactive', 'paused'];
+const GENDERS = ['male', 'female', 'other'];
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Unknown'];
+
+function validateStudentEnums(body) {
+  if (body.status !== undefined && !STUDENT_STATUSES.includes(body.status)) {
+    throw new ApiError(400, `status must be one of: ${STUDENT_STATUSES.join(', ')}`);
+  }
+  if (body.gender !== undefined && body.gender !== '' && !GENDERS.includes(body.gender)) {
+    throw new ApiError(400, `gender must be one of: ${GENDERS.join(', ')}`);
+  }
+  if (body.bloodGroup !== undefined && body.bloodGroup !== '' && !BLOOD_GROUPS.includes(body.bloodGroup)) {
+    throw new ApiError(400, 'Invalid blood group');
+  }
+  if (body.plan !== undefined && !PLAN_MONTHS[body.plan]) {
+    throw new ApiError(400, `plan must be one of: ${Object.keys(PLAN_MONTHS).join(', ')}`);
+  }
+  for (const field of ['notes', 'shiftTiming']) {
+    if (body[field] !== undefined && body[field] !== null &&
+        (typeof body[field] !== 'string' || body[field].length > 1000)) {
+      throw new ApiError(400, `${field} must be text of 1000 characters or less`);
+    }
+  }
+}
 
 /**
  * Validate and clean a 10-digit Indian mobile number.
@@ -49,14 +78,18 @@ async function buildFeeAndSubscription(body, existing = null, tenantId = null) {
 
   const fees = computeFees(cls.baseMonthlyFee, subjects);
   const plan = body.plan ?? existing?.plan ?? 'monthly';
+  if (!PLAN_MONTHS[plan]) throw new ApiError(400, 'Invalid plan');
   const start = body.subscriptionStart
-    ? new Date(body.subscriptionStart)
+    ? requireValidDate(body.subscriptionStart, 'subscription start date')
     : existing?.subscriptionStart ?? new Date();
 
   let end;
-  if (body.subscriptionEnd) end = new Date(body.subscriptionEnd);
+  if (body.subscriptionEnd) end = requireValidDate(body.subscriptionEnd, 'subscription end date');
   else if (body.plan || body.subscriptionStart || !existing) end = computeEndDate(start, plan);
   else end = existing.subscriptionEnd;
+  if (new Date(end) < new Date(start)) {
+    throw new ApiError(400, 'Subscription end date cannot be before the start date');
+  }
 
   return { fees, plan, start, end, subjectIds };
 }
@@ -103,7 +136,13 @@ async function assertNoDuplicateIdentity(tenantId, phone, barcode, excludeId = n
 // GET /api/students
 export const listStudents = asyncHandler(async (req, res) => {
   const { q, classPlan, status, sort } = req.query;
-  const { reminderLeadDays } = await getSettings();
+  if (status && !STUDENT_STATUSES.includes(status)) {
+    throw new ApiError(400, `status must be one of: ${STUDENT_STATUSES.join(', ')}`);
+  }
+  // Tenant's own lead-days (was global settings — wrong for other tenants).
+  const { reminderLeadDays } = await getSettings(req.tenantId);
+  const limit = clampLimit(req.query.limit, 2000, 2000);
+  const offset = clampOffset(req.query.offset);
 
   const filter = { tenantId: req.tenantId };
   if (classPlan) filter.classPlan = classPlan;
@@ -127,7 +166,22 @@ export const listStudents = asyncHandler(async (req, res) => {
     .populate('subjects')
     .lean();
 
-  let decorated = students.map((s) => decorateStudent(s, reminderLeadDays));
+  // Server-side billing-coverage dues (bounded payment window), so the
+  // client never recomputes dues from a truncated payments page.
+  const payments = students.length
+    ? await Payment.find({ tenantId: req.tenantId, ...duesPaymentWindow() })
+        .select('student amount forMonth paidAt createdAt')
+        .lean()
+    : [];
+  const paymentsByStudent = groupPaymentsByStudent(payments);
+
+  let decorated = students.map((s) =>
+    decorateStudent(s, reminderLeadDays, {
+      role: req.user?.role,
+      isSuperAdmin: req.user?.isSuperAdmin,
+      dues: computeDues(s, paymentsByStudent.get(String(s._id)) || []),
+    })
+  );
 
   if (sort === 'remaining') {
     decorated.sort((a, b) => (a.remainingDays ?? 1e9) - (b.remainingDays ?? 1e9));
@@ -137,18 +191,26 @@ export const listStudents = asyncHandler(async (req, res) => {
     decorated.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   }
 
-  res.json(decorated);
+  res.setHeader('X-Total-Count', String(decorated.length));
+  res.json(decorated.slice(offset, offset + limit));
 });
 
 // GET /api/students/:id
 export const getStudent = asyncHandler(async (req, res) => {
-  const { reminderLeadDays } = await getSettings();
+  const { reminderLeadDays } = await getSettings(req.tenantId);
   const student = await Student.findOne({ _id: req.params.id, tenantId: req.tenantId })
     .populate('classPlan')
     .populate('subjects')
     .lean();
   if (!student) throw new ApiError(404, 'Member not found in your workspace');
-  res.json(decorateStudent(student, reminderLeadDays));
+  const payments = await Payment.find({
+    tenantId: req.tenantId, student: student._id, ...duesPaymentWindow(),
+  }).select('student amount forMonth paidAt createdAt').lean();
+  res.json(decorateStudent(student, reminderLeadDays, {
+    role: req.user?.role,
+    isSuperAdmin: req.user?.isSuperAdmin,
+    dues: computeDues(student, payments),
+  }));
 });
 
 // POST /api/students
@@ -158,6 +220,10 @@ export const createStudent = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Name, parent/contact name and phone are required');
   }
 
+  if (name.trim().length > 120 || parentName.trim().length > 120) {
+    throw new ApiError(400, 'Name must be 120 characters or less');
+  }
+  validateStudentEnums(req.body);
   const validPhone = cleanAndValidatePhone(parentPhone, 'Contact number');
 
   const { fees, plan, start, end, subjectIds } = await buildFeeAndSubscription(req.body, null, req.tenantId);
@@ -183,6 +249,7 @@ export const createStudent = asyncHandler(async (req, res) => {
     tenantId: req.tenantId,
     name: name.trim(),
     parentName: parentName.trim(),
+    emergencyContact: typeof req.body.emergencyContact === 'string' ? req.body.emergencyContact.trim() : '',
     parentPhone: validPhone,
     gender: req.body.gender,
     classPlan: req.body.classPlan,
@@ -214,12 +281,22 @@ export const createStudent = asyncHandler(async (req, res) => {
     .populate('classPlan')
     .populate('subjects')
     .lean();
-  const { reminderLeadDays } = await getSettings();
-  res.status(201).json(decorateStudent(populated, reminderLeadDays));
+  const { reminderLeadDays } = await getSettings(req.tenantId);
+  res.status(201).json(decorateStudent(populated, reminderLeadDays, {
+    role: req.user?.role, isSuperAdmin: req.user?.isSuperAdmin,
+    dues: computeDues(populated, []),
+  }));
 });
 
 // PUT /api/students/:id
 export const updateStudent = asyncHandler(async (req, res) => {
+  validateStudentEnums(req.body || {});
+  if (req.body.name !== undefined && !String(req.body.name).trim()) {
+    throw new ApiError(400, 'Name cannot be blank');
+  }
+  if (req.body.parentName !== undefined && !String(req.body.parentName).trim()) {
+    throw new ApiError(400, 'Parent/contact name cannot be blank');
+  }
   const existing = await Student.findOne({ _id: req.params.id, tenantId: req.tenantId });
   if (!existing) throw new ApiError(404, 'Member not found in your workspace');
 
@@ -247,6 +324,7 @@ export const updateStudent = asyncHandler(async (req, res) => {
   const fields = {
     ...(req.body.name !== undefined && { name: String(req.body.name).trim() }),
     ...(req.body.parentName !== undefined && { parentName: pName }),
+    ...(req.body.emergencyContact !== undefined && { emergencyContact: String(req.body.emergencyContact || '').trim() }),
     parentPhone: validPhone,
     ...(req.body.gender !== undefined && { gender: req.body.gender }),
     ...(req.body.classPlan !== undefined && { classPlan: req.body.classPlan }),
@@ -286,8 +364,14 @@ export const updateStudent = asyncHandler(async (req, res) => {
     },
   });
 
-  const { reminderLeadDays } = await getSettings();
-  res.json(decorateStudent(updated, reminderLeadDays));
+  const { reminderLeadDays } = await getSettings(req.tenantId);
+  const payments = await Payment.find({
+    tenantId: req.tenantId, student: updated._id, ...duesPaymentWindow(),
+  }).select('student amount forMonth paidAt createdAt').lean();
+  res.json(decorateStudent(updated, reminderLeadDays, {
+    role: req.user?.role, isSuperAdmin: req.user?.isSuperAdmin,
+    dues: computeDues(updated, payments),
+  }));
 });
 
 // DELETE /api/students/:id  — cascades payments + reminder logs
@@ -298,6 +382,7 @@ export const deleteStudent = asyncHandler(async (req, res) => {
   await Promise.all([
     Payment.deleteMany({ student: student._id, tenantId: req.tenantId }),
     ReminderLog.deleteMany({ student: student._id, tenantId: req.tenantId }),
+    Attendance.deleteMany({ studentId: student._id, tenantId: req.tenantId }),
     student.deleteOne(),
   ]);
 

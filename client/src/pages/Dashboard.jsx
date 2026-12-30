@@ -211,9 +211,9 @@ export default function Dashboard() {
           title="Expiring soonest"
           subtitle="Renewals to chase first"
           actions={
-            <Link to="/reminders">
+            <Link to="/reminders?within=30">
               <Button variant="subtle" size="sm" iconRight={ArrowRight}>
-                Reminders
+                View all expiring
               </Button>
             </Link>
           }

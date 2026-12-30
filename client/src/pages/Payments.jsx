@@ -14,15 +14,10 @@ import { Spinner } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import PaymentModal from '../components/students/PaymentModal.jsx';
-import { formatDate } from '../lib/format.js';
+import { formatDate, formatMonthKey } from '../lib/format.js';
 
-function monthLabel(key) {
-  if (!key) return '—';
-  const d = new Date(`${key}-01T00:00:00`);
-  return Number.isNaN(d.getTime())
-    ? key
-    : d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-}
+// forMonth keys are IST business months.
+const monthLabel = formatMonthKey;
 
 function StudentPickModal({ students, labels, onPick, onClose }) {
   const [sel, setSel] = useState('');

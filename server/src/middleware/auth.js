@@ -29,6 +29,11 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
   if (!user || user.status !== 'active') {
     throw new ApiError(401, 'User account not found or deactivated');
   }
+  // Password change/reset bumps tokenVersion, revoking older JWTs.
+  // Legacy tokens without tv count as version 0.
+  if ((decoded.tv || 0) !== (user.tokenVersion || 0)) {
+    throw new ApiError(401, 'Session expired. Please login again.');
+  }
 
   if (!user.tenantId || !['active', 'trial'].includes(user.tenantId.status)) {
     throw new ApiError(403, 'Workspace suspended or inactive');
@@ -54,7 +59,11 @@ export const optionalAuth = asyncHandler(async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, env.jwtSecret);
     const user = await User.findById(decoded.userId).populate('tenantId');
-    if (user && user.status === 'active' && ['active', 'trial'].includes(user.tenantId?.status)) {
+    if (
+      user && user.status === 'active' &&
+      (decoded.tv || 0) === (user.tokenVersion || 0) &&
+      ['active', 'trial'].includes(user.tenantId?.status)
+    ) {
       req.user = user;
       req.tenant = user.tenantId;
       req.tenantId = user.tenantId?._id;

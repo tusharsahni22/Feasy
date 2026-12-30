@@ -31,5 +31,8 @@ export function errorHandler(err, req, res, next) {
   }
 
   if (status >= 500) console.error('[error]', err);
-  res.status(status).json(code ? { message, code } : { message });
+  const body = { message };
+  if (code) body.code = code;
+  if (err.warning) body.warning = err.warning;
+  res.status(status).json(body);
 }

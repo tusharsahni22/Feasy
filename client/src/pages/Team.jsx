@@ -20,6 +20,7 @@ import Field from '../components/ui/Field.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import { Spinner } from '../components/ui/Loader.jsx';
+import { formatDate } from '../lib/format.js';
 
 function AddUserModal({ onClose, onAdded }) {
   const [form, setForm] = useState({
@@ -219,7 +220,7 @@ export default function Team() {
                           {u.email} {u.phone ? `• ${u.phone}` : ''}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Role">
                         <span
                           className="tag-pill"
                           style={{
@@ -232,7 +233,7 @@ export default function Team() {
                           {u.role}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         {u.status === 'active' ? (
                           <Badge tone="active" dot>
                             Active
@@ -241,12 +242,8 @@ export default function Team() {
                           <Badge tone="neutral">Inactive</Badge>
                         )}
                       </td>
-                      <td style={{ fontSize: 13, color: 'var(--text-dim)' }}>
-                        {new Date(u.createdAt).toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
+                      <td data-label="Joined" style={{ fontSize: 13, color: 'var(--text-dim)' }}>
+                        {formatDate(u.createdAt)}
                       </td>
                       {canManage && (
                         <td className="cell-actions">

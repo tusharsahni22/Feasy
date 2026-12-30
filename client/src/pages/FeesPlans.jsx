@@ -224,7 +224,7 @@ export default function FeesPlans() {
             <EmptyState icon={GraduationCap} title={`No ${labels.categoryPlural.toLowerCase()} yet`} hint={`Add ${labels.categoryPlural.toLowerCase()} to organize pricing.`} />
           ) : (
             <div className="table-scroll">
-              <table className="tbl" style={{ '--tbl-min': '420px' }}>
+              <table className="tbl" style={{ '--tbl-min': '340px' }}>
                 <thead>
                   <tr>
                     <th>{labels.categorySingular}</th>
@@ -289,7 +289,7 @@ export default function FeesPlans() {
             <EmptyState icon={BookOpen} title={`No ${labels.itemPlural.toLowerCase()} yet`} hint={`Add ${labels.itemPlural.toLowerCase()} with their monthly add-on ${labels.feeLabel.toLowerCase()}.`} />
           ) : (
             <div className="table-scroll">
-              <table className="tbl" style={{ '--tbl-min': '520px' }}>
+              <table className="tbl" style={{ '--tbl-min': '430px' }}>
                 <thead>
                   <tr>
                     <th>{labels.itemSingular}</th>

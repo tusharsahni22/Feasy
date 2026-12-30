@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { MAIN_ORIGIN } from '../lib/host.js';
 import { PLAN_LABELS, PLAN_OPTIONS } from '../lib/constants.js';
-import { money as moneyFmt, moneyShort, formatDate, toDateInput, initials } from '../lib/format.js';
+import { money as moneyFmt, moneyShort, initials } from '../lib/format.js';
 import './AdminMobile.css';
 
 /* Prototype icon set, verbatim paths (24x24, stroke 1.9). */
@@ -84,21 +84,49 @@ function pillClass(label) {
   if (label === 'Active' || label === 'Live' || label === 'Cleared' || label === 'Done' || label === 'Joined' || label === 'Current' || label === 'Converted') return 'p-green';
   if (label === 'Expired' || label === 'Inactive') return 'p-coral';
   if (label === 'Dues' || label === 'Expiring' || label === 'New' || label === 'Due' || label === 'Trial' || label === 'Owner') return 'p-amber';
+  if (label === 'Simulated') return 'p-coral';
   if (label === 'Paused' || label === 'Called' || label === 'Contacted' || label === 'Scheduled' || label === 'In gym' || label === 'Admin') return 'p-sky';
   return 'p-violet';
 }
 const Pill = ({ children }) => <span className={`pill ${pillClass(children)}`}>{children}</span>;
-const fmtDT = (ts) => ts ? `${formatDate(ts)}, ${new Date(ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : '—';
-const fmtD = (ts) => (ts ? formatDate(ts) : '—');
-const timeOf = (ts) => (ts ? new Date(ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '—');
+/* All AdminMobile dates/times are Asia/Kolkata (IST), matching the server,
+   regardless of the phone's timezone. Never use device-local getters here. */
+const IST = 'Asia/Kolkata';
+const istFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: IST, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+function istParts(ts) {
+  const parts = {};
+  for (const part of istFmt.formatToParts(new Date(ts))) parts[part.type] = part.value;
+  return {
+    year: Number(parts.year), month: Number(parts.month), day: Number(parts.day),
+    hour: Number(parts.hour) % 24, minute: Number(parts.minute), second: Number(parts.second),
+  };
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+const istDateStr = (ts) => {
+  if (!ts) return '';
+  const p = istParts(ts);
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
+};
+const todayStr = () => istDateStr(Date.now());
+const monthKeyOf = (d) => istDateStr(d).slice(0, 7);
+const istMonthName = () => new Date().toLocaleDateString('en-IN', { timeZone: IST, month: 'long' });
+const istHour = () => istParts(Date.now()).hour;
+const fmtD = (ts) => (ts
+  ? new Date(ts).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' })
+  : '—');
+const timeOf = (ts) => (ts
+  ? new Date(ts).toLocaleTimeString('en-IN', { timeZone: IST, hour: 'numeric', minute: '2-digit' })
+  : '—');
+const fmtDT = (ts) => (ts ? `${fmtD(ts)}, ${timeOf(ts)}` : '—');
 function relDay(ts) {
   if (!ts) return '—';
-  const d = new Date(ts); const now = new Date();
-  const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (same(d, now)) return `Today, ${timeOf(ts)}`;
-  const y = new Date(now); y.setDate(y.getDate() - 1);
-  if (same(d, y)) return 'Yesterday';
-  return formatDate(ts);
+  const day = istDateStr(ts);
+  if (day === todayStr()) return `Today, ${timeOf(ts)}`;
+  if (day === istDateStr(Date.now() - 864e5)) return 'Yesterday';
+  return fmtD(ts);
 }
 function countdown(ts) {
   const diff = new Date(ts).getTime() - Date.now();
@@ -108,8 +136,32 @@ function countdown(ts) {
   const d = Math.floor(diff / 864e5);
   return `Auto-deletes in ${d}${d === 1 ? ' day' : ' days'}`;
 }
-const todayStr = () => toDateInput(new Date());
-const monthKeyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+/* Add calendar months to a YYYY-MM-DD date (IST calendar, day clamped). */
+function addMonthsToDateStr(dateStr, months) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || '');
+  if (!m) return '';
+  const total = Number(m[1]) * 12 + (Number(m[2]) - 1) + months;
+  const year = Math.floor(total / 12);
+  const month = (total % 12) + 1;
+  const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${year}-${pad2(month)}-${pad2(Math.min(Number(m[3]), maxDay))}`;
+}
+const PLAN_MONTHS = Object.fromEntries(PLAN_OPTIONS.map((pp) => [pp.value, pp.months]));
+/* Normalise an Indian phone query: strip +91 / 91 / leading 0 prefixes. */
+function normalizePhoneQuery(q) {
+  const d = digits(q);
+  if (d.length === 12 && d.startsWith('91')) return d.slice(2);
+  if (d.length === 11 && d.startsWith('0')) return d.slice(1);
+  return d;
+}
+const isPhoneLike = (q) => /^[+\d][\d\s-]*$/.test(String(q || '').trim()) && digits(q).length >= 4;
+const phoneMatches = (phone, q) => {
+  const needle = normalizePhoneQuery(q);
+  return needle.length >= 3 && normalizePhoneQuery(phone).includes(needle);
+};
+const newIdempotencyKey = () => (window.crypto?.randomUUID
+  ? window.crypto.randomUUID()
+  : `pay-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
 const cap = (v) => (v ? v.charAt(0).toUpperCase() + v.slice(1) : '—');
 const errMsg = (e, fallback) => e?.message || fallback;
 
@@ -152,6 +204,12 @@ function setupAdminPwa() {
   if (adminSwRegistered || !('serviceWorker' in navigator)) return;
   adminSwRegistered = true;
   navigator.serviceWorker.register('/admin-sw.js', { scope: '/' }).then((reg) => {
+    // A worker may already be waiting from a previous visit — surface it
+    // instead of stranding the user on the old version.
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      window.dispatchEvent(new CustomEvent('feasy-admin-sw-update', { detail: { worker: reg.waiting } }));
+    }
+    reg.update().catch(() => {});
     reg.addEventListener('updatefound', () => {
       const worker = reg.installing;
       if (!worker) return;
@@ -171,8 +229,11 @@ const isStandaloneApp = () => window.matchMedia('(display-mode: standalone)').ma
 function AdminInstallHint() {
   const [promptEvent, setPromptEvent] = useState(null);
   const [hidden, setHidden] = useState(() => {
-    try { return !!localStorage.getItem(ADMIN_INSTALL_DISMISS_KEY) || isStandaloneApp(); }
-    catch { return true; }
+    try {
+      const dismissedAt = Number(localStorage.getItem(ADMIN_INSTALL_DISMISS_KEY));
+      const recentlyDismissed = dismissedAt > 0 && Date.now() - dismissedAt < 7 * 864e5;
+      return recentlyDismissed || isStandaloneApp();
+    } catch { return true; }
   });
   useEffect(() => {
     const handler = (e) => { e.preventDefault(); setPromptEvent(e); };
@@ -187,7 +248,7 @@ function AdminInstallHint() {
           promptEvent.prompt();
           await promptEvent.userChoice.catch(() => {});
         }
-        try { localStorage.setItem(ADMIN_INSTALL_DISMISS_KEY, '1'); } catch { /* ignore */ }
+        try { localStorage.setItem(ADMIN_INSTALL_DISMISS_KEY, String(Date.now())); } catch { /* ignore */ }
         setHidden(true);
       }}>
       <span className="ini a-amber"><Ic n="device" /></span>
@@ -202,34 +263,119 @@ function AdminInstallHint() {
   );
 }
 
+/* Tab/sub-screen state lives in the URL hash (#/members, #/more/enquiries)
+   so refresh restores the screen and the back button navigates in-app. */
+const ADMIN_TABS = ['home', 'members', 'payments', 'more'];
+const ADMIN_SUBS = ['notices', 'enquiries', 'deskqr', 'attendance', 'plans', 'discounts',
+  'diet', 'reminders', 'team', 'workspaces', 'landing', 'audit', 'settings', 'reports'];
+function parseAdminHash() {
+  const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (parts[0] === 'more' && ADMIN_SUBS.includes(parts[1])) return { tab: 'more', sub: parts[1] };
+  if (ADMIN_TABS.includes(parts[0])) return { tab: parts[0], sub: null };
+  return { tab: 'home', sub: null };
+}
+
 export default function AdminMobile() {
   const navigate = useNavigate();
   const { user, tenant, loading: authLoading, isAuthenticated, login, logout } = useAuth();
   const { settings, refresh: refreshSettings, currency } = useSettings();
   const money = useCallback((a) => moneyFmt(a, currency), [currency]);
-  const gymName = tenant?.name || settings?.instituteName || 'Feasy workspace';
+  /* Never show a previous tenant's name on the login screen after logout:
+     settings context may still hold it, so only trust it while signed in. */
+  const gymName = tenant?.name || (isAuthenticated ? settings?.instituteName : null) || 'Feasy workspace';
   const isSuperAdmin = Boolean(user?.isSuperAdmin);
+  /* Role gating mirrors the server requireRoles matrix (superadmin bypasses). */
+  const role = user?.role || '';
+  const can = (...roles) => isSuperAdmin || roles.includes(role);
+  const canWriteMembers = can('owner', 'admin', 'staff');
+  const canCollect = can('owner', 'admin', 'accountant', 'staff');
+  const canEnquiries = can('owner', 'admin', 'staff');
+  const canNotices = can('owner', 'admin', 'staff');
+  const canAttendance = can('owner', 'admin', 'staff');
+  const canOwnerAdmin = can('owner', 'admin');
+  const canDiet = can('owner', 'admin', 'staff');
+  const canRemind = can('owner', 'admin', 'staff');
+  const readOnlyNote = (what) => (
+    <p className="small muted" style={{ lineHeight: 1.6, margin: '12px 2px' }}>
+      Your {role || 'staff'} role can view {what} but not change them.
+    </p>
+  );
 
-  const [tab, setTab] = useState('home');
-  const [sub, setSub] = useState(null);
+  const [tab, setTab] = useState(() => parseAdminHash().tab);
+  const [sub, setSub] = useState(() => parseAdminHash().sub);
   const [sheet, setSheet] = useState(null);
-  const [toastMsg, setToastMsg] = useState('');
+  const sheetLockedRef = useRef(false);
+  const sheetRef = useRef(null);
+  const [toastState, setToastState] = useState({ msg: '', type: 'ok' });
   const toastTimer = useRef(null);
-  const toast = useCallback((msg) => {
-    setToastMsg(msg);
+  const toast = useCallback((msg, type = 'ok') => {
+    setToastState({ msg, type });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMsg(''), 2800);
+    toastTimer.current = setTimeout(() => setToastState({ msg: '', type: 'ok' }), 3600);
   }, []);
+  const toastErr = useCallback((msg) => toast(msg, 'error'), [toast]);
+  /* Confirm dialog for destructive / bulk actions. */
+  const [confirmDlg, setConfirmDlg] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const askConfirm = useCallback((opts) => setConfirmDlg(opts), []);
   const scrollTop = () => window.scrollTo({ top: 0, behavior: 'auto' });
-  const go = (name) => { setSub(null); setTab(name); scrollTop(); };
-  const openSub = (key) => { setSub(key); scrollTop(); };
-  const closeSheet = () => setSheet(null);
+  const go = (name) => {
+    setSub(null); setTab(name); scrollTop();
+    if (parseAdminHash().tab !== name || parseAdminHash().sub) window.location.hash = `#/${name}`;
+  };
+  const openSub = (key) => {
+    setSub(key); setTab('more'); scrollTop();
+    if (parseAdminHash().sub !== key) window.location.hash = `#/more/${key}`;
+  };
+  useEffect(() => {
+    const onHash = () => {
+      const next = parseAdminHash();
+      setTab(next.tab); setSub(next.sub); scrollTop();
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const closeSheet = useCallback(() => {
+    if (sheetLockedRef.current) return; // busy sheet (e.g. recording fee) is not dismissible
+    setSheet(null);
+  }, []);
+  const forceCloseSheet = useCallback(() => { sheetLockedRef.current = false; setSheet(null); }, []);
+  /* Esc closes confirm first, then the sheet (unless locked); focus the sheet on open. */
+  useEffect(() => {
+    if (!sheet && !confirmDlg) return undefined;
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (confirmDlg) { if (!confirmBusy) setConfirmDlg(null); }
+      else closeSheet();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sheet, confirmDlg, confirmBusy, closeSheet]);
+  useEffect(() => {
+    if (!sheet) return;
+    const el = sheetRef.current;
+    const target = el?.querySelector('input, select, textarea, button:not([disabled])') || el;
+    target?.focus?.({ preventScroll: true });
+  }, [sheet?.kind]);
   const [updateWorker, setUpdateWorker] = useState(null);
   useEffect(() => {
     setupAdminPwa();
     const onUpdate = (e) => setUpdateWorker(e.detail.worker);
     window.addEventListener('feasy-admin-sw-update', onUpdate);
-    return () => window.removeEventListener('feasy-admin-sw-update', onUpdate);
+    let reloading = false;
+    const onControllerChange = () => {
+      let updating = false;
+      try { updating = sessionStorage.getItem('feasy_admin_updating') === '1'; } catch { /* ignore */ }
+      if (!updating || reloading) return;
+      reloading = true;
+      try { sessionStorage.removeItem('feasy_admin_updating'); } catch { /* ignore */ }
+      window.location.reload();
+    };
+    navigator.serviceWorker?.addEventListener?.('controllerchange', onControllerChange);
+    return () => {
+      window.removeEventListener('feasy-admin-sw-update', onUpdate);
+      navigator.serviceWorker?.removeEventListener?.('controllerchange', onControllerChange);
+    };
   }, []);
   const updateBar = updateWorker && (
     <div className="updatebar" role="status">
@@ -237,7 +383,17 @@ export default function AdminMobile() {
         <span>A new version of Feasy Admin is ready.</span></span>
       <button type="button" className="later" onClick={() => setUpdateWorker(null)}>Later</button>
       <button type="button" className="now"
-        onClick={() => { updateWorker.postMessage('SKIP_WAITING'); setTimeout(() => window.location.reload(), 300); }}>
+        onClick={() => {
+          try { sessionStorage.setItem('feasy_admin_updating', '1'); } catch { /* ignore */ }
+          updateWorker.postMessage('SKIP_WAITING');
+          /* controllerchange reloads as soon as the new worker takes over;
+             this fallback only fires if that never happens, so the user is
+             never stranded on the old version. */
+          setTimeout(() => {
+            try { sessionStorage.removeItem('feasy_admin_updating'); } catch { /* ignore */ }
+            window.location.reload();
+          }, 4000);
+        }}>
         Update now
       </button>
     </div>
@@ -251,7 +407,9 @@ export default function AdminMobile() {
   });
   async function doLogin(e) {
     e.preventDefault();
-    if (!loginForm.email.trim() || !loginForm.password) { toast('Enter both email and password'); return; }
+    if (!loginForm.email.trim() || !loginForm.password) { toastErr('Enter both email and password'); return; }
+    if (loginForm.busy) return;
+    clearTenantState();
     setLoginForm((f) => ({ ...f, busy: true }));
     try {
       const res = await login(loginForm.email.trim(), loginForm.password);
@@ -259,45 +417,73 @@ export default function AdminMobile() {
         if (loginForm.remember) localStorage.setItem('feasy_admin_email', loginForm.email.trim());
         else localStorage.removeItem('feasy_admin_email');
       } catch { /* ignore */ }
-      setTab('home'); setSub(null); scrollTop();
+      setTab('home'); setSub(null); window.location.hash = '#/home'; scrollTop();
       toast(`Welcome back — ${res?.tenant?.name || gymName} admin`);
     } catch (err) {
-      toast(errMsg(err, 'Login failed'));
+      toastErr(errMsg(err, 'Login failed'));
     } finally {
       setLoginForm((f) => ({ ...f, busy: false }));
     }
   }
 
-  /* ---------- core data ---------- */
-  const [core, setCore] = useState({
+  /* ---------- core data (fail closed: failures clear, never show stale) ---------- */
+  const EMPTY_CORE = {
     summary: null, students: [], payments: [], expiring: [], enquiries: [],
-    notices: [], classes: [], loading: true, error: '',
-  });
+    notices: [], classes: [], loading: true, error: '', partialError: '',
+    failed: {}, paymentsTruncated: false,
+  };
+  const [core, setCore] = useState(EMPTY_CORE);
+  const coreGenRef = useRef(0);
   const refreshCore = useCallback(async () => {
+    const gen = coreGenRef.current;
+    setCore((c) => ({ ...c, loading: true }));
     const [summary, students, payments, expiring, enquiries, notices, classes] =
       await Promise.allSettled([
         DashboardAPI.summary(),
         StudentsAPI.list({ sort: 'name' }),
-        PaymentsAPI.list({ limit: 500 }),
+        /* Dues need every payment for the current month, incl. advance
+           payments made earlier — fetch deep, and flag if we ever hit the cap. */
+        PaymentsAPI.list({ limit: 5000 }),
         DashboardAPI.expiring({ limit: 50 }),
-        api.get('/enquiries').then((r) => r.data),
+        /* Enquiries are owner/admin/staff only on the server; don't 403
+           readonly/accountant into a false load failure. */
+        canEnquiries ? api.get('/enquiries').then((r) => r.data) : Promise.resolve({ enquiries: [] }),
         api.get('/notices').then((r) => r.data),
         ClassesAPI.list(),
       ]);
-    const val = (r, fallback) => (r.status === 'fulfilled' ? r.value : fallback);
-    setCore((c) => ({
-      summary: val(summary, c.summary),
-      students: val(students, c.students) || [],
-      payments: val(payments, c.payments) || [],
-      expiring: val(expiring, c.expiring) || [],
-      enquiries: val(enquiries, { enquiries: c.enquiries })?.enquiries || [],
-      notices: val(notices, { notices: c.notices })?.notices || [],
-      classes: val(classes, c.classes) || [],
+    if (gen !== coreGenRef.current) return; // logged out / switched tenant mid-flight
+    const ok = (r) => r.status === 'fulfilled';
+    const failed = {
+      summary: !ok(summary), students: !ok(students), payments: !ok(payments),
+      expiring: !ok(expiring), enquiries: !ok(enquiries), notices: !ok(notices),
+      classes: !ok(classes),
+    };
+    const essential = [summary, students, payments].find((r) => !ok(r));
+    const partial = [expiring, enquiries, notices, classes].find((r) => !ok(r));
+    const paymentRows = ok(payments) ? (payments.value || []) : [];
+    setCore({
+      summary: ok(summary) ? summary.value : null,
+      students: ok(students) ? (students.value || []) : [],
+      payments: paymentRows,
+      expiring: ok(expiring) ? (expiring.value || []) : [],
+      enquiries: ok(enquiries) ? (enquiries.value?.enquiries || []) : [],
+      notices: ok(notices) ? (notices.value?.notices || []) : [],
+      classes: ok(classes) ? (classes.value || []) : [],
       loading: false,
-      error: summary.status === 'rejected' ? errMsg(summary.reason, 'Could not load dashboard') : '',
-    }));
-  }, []);
+      /* Essential failure = error state with retry, NOT empty/all-clear. */
+      error: essential ? errMsg(essential.reason, 'Could not load workspace data') : '',
+      partialError: !essential && partial
+        ? errMsg(partial.reason, 'Some data could not be loaded') : '',
+      failed,
+      paymentsTruncated: paymentRows.length >= 5000,
+    });
+  }, [canEnquiries]);
   useEffect(() => { if (isAuthenticated) refreshCore(); }, [isAuthenticated, refreshCore]);
+  /* Signed out (logout or 401): wipe every tenant slice immediately. */
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) clearTenantState({ keepRoute: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, isAuthenticated]);
 
   const { summary, students, payments, enquiries, notices, classes } = core;
   const curMonth = monthKeyOf(new Date());
@@ -321,14 +507,18 @@ export default function AdminMobile() {
     [students, dueFor]
   );
   const expiringSoon = useMemo(() => {
-    const list = (core.expiring || []).length ? core.expiring
-      : students.filter((s) => s.remainingDays != null && s.remainingDays <= 7)
-        .sort((a, b) => a.remainingDays - b.remainingDays);
+    const soon = (s) => s.remainingDays != null && s.remainingDays >= 0 && s.remainingDays <= 7
+      && s.status !== 'inactive' && s.status !== 'paused';
+    const fromServer = (core.expiring || []).filter(
+      (s) => s.remainingDays == null || (s.remainingDays >= 0 && s.remainingDays <= 7)
+    );
+    const list = fromServer.length ? fromServer
+      : students.filter(soon).sort((a, b) => a.remainingDays - b.remainingDays);
     return list.slice(0, 50);
   }, [core.expiring, students]);
   const newEnquiries = enquiries.filter((e) => e.status === 'new').length;
   const activeNotices = notices.filter((n) => new Date(n.expiresAt || n.expiry).getTime() > Date.now());
-  const monthName = new Date().toLocaleDateString('en-IN', { month: 'long' });
+  const monthName = istMonthName();
   const monthPayments = payments.filter((p) => p.paidAt && monthKeyOf(new Date(p.paidAt)) === curMonth);
   const methodTotals = useMemo(() => {
     const t = { upi: 0, cash: 0, card: 0, other: 0 };
@@ -338,19 +528,30 @@ export default function AdminMobile() {
     }
     return t;
   }, [monthPayments]);
-  const todayPayments = payments.filter((p) => p.paidAt && toDateInput(p.paidAt) === todayStr());
+  const todayPayments = payments.filter((p) => p.paidAt && istDateStr(p.paidAt) === todayStr());
 
-  /* ---------- members search (server q param, case-insensitive) ---------- */
+  /* ---------- members search (server q, race-guarded, +91 normalised) ---------- */
   const [memberQ, setMemberQ] = useState('');
   const [memberChip, setMemberChip] = useState('All');
   const [memberResults, setMemberResults] = useState(null);
+  const [memberSearchError, setMemberSearchError] = useState('');
+  const memberSearchSeq = useRef(0);
   useEffect(() => {
     const q = memberQ.trim();
-    if (!q) { setMemberResults(null); return undefined; }
+    const seq = ++memberSearchSeq.current;
+    if (!q) { setMemberResults(null); setMemberSearchError(''); return undefined; }
+    const serverQ = isPhoneLike(q) ? normalizePhoneQuery(q) : q;
     const t = setTimeout(() => {
-      StudentsAPI.list({ q, sort: 'name' })
-        .then((rows) => setMemberResults(rows || []))
-        .catch(() => setMemberResults([]));
+      StudentsAPI.list({ q: serverQ, sort: 'name' })
+        .then((rows) => {
+          if (seq !== memberSearchSeq.current) return; // stale response
+          setMemberResults(rows || []); setMemberSearchError('');
+        })
+        .catch((e) => {
+          if (seq !== memberSearchSeq.current) return;
+          setMemberResults(null);
+          setMemberSearchError(errMsg(e, 'Search failed — check connection and retry'));
+        });
     }, 300);
     return () => clearTimeout(t);
   }, [memberQ]);
@@ -361,45 +562,76 @@ export default function AdminMobile() {
     return statusOf(s) === 'Active' || statusOf(s) === 'Expiring';
   });
 
-  /* ---------- record fee sheet ---------- */
-  const [collect, setCollect] = useState({ q: '', selId: '', amount: '', method: 'upi', busy: false });
+  /* ---------- record fee sheet (busy-locked, idempotent) ---------- */
+  const [collect, setCollect] = useState({
+    q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '',
+  });
+  const collectBusyRef = useRef(false);
+  const [collectServerResults, setCollectServerResults] = useState(null);
+  const collectSearchSeq = useRef(0);
   const openCollect = (student) => {
+    if (!canCollect) { toastErr('Your role cannot record fees'); return; }
+    collectBusyRef.current = false;
+    setCollectServerResults(null);
     setCollect({
-      q: '', selId: student?._id || '',
+      q: '', selId: student?._id || '', selStudent: student || null,
       amount: student ? (dueFor(student) || student.monthlyFee || '') : '',
-      method: 'upi', busy: false,
+      method: 'upi', busy: false, idemKey: newIdempotencyKey(),
     });
     setSheet({ kind: 'collect' });
   };
-  const collectSel = students.find((s) => String(s._id) === String(collect.selId)) || null;
-  const collectResults = useMemo(() => {
+  const collectSel = collect.selStudent
+    || students.find((st) => String(st._id) === String(collect.selId)) || null;
+  /* Server search so an exact member is never hidden by a local cap. */
+  useEffect(() => {
+    const q = collect.q.trim();
+    const seq = ++collectSearchSeq.current;
+    if (!q) { setCollectServerResults(null); return undefined; }
+    const serverQ = isPhoneLike(q) ? normalizePhoneQuery(q) : q;
+    const t = setTimeout(() => {
+      StudentsAPI.list({ q: serverQ, sort: 'name' })
+        .then((rows) => { if (seq === collectSearchSeq.current) setCollectServerResults(rows || []); })
+        .catch(() => { if (seq === collectSearchSeq.current) setCollectServerResults(null); });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [collect.q]);
+  const collectAllResults = useMemo(() => {
     const q = collect.q.trim().toLowerCase();
-    const d = digits(q);
-    return students
-      .filter((s) => !q
-        || s.name?.toLowerCase().includes(q)
-        || memberIdOf(s).toLowerCase().includes(q)
-        || (s.barcode || '').toLowerCase().includes(q)
-        || (d && digits(s.parentPhone).includes(d)))
-      .sort((a, b) => dueFor(b) - dueFor(a) || a.name.localeCompare(b.name))
-      .slice(0, 30);
-  }, [students, collect.q, dueFor]);
+    const pool = q && collectServerResults ? collectServerResults : students;
+    return pool
+      .filter((st) => !q
+        || st.name?.toLowerCase().includes(q)
+        || memberIdOf(st).toLowerCase().includes(q)
+        || (st.barcode || '').toLowerCase().includes(q)
+        || phoneMatches(st.parentPhone, q))
+      .sort((a, b) => dueFor(b) - dueFor(a) || a.name.localeCompare(b.name));
+  }, [students, collect.q, collectServerResults, dueFor]);
+  const collectResults = collectAllResults.slice(0, 50);
   async function recordPayment() {
-    if (!collectSel) { toast('Search and select a student first'); return; }
+    if (collectBusyRef.current) return; // double-tap / double-submit guard
+    if (!collectSel) { toastErr('Search and select a student first'); return; }
     const amount = Number(String(collect.amount).replace(/[^\d.]/g, ''));
-    if (!amount || amount <= 0) { toast('Enter the fee amount'); return; }
+    if (!amount || amount <= 0) { toastErr('Enter the fee amount'); return; }
+    collectBusyRef.current = true;
+    sheetLockedRef.current = true;
     setCollect((c) => ({ ...c, busy: true }));
     try {
-      await PaymentsAPI.create({
+      /* Same idempotency key is reused on retry of this exact attempt;
+         editing student/amount/method mints a fresh key (see sheet). */
+      await api.post('/payments', {
         student: collectSel._id, amount, method: collect.method,
         forMonth: curMonth, paidAt: todayStr(),
         originalAmount: collectSel.monthlyFee || amount,
-      });
-      closeSheet();
+        idempotencyKey: collect.idemKey,
+      }, { headers: { 'Idempotency-Key': collect.idemKey } });
+      collectBusyRef.current = false;
+      forceCloseSheet();
       toast(`Fee recorded for ${collectSel.name} — ${money(amount)} via ${cap(collect.method)}`);
       refreshCore();
     } catch (e) {
-      toast(errMsg(e, 'Could not record payment'));
+      toastErr(errMsg(e, 'Could not record payment'));
+      collectBusyRef.current = false;
+      sheetLockedRef.current = false;
       setCollect((c) => ({ ...c, busy: false }));
     }
   }
@@ -407,42 +639,46 @@ export default function AdminMobile() {
   /* ---------- member detail / PIN ---------- */
   const [pinForm, setPinForm] = useState({ pin: '', busy: false });
   async function savePin(student) {
-    if (pinForm.pin.length !== 4) { toast('Enter a 4-digit PIN'); return; }
+    if (pinForm.busy) return;
+    if (pinForm.pin.length !== 4) { toastErr('Enter a 4-digit PIN'); return; }
     setPinForm((f) => ({ ...f, busy: true }));
     try {
       await MemberPinAPI.setPin(student._id, pinForm.pin);
-      closeSheet();
+      forceCloseSheet();
       toast(`PIN updated for ${student.name.split(' ')[0]} — remembered phones signed out`);
     } catch (e) {
-      toast(errMsg(e, 'Could not set PIN'));
+      toastErr(errMsg(e, 'Could not set PIN'));
       setPinForm((f) => ({ ...f, busy: false }));
     }
   }
 
   /* ---------- add member / enquiry / register sheets ---------- */
   const [addForm, setAddForm] = useState({
-    name: '', mobile: '', emergency: '', classPlan: '', plan: 'quarterly',
+    name: '', mobile: '', parentName: '', emergency: '', classPlan: '', plan: 'quarterly',
     start: todayStr(), busy: false,
   });
   async function addMember() {
-    if (!addForm.name.trim() || !addForm.mobile.trim()) { toast('Name and mobile number are required'); return; }
+    if (addForm.busy) return;
+    if (!addForm.name.trim() || !addForm.mobile.trim()) { toastErr('Name and mobile number are required'); return; }
     const classPlan = addForm.classPlan || classes[0]?._id;
-    if (!classPlan) { toast('Create a plan first in Fees & Plans'); return; }
+    if (!classPlan) { toastErr('Create a plan first in Fees & Plans'); return; }
     setAddForm((f) => ({ ...f, busy: true }));
     try {
       const saved = await StudentsAPI.create({
         name: addForm.name.trim(),
-        parentName: addForm.emergency.trim() || addForm.name.trim(),
-        parentPhone: addForm.mobile.trim(),
+        /* Emergency contact is its own field — never written into parentName. */
+        parentName: addForm.parentName.trim() || addForm.name.trim(),
+        emergencyContact: addForm.emergency.trim(),
+        parentPhone: normalizePhoneQuery(addForm.mobile) || addForm.mobile.trim(),
         classPlan, plan: addForm.plan, subjects: [],
         subscriptionStart: addForm.start || todayStr(), status: 'active',
       });
-      closeSheet();
+      forceCloseSheet();
       toast(`Member added — ${saved.name} (${memberIdOf(saved)})`);
-      setAddForm({ name: '', mobile: '', emergency: '', classPlan: '', plan: 'quarterly', start: todayStr(), busy: false });
+      setAddForm({ name: '', mobile: '', parentName: '', emergency: '', classPlan: '', plan: 'quarterly', start: todayStr(), busy: false });
       refreshCore();
     } catch (e) {
-      toast(errMsg(e, 'Could not add member'));
+      toastErr(errMsg(e, 'Could not add member'));
       setAddForm((f) => ({ ...f, busy: false }));
     }
   }
@@ -453,11 +689,12 @@ export default function AdminMobile() {
       id: student._id,
       name: student.name || '',
       mobile: student.parentPhone || '',
-      emergency: student.parentName || '',
+      parentName: student.parentName || '',
+      emergency: student.emergencyContact || '',
       classPlan: student.classPlan?._id || student.classPlan || '',
       plan: student.plan || 'monthly',
-      start: toDateInput(student.subscriptionStart),
-      renews: toDateInput(student.subscriptionEnd),
+      start: istDateStr(student.subscriptionStart),
+      renews: istDateStr(student.subscriptionEnd),
       notes: student.notes || '',
       subjects: (student.subjects || []).map((x) => x?._id || x),
       status: student.status || 'active',
@@ -467,28 +704,30 @@ export default function AdminMobile() {
     setSheet({ kind: 'editmember', student });
   }
   async function saveEdit() {
-    if (!editForm) return;
-    if (!editForm.name.trim() || !editForm.mobile.trim()) { toast('Name and mobile number are required'); return; }
-    if (!editForm.classPlan) { toast('Select a plan'); return; }
+    if (!editForm || editForm.busy) return;
+    if (!editForm.name.trim() || !editForm.mobile.trim()) { toastErr('Name and mobile number are required'); return; }
+    if (!editForm.classPlan) { toastErr('Select a plan'); return; }
     setEditForm((f) => ({ ...f, busy: true }));
     try {
       const saved = await StudentsAPI.update(editForm.id, {
         name: editForm.name.trim(),
-        parentName: editForm.emergency.trim() || editForm.name.trim(),
-        parentPhone: editForm.mobile.trim(),
+        /* Emergency contact stays separate from parent/contact name. */
+        parentName: editForm.parentName.trim() || editForm.name.trim(),
+        emergencyContact: editForm.emergency.trim(),
+        parentPhone: normalizePhoneQuery(editForm.mobile) || editForm.mobile.trim(),
         classPlan: editForm.classPlan,
         subjects: editForm.subjects,
         plan: editForm.plan,
         subscriptionStart: editForm.start || undefined,
-        subscriptionEnd: editForm.renews || undefined,
+        subscriptionEnd: editForm.renews || addMonthsToDateStr(editForm.start, PLAN_MONTHS[editForm.plan] || 1) || undefined,
         notes: editForm.notes.trim(),
         status: editForm.status,
       });
-      closeSheet();
+      forceCloseSheet();
       toast(`Member updated — ${saved.name}`);
       refreshCore();
     } catch (e) {
-      toast(errMsg(e, 'Could not update member'));
+      toastErr(errMsg(e, 'Could not update member'));
       setEditForm((f) => ({ ...f, busy: false }));
     }
   }
@@ -496,21 +735,22 @@ export default function AdminMobile() {
     name: '', mobile: '', goal: 'Free trial', date: todayStr(), time: '10:00 AM', busy: false,
   });
   async function addEnquiry() {
-    if (!enquiryForm.name.trim() || !enquiryForm.mobile.trim()) { toast('Name and mobile number are required'); return; }
-    if (!tenant?.slug) { toast('Workspace slug unavailable'); return; }
+    if (enquiryForm.busy) return;
+    if (!enquiryForm.name.trim() || !enquiryForm.mobile.trim()) { toastErr('Name and mobile number are required'); return; }
     setEnquiryForm((f) => ({ ...f, busy: true }));
     try {
-      await api.post(`/public/enquiry/${encodeURIComponent(tenant.slug)}`, {
-        name: enquiryForm.name.trim(), mobile: enquiryForm.mobile.trim(),
+      /* Staff endpoint (source=staff), not the public landing form. */
+      await api.post('/enquiries', {
+        name: enquiryForm.name.trim(), mobile: normalizePhoneQuery(enquiryForm.mobile) || enquiryForm.mobile.trim(),
         goal: enquiryForm.goal, date: enquiryForm.date || todayStr(),
-        time: enquiryForm.time || '10:00 AM', message: 'Logged at desk by staff',
+        time: enquiryForm.time || '10:00 AM', message: 'Logged at desk by staff', source: 'staff',
       });
-      closeSheet();
+      forceCloseSheet();
       toast('Enquiry saved to inbox');
       setEnquiryForm({ name: '', mobile: '', goal: 'Free trial', date: todayStr(), time: '10:00 AM', busy: false });
       refreshCore();
     } catch (e) {
-      toast(errMsg(e, 'Could not save enquiry'));
+      toastErr(errMsg(e, 'Could not save enquiry'));
       setEnquiryForm((f) => ({ ...f, busy: false }));
     }
   }
@@ -518,19 +758,20 @@ export default function AdminMobile() {
     orgName: '', name: '', email: '', password: '', phone: '', businessType: 'gym', busy: false,
   });
   async function registerWorkspace() {
+    if (registerForm.busy) return;
     if (!registerForm.orgName.trim() || !registerForm.name.trim()
       || !registerForm.email.trim() || !registerForm.password) {
-      toast('Workspace, owner name, email and password are required'); return;
+      toastErr('Workspace, owner name, email and password are required'); return;
     }
     setRegisterForm((f) => ({ ...f, busy: true }));
     try {
       await WorkspacesAPI.create({ ...registerForm, busy: undefined });
-      closeSheet();
+      forceCloseSheet();
       toast(`Workspace "${registerForm.orgName.trim()}" created`);
       setRegisterForm({ orgName: '', name: '', email: '', password: '', phone: '', businessType: 'gym', busy: false });
       if (sub === 'workspaces') loadSub('workspaces');
     } catch (e) {
-      toast(errMsg(e, 'Could not create workspace'));
+      toastErr(errMsg(e, 'Could not create workspace'));
       setRegisterForm((f) => ({ ...f, busy: false }));
     }
   }
@@ -542,49 +783,102 @@ export default function AdminMobile() {
   });
   const noticeExpiryTs = () => {
     if (noticeForm.expiryDays === 'custom') {
-      return noticeForm.custom ? new Date(noticeForm.custom).getTime() : 0;
+      /* datetime-local value is IST wall time, whatever the phone TZ is. */
+      return noticeForm.custom ? new Date(`${noticeForm.custom}:00+05:30`).getTime() : 0;
     }
     return noticeForm.expiryDays ? Date.now() + noticeForm.expiryDays * 864e5 : 0;
   };
   const noticeValid = Boolean(noticeForm.title.trim() && noticeForm.message.trim()
     && noticeExpiryTs() > Date.now());
   async function publishNotice() {
+    if (noticeForm.busy) return;
     const ts = noticeExpiryTs();
-    if (!ts || ts <= Date.now()) { toast('Choose a future expiry for the notice'); return; }
+    if (!ts || ts <= Date.now()) { toastErr('Choose a future expiry for the notice'); return; }
     setNoticeForm((f) => ({ ...f, busy: true }));
     try {
       await api.post('/notices', {
         title: noticeForm.title.trim(), message: noticeForm.message.trim(),
         audience: noticeForm.audience, expiresAt: new Date(ts).toISOString(),
       });
-      closeSheet();
+      forceCloseSheet();
       setNoticeForm({ title: '', message: '', audience: 'all', expiryDays: null, custom: '', busy: false });
       toast(`Notice published — auto-deletes ${fmtD(ts)}`);
       await refreshCore();
       openSub('notices');
     } catch (e) {
-      toast(errMsg(e, 'Could not publish notice'));
+      toastErr(errMsg(e, 'Could not publish notice'));
       setNoticeForm((f) => ({ ...f, busy: false }));
     }
   }
-  async function deleteNotice(n) {
+  function deleteNotice(n) {
+    askConfirm({
+      title: 'Delete notice?',
+      message: `"${n.title}" will be removed from the member app immediately. This cannot be undone.`,
+      confirmLabel: 'Delete notice',
+      danger: true,
+      onConfirm: async () => {
+        await api.delete(`/notices/${n._id}`);
+        toast(`Notice deleted — "${n.title}"`);
+        refreshCore();
+      },
+    });
+  }
+
+  /* ---------- enquiry status (PATCH /api/enquiries/:id) ---------- */
+  const [enquiryBusyId, setEnquiryBusyId] = useState('');
+  async function setEnquiryStatus(enquiry, status) {
+    if (enquiryBusyId) return;
+    setEnquiryBusyId(enquiry._id);
     try {
-      await api.delete(`/notices/${n._id}`);
-      toast(`Notice deleted — "${n.title}"`);
-      refreshCore();
-    } catch (e) { toast(errMsg(e, 'Could not delete notice')); }
+      const { data } = await api.patch(`/enquiries/${enquiry._id}`, { status });
+      const updated = data?.enquiry || data || { ...enquiry, status };
+      setCore((c) => ({
+        ...c,
+        enquiries: c.enquiries.map((e) => (e._id === enquiry._id ? { ...e, ...updated, status } : e)),
+      }));
+      setSheet((sh) => (sh?.kind === 'enquiryDetail' && sh.enquiry._id === enquiry._id
+        ? { ...sh, enquiry: { ...sh.enquiry, ...updated, status } } : sh));
+      toast(`Enquiry marked ${status === 'converted' ? 'joined' : status}`);
+    } catch (e) {
+      /* Endpoint may not be deployed yet — say so, don't fake the change. */
+      toastErr(e?.status === 404 || e?.status === 405 || e?.status === 501
+        ? 'Enquiry status updates are not available on the server yet'
+        : errMsg(e, 'Could not update enquiry status'));
+    } finally {
+      setEnquiryBusyId('');
+    }
   }
 
   /* ---------- sub-screen data ---------- */
-  const [subData, setSubData] = useState({ loading: false, error: '' });
+  const [subData, setSubData] = useState({ loading: false, error: '', errorKey: '' });
+  const subGenRef = useRef(0);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const settingsSnapshotRef = useRef(null);
   const loadSub = useCallback(async (key) => {
     if (!key) return;
-    setSubData((d) => ({ ...d, loading: true, error: '' }));
+    const gen = subGenRef.current;
+    setSubData((d) => ({ ...d, loading: true, error: '', errorKey: '' }));
+    const MODULE_KEYS = {
+      attendance: ['attendance', 'attendanceTotal'], plans: ['planClasses', 'planSubjects'],
+      discounts: ['discounts'], reminders: ['reminderList', 'reminderLogs'],
+      team: ['team'], workspaces: ['workspaces'], audit: ['audit'],
+      settings: ['settingsData'], reports: ['charts'],
+    };
     try {
       let patch = {};
       if (key === 'attendance') {
-        const res = await AttendanceAPI.list({ date: todayStr() });
-        patch = { attendance: res.records || res || [] };
+        /* Fetch every page (server caps page size at 200) so counts are
+           never page-only math. */
+        const first = await AttendanceAPI.list({ date: todayStr(), page: 1, limit: 200 });
+        let records = first.records || first || [];
+        const total = first.total ?? records.length;
+        for (let page = 2; records.length < total && page <= 25; page += 1) {
+          const next = await AttendanceAPI.list({ date: todayStr(), page, limit: 200 });
+          const rows = next.records || [];
+          if (!rows.length) break;
+          records = records.concat(rows);
+        }
+        patch = { attendance: records, attendanceTotal: total };
       } else if (key === 'plans') {
         const [cls, subs] = await Promise.all([ClassesAPI.list(), SubjectsAPI.list()]);
         patch = { planClasses: cls || [], planSubjects: subs || [] };
@@ -594,7 +888,12 @@ export default function AdminMobile() {
         const [exp, logs] = await Promise.all([
           DashboardAPI.expiring({ within: 7 }), RemindersAPI.list({ limit: 40 }),
         ]);
-        patch = { reminderList: exp || [], reminderLogs: logs || [] };
+        patch = {
+          reminderList: (exp || []).filter(
+            (st) => st.remainingDays == null || (st.remainingDays >= 0 && st.remainingDays <= 7)
+          ),
+          reminderLogs: logs || [],
+        };
       } else if (key === 'team') {
         patch = { team: (await UsersAPI.list()) || [] };
       } else if (key === 'workspaces') {
@@ -602,20 +901,31 @@ export default function AdminMobile() {
       } else if (key === 'audit') {
         patch = { audit: (await AuditLogsAPI.list({})) || [] };
       } else if (key === 'settings') {
-        const s = await SettingsAPI.get();
-        patch = { settingsData: s };
-        setSettingsForm({
-          instituteName: s.instituteName || '', contactPhone: s.branding?.contactPhone || '',
-          contactEmail: s.branding?.contactEmail || '', address: s.branding?.address || '',
-          currency: s.currency || 'INR', reminderLeadDays: s.reminderLeadDays ?? 7,
-          reminderTemplate: s.reminderTemplate || '', busy: false,
-        });
+        const st = await SettingsAPI.get();
+        patch = { settingsData: st };
+        const form = {
+          instituteName: st.instituteName || '', contactPhone: st.branding?.contactPhone || '',
+          contactEmail: st.branding?.contactEmail || '', address: st.branding?.address || '',
+          currency: st.currency || 'INR', reminderLeadDays: st.reminderLeadDays ?? 7,
+          reminderTemplate: st.reminderTemplate || '', busy: false,
+        };
+        settingsSnapshotRef.current = { ...form };
+        setSettingsForm(form);
+        setSettingsLoaded(true);
       } else if (key === 'reports') {
-        patch = { charts: await DashboardAPI.charts().catch(() => null) };
+        patch = { charts: await DashboardAPI.charts() };
       }
+      if (gen !== subGenRef.current) return;
       setSubData((d) => ({ ...d, ...patch, loading: false }));
     } catch (e) {
-      setSubData((d) => ({ ...d, loading: false, error: errMsg(e, 'Could not load this module') }));
+      if (gen !== subGenRef.current) return;
+      /* Fail closed: clear this module's data, show error + retry. */
+      if (key === 'settings') { setSettingsLoaded(false); settingsSnapshotRef.current = null; }
+      setSubData((d) => {
+        const next = { ...d, loading: false, error: errMsg(e, 'Could not load this module'), errorKey: key };
+        for (const k of MODULE_KEYS[key] || []) delete next[k];
+        return next;
+      });
     }
   }, []);
   useEffect(() => { if (isAuthenticated && sub) loadSub(sub); }, [sub, isAuthenticated, loadSub]);
@@ -634,26 +944,32 @@ export default function AdminMobile() {
   });
   const [reminderForm, setReminderForm] = useState({ channel: 'whatsapp', busy: false });
   const [dietForm, setDietForm] = useState({
-    q: '', studentId: '', title: '', caloriesTarget: '', details: '', busy: false,
+    q: '', studentId: '', title: '', caloriesTarget: '', details: '', pdfUrl: '',
+    busy: false, sendBusy: false,
   });
 
   /* ---------- desk QR (rotating staff token) ---------- */
   const [desk, setDesk] = useState({ payload: '', qr: '', secs: 0, error: '', busy: false });
   const deskTimer = useRef(null);
+  const deskGenRef = useRef(0);
   const loadDesk = useCallback(async () => {
+    const gen = deskGenRef.current;
     setDesk((d) => ({ ...d, busy: true, error: '' }));
     try {
       const { data } = await api.get('/attendance/desk-token');
+      if (gen !== deskGenRef.current) return; // left the screen mid-flight
       const expiresInSec = data.expiresInSec || 60;
       let qr = '';
       try {
         const QRCode = (await import('qrcode')).default;
         qr = await QRCode.toDataURL(data.payload, { width: 440, margin: 1, color: { dark: '#11182b', light: '#ffffff' } });
       } catch { /* payload text still shown */ }
+      if (gen !== deskGenRef.current) return;
       setDesk({ payload: data.payload, qr, secs: expiresInSec, error: '', busy: false });
       clearTimeout(deskTimer.current);
       deskTimer.current = setTimeout(loadDesk, Math.max(5000, (expiresInSec - 5) * 1000));
     } catch (e) {
+      if (gen !== deskGenRef.current) return;
       setDesk((d) => ({ ...d, busy: false, error: errMsg(e, 'Could not load the desk QR') }));
     }
   }, []);
@@ -681,7 +997,7 @@ export default function AdminMobile() {
     setGym((g) => ({ ...g, locationSet: true, lat: data.lat, lng: data.lng, radiusM: data.radiusM }));
   }, []);
   const setLocationHere = useCallback(() => {
-    if (!navigator.geolocation) { toast('Location is not available on this phone'); return; }
+    if (!navigator.geolocation) { toastErr('Location is not available on this phone'); return; }
     setGym((g) => ({ ...g, locBusy: true, error: '' }));
     navigator.geolocation.getCurrentPosition(async (pos) => {
       try {
@@ -694,26 +1010,88 @@ export default function AdminMobile() {
       }
     }, (err) => {
       setGym((g) => ({ ...g, locBusy: false }));
-      toast(err?.code === 1 ? 'Location permission denied — allow it and try again' : 'Could not get location — try near the entrance');
+      toastErr(err?.code === 1 ? 'Location permission denied — allow it and try again' : 'Could not get location — try near the entrance');
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
   }, [gym.radiusM, saveGymLocation]);
   const pickRadius = useCallback(async (radiusM) => {
     setGym((g) => ({ ...g, radiusM }));
     if (gym.locationSet && gym.lat !== null && gym.lng !== null) {
       try { await saveGymLocation(gym.lat, gym.lng, radiusM); toast(`Check-in radius ${radiusM} m`); }
-      catch (e) { toast(errMsg(e, 'Could not save radius')); }
+      catch (e) { toastErr(errMsg(e, 'Could not save radius')); }
     }
   }, [gym.locationSet, gym.lat, gym.lng, saveGymLocation]);
 
   useEffect(() => {
-    if (sub !== 'deskqr') { clearTimeout(deskTimer.current); return undefined; }
+    if (sub !== 'deskqr' || !canAttendance) {
+      deskGenRef.current += 1;
+      clearTimeout(deskTimer.current);
+      return undefined;
+    }
     loadGym();
     loadDesk();
     const tick = setInterval(
-      () => setDesk((d) => ({ ...d, secs: Math.max(0, d.secs - 1) })), 1000
+      () => setDesk((d) => (d.secs > 0 ? { ...d, secs: d.secs - 1 } : d)), 1000
     );
-    return () => { clearInterval(tick); clearTimeout(deskTimer.current); };
-  }, [sub, loadDesk]);
+    return () => {
+      deskGenRef.current += 1; // invalidate in-flight loads + refresh timer
+      clearInterval(tick);
+      clearTimeout(deskTimer.current);
+    };
+  }, [sub, loadDesk, loadGym, canAttendance]);
+
+  /* ---------- tenant state wipe (logout / login / 401) ---------- */
+  function clearTenantState({ keepRoute = false } = {}) {
+    coreGenRef.current += 1;
+    subGenRef.current += 1;
+    deskGenRef.current += 1;
+    memberSearchSeq.current += 1;
+    collectSearchSeq.current += 1;
+    collectBusyRef.current = false;
+    sheetLockedRef.current = false;
+    clearTimeout(deskTimer.current);
+    setCore(EMPTY_CORE);
+    setSubData({ loading: false, error: '', errorKey: '' });
+    setSheet(null);
+    setConfirmDlg(null);
+    setMemberQ(''); setMemberChip('All'); setMemberResults(null); setMemberSearchError('');
+    setCollect({ q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '' });
+    setCollectServerResults(null);
+    setPinForm({ pin: '', busy: false });
+    setAddForm({ name: '', mobile: '', parentName: '', emergency: '', classPlan: '', plan: 'quarterly', start: todayStr(), busy: false });
+    setEditForm(null);
+    setEnquiryForm({ name: '', mobile: '', goal: 'Free trial', date: todayStr(), time: '10:00 AM', busy: false });
+    setEnquiryBusyId('');
+    setRegisterForm({ orgName: '', name: '', email: '', password: '', phone: '', businessType: 'gym', busy: false });
+    setNoticeForm({ title: '', message: '', audience: 'all', expiryDays: null, custom: '', busy: false });
+    setSettingsForm({ instituteName: '', contactPhone: '', contactEmail: '', address: '', currency: 'INR', reminderLeadDays: 7, reminderTemplate: '', busy: false });
+    setSettingsLoaded(false);
+    settingsSnapshotRef.current = null;
+    setAttForm({ q: '', busy: false });
+    setPlanForm({ name: '', baseMonthlyFee: '', order: 0, busy: false });
+    setDiscountForm({ code: '', description: '', discountType: 'percentage', value: 10, busy: false });
+    setTeamForm({ name: '', email: '', phone: '', password: '', role: 'staff', busy: false });
+    setReminderForm({ channel: 'whatsapp', busy: false });
+    setDietForm({ q: '', studentId: '', title: '', caloriesTarget: '', details: '', pdfUrl: '', busy: false, sendBusy: false });
+    setDesk({ payload: '', qr: '', secs: 0, error: '', busy: false });
+    setGym({ payload: '', qr: '', gymName: '', locationSet: false, lat: null, lng: null, radiusM: 150, error: '', busy: false, locBusy: false });
+    if (!keepRoute) { setTab('home'); setSub(null); }
+  }
+  const coreErrorCard = () => (
+    <div className="card errorcard" role="alert">
+      <div className="empty">
+        <b>Couldn’t load workspace data</b><br />{core.error}<br />
+        Nothing is shown rather than risk showing another workspace’s data.
+      </div>
+      <button type="button" className="btn" disabled={core.loading} onClick={refreshCore}>
+        {core.loading ? 'Retrying…' : 'Retry'}
+      </button>
+    </div>
+  );
+  const partialErrorNote = () => (core.partialError ? (
+    <div className="expnote" role="alert"><b>Some data couldn’t load:</b> {core.partialError}{' '}
+      <button type="button" className="link" style={{ padding: 0 }} onClick={refreshCore}>Retry</button>
+    </div>
+  ) : null);
 
   /* ---------- shared rows ---------- */
   const memberRow = (s, i, extra) => (
@@ -763,21 +1141,29 @@ export default function AdminMobile() {
 
   /* ---------- screens ---------- */
   function renderHome() {
-    const hour = new Date().getHours();
+    const hour = istHour();
     const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
     const firstName = (user?.name || 'Admin').split(' ')[0];
-    const role = cap(user?.role || 'admin');
-    return (
-      <section className="screen on">
-        <div className="head">
-          <div className="avatar">{initials(user?.name || 'A')}</div>
-          <div className="grow"><h2>{greeting}, {firstName}</h2><div className="gym">{gymName} · {role}</div></div>
-          <button type="button" className="iconbtn" onClick={() => openSub('enquiries')} aria-label="Notifications">
+    const roleLabel = cap(user?.role || 'admin');
+    const head = (
+      <div className="head">
+        <div className="avatar">{initials(user?.name || 'A')}</div>
+        <div className="grow"><h2>{greeting}, {firstName}</h2><div className="gym">{gymName} · {roleLabel}</div></div>
+        {canEnquiries && (
+          <button type="button" className="iconbtn" onClick={() => openSub('enquiries')} aria-label="Enquiries">
             <Ic n="bell" />
             {newEnquiries > 0 && <span className="badge">{newEnquiries}</span>}
           </button>
-        </div>
-        {core.error && <div className="expnote"><b>Couldn’t refresh:</b> {core.error}</div>}
+        )}
+      </div>
+    );
+    if (core.error && !core.loading) {
+      return <section className="screen on">{head}{coreErrorCard()}</section>;
+    }
+    return (
+      <section className="screen on">
+        {head}
+        {partialErrorNote()}
         <AdminInstallHint />
         <div className="stats">
           <button type="button" className="stat" onClick={() => go('members')}>
@@ -800,33 +1186,41 @@ export default function AdminMobile() {
             <span className="ic a-coral"><Ic n="wallet" /></span>
             <b>{summary ? money(summary.money?.pendingThisMonth || 0) : '—'}</b>
             <span>Dues pending · {summary?.collection?.studentsDue ?? duesList.length} members</span>
-            <em className="warn">Send reminders →</em>
+            <em className="warn">{canRemind ? 'Send reminders →' : 'View dues →'}</em>
           </button>
         </div>
         <div className="sec"><h3>Quick actions</h3></div>
         <div className="qa-grid">
-          <button type="button" className="qa" onClick={() => setSheet({ kind: 'addmember' })}>
-            <span className="ic a-amber"><Ic n="userplus" /></span>Add member
-          </button>
-          <button type="button" className="qa" onClick={() => openCollect(null)}>
-            <span className="ic a-green"><Ic n="wallet" /></span>Collect fee
-          </button>
+          {canWriteMembers && (
+            <button type="button" className="qa" onClick={() => setSheet({ kind: 'addmember' })}>
+              <span className="ic a-amber"><Ic n="userplus" /></span>Add member
+            </button>
+          )}
+          {canCollect && (
+            <button type="button" className="qa" onClick={() => openCollect(null)}>
+              <span className="ic a-green"><Ic n="wallet" /></span>Collect fee
+            </button>
+          )}
           <button type="button" className="qa" onClick={() => openSub('attendance')}>
             <span className="ic a-sky"><Ic n="scan" /></span>Attendance
           </button>
-          <button type="button" className="qa" onClick={() => openSub('enquiries')}>
-            <span className="ic a-violet"><Ic n="inbox" /></span>Enquiries
-            {newEnquiries > 0 && <span className="badge">{newEnquiries}</span>}
-          </button>
+          {canEnquiries && (
+            <button type="button" className="qa" onClick={() => openSub('enquiries')}>
+              <span className="ic a-violet"><Ic n="inbox" /></span>Enquiries
+              {newEnquiries > 0 && <span className="badge">{newEnquiries}</span>}
+            </button>
+          )}
         </div>
+        {canAttendance && (
         <button type="button" className="qrbanner" onClick={() => openSub('deskqr')}>
           <span className="ic a-amber" style={{ width: 48, height: 48, borderRadius: 16, display: 'grid', placeItems: 'center' }}><Ic n="qr" /></span>
           <span className="grow"><b>Gym QR check-in</b>
             <span>Print the QR poster — members scan + location confirms they are at the gym.</span></span>
           <Ic n="chev" s={18} />
         </button>
+        )}
         <div className="sec"><h3>Notices</h3>
-          <button type="button" onClick={() => setSheet({ kind: 'notice' })}>+ Add notice</button></div>
+          {canNotices && <button type="button" onClick={() => setSheet({ kind: 'notice' })}>+ Add notice</button>}</div>
         <div className="card">
           {activeNotices.length ? (
             <button type="button" className="listrow" onClick={() => openSub('notices')}>
@@ -835,11 +1229,14 @@ export default function AdminMobile() {
                 <span className="clamp">{activeNotices[0].message}</span></span>
               <span className="pill p-amber">{countdown(activeNotices[0].expiresAt).replace('Auto-deletes ', '')}</span>
             </button>
+          ) : core.failed.notices ? (
+            <div className="empty">Notices couldn’t load. <button type="button" className="link" onClick={refreshCore}>Retry</button></div>
           ) : (
-            <button type="button" className="listrow" onClick={() => setSheet({ kind: 'notice' })}>
+            <button type="button" className="listrow"
+              onClick={() => (canNotices ? setSheet({ kind: 'notice' }) : openSub('notices'))}>
               <span className="ini a-violet"><Ic n="bell" /></span>
               <span className="grow"><b>No active notices</b>
-                <span>Tap to post an announcement for members</span></span>
+                <span>{canNotices ? 'Tap to post an announcement for members' : 'Announcements will appear here'}</span></span>
               <Ic n="chev" s={18} />
             </button>
           )}
@@ -848,8 +1245,7 @@ export default function AdminMobile() {
           <button type="button" onClick={() => go('members')}>View all</button></div>
         {core.loading ? loadingCard() : expiringSoon.length ? (
           <div className="card">
-            {expiringSoon.slice(0, 3).map((s, i) => memberRow(s, i,
-              <Pill>{statusOf(s) === 'Expired' ? 'Expired' : 'Expiring'}</Pill>))}
+            {expiringSoon.slice(0, 3).map((s, i) => memberRow(s, i, <Pill>Expiring</Pill>))}
           </div>
         ) : emptyCard('Nothing expiring soon — every active member has a healthy runway.')}
         <div className="sec"><h3>Recent payments</h3>
@@ -875,15 +1271,20 @@ export default function AdminMobile() {
               onClick={() => setMemberChip(c)}>{c}</button>
           ))}
         </div>
-        {core.loading && !students.length ? loadingCard() : memberRows.length ? (
+        {core.error && !core.loading ? coreErrorCard()
+          : memberSearchError ? (
+            <div className="card errorcard" role="alert"><div className="empty">{memberSearchError}</div></div>
+          ) : core.loading && !students.length ? loadingCard() : memberRows.length ? (
           <div className="card">{memberRows.map((s, i) => memberRow(s, i))}</div>
         ) : (
           <div className="card"><div className="empty">
             No members match{memberQ ? ` “${memberQ}”` : ''}.<br />Try a name, phone or member ID.
           </div></div>
         )}
-        <button type="button" className="btn" style={{ marginTop: 16 }}
-          onClick={() => setSheet({ kind: 'addmember' })}>+ Add member</button>
+        {canWriteMembers && (
+          <button type="button" className="btn" style={{ marginTop: 16 }}
+            onClick={() => setSheet({ kind: 'addmember' })}>+ Add member</button>
+        )}
       </section>
     );
   }
@@ -891,10 +1292,23 @@ export default function AdminMobile() {
   function renderPayments() {
     const collected = summary?.money?.collectedThisMonth
       ?? monthPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+    if (core.error && !core.loading) {
+      return (
+        <section className="screen on">
+          <div className="pagehead"><h2>Payments</h2><p>Fees, dues and collections for {gymName}</p></div>
+          {coreErrorCard()}
+        </section>
+      );
+    }
     return (
       <section className="screen on">
         <div className="pagehead"><h2>Payments</h2>
           <p>Fees, dues and collections for {gymName}</p></div>
+        {partialErrorNote()}
+        {core.paymentsTruncated && (
+          <div className="expnote" role="alert"><b>Very large payment history:</b> dues below are
+            computed from the latest 5,000 payments and may be incomplete.</div>
+        )}
         <div className="summary">
           <span className="small muted">Collected in {monthName}</span>
           <div className="big">{money(collected)}</div>
@@ -910,7 +1324,7 @@ export default function AdminMobile() {
             <span>Collected today · {todayPayments.length} payments</span></div>
         </div>
         <div className="sec"><h3>Dues to collect</h3>
-          <button type="button" onClick={() => openSub('reminders')}>Remind all</button></div>
+          {canRemind && <button type="button" onClick={() => openSub('reminders')}>Remind all</button>}</div>
         {core.loading ? loadingCard() : duesList.length ? (
           <div className="card">
             {duesList.map((s, i) => (
@@ -920,29 +1334,34 @@ export default function AdminMobile() {
                   <span>{memberIdOf(s)} · {planNameOf(s)} · expires {fmtD(s.subscriptionEnd)}</span></span>
                 <span style={{ textAlign: 'right' }}>
                   <span className="amt">{money(dueFor(s))}</span><br />
-                  <button type="button" className="link" style={{ padding: '4px 0' }}
-                    onClick={() => openCollect(s)}>Collect</button>
+                  {canCollect && (
+                    <button type="button" className="link" style={{ padding: '4px 0' }}
+                      onClick={() => openCollect(s)}>Collect</button>
+                  )}
                 </span>
               </div>
             ))}
           </div>
         ) : emptyCard('No dues pending this month. 🎉')}
-        <div className="sec"><h3>Recent transactions</h3></div>
+        <div className="sec"><h3>Recent transactions</h3>
+          {payments.length > 20 && <span className="small muted">Latest 20 of {payments.length}</span>}</div>
         {core.loading ? loadingCard() : payments.length ? (
           <div className="card">{payments.slice(0, 20).map(payRow)}</div>
         ) : emptyCard('No transactions yet.')}
-        <button type="button" className="btn" style={{ marginTop: 16 }} onClick={() => openCollect(null)}>
-          + Record fee
-        </button>
+        {canCollect && (
+          <button type="button" className="btn" style={{ marginTop: 16 }} onClick={() => openCollect(null)}>
+            + Record fee
+          </button>
+        )}
       </section>
     );
   }
 
   function renderMore() {
     const modules = [
-      ['enquiries', 'inbox', 'a-violet', 'Enquiries', 'Free-trial leads', newEnquiries || ''],
+      ...(canEnquiries ? [['enquiries', 'inbox', 'a-violet', 'Enquiries', 'Free-trial leads', newEnquiries || '']] : []),
       ['notices', 'bell', 'a-violet', 'Notices', 'Announcements & offers', activeNotices.length || ''],
-      ['deskqr', 'qr', 'a-amber', 'Gym QR (print)', 'Poster + GPS check-in', ''],
+      ...(canAttendance ? [['deskqr', 'qr', 'a-amber', 'Gym QR (print)', 'Poster + GPS check-in', '']] : []),
       ['attendance', 'check', 'a-green', 'Attendance', 'Today’s roster', ''],
       ['plans', 'card', 'a-sky', 'Fees & Plans', 'Plans + add-ons', ''],
       ['discounts', 'tag', 'a-coral', 'Discounts', 'Offers & coupons', ''],
@@ -951,8 +1370,8 @@ export default function AdminMobile() {
       ['team', 'shield', 'a-violet', 'Team & Staff', 'Roles & access', ''],
       ...(isSuperAdmin ? [['workspaces', 'building', 'a-sky', 'Workspaces', 'Client gyms', '']] : []),
       ['landing', 'globe', 'a-green', 'Landing Page', 'Workspace website', ''],
-      ['audit', 'list', 'a-coral', 'Audit Logs', 'Admin activity', ''],
-      ['settings', 'gear', 'a-amber', 'Settings', 'Branding & timings', ''],
+      ...(canOwnerAdmin ? [['audit', 'list', 'a-coral', 'Audit Logs', 'Admin activity', '']] : []),
+      ['settings', 'gear', 'a-amber', 'Settings', 'Branding & contact', ''],
     ];
     return (
       <section className="screen on">
@@ -978,7 +1397,18 @@ export default function AdminMobile() {
           </button>
         </div>
         <button type="button" className="btn danger" style={{ marginTop: 20 }}
-          onClick={() => { closeSheet(); logout(); setTab('home'); setSub(null); toast('Logged out of admin panel'); }}>
+          onClick={() => askConfirm({
+            title: 'Log out?',
+            message: 'You will need your email and password to sign in again on this phone. Workspace data will be cleared from this screen.',
+            confirmLabel: 'Log out',
+            danger: true,
+            onConfirm: () => {
+              clearTenantState();
+              window.location.hash = '#/home';
+              logout();
+              toast('Logged out of admin panel');
+            },
+          })}>
           Log out
         </button>
         <p className="small muted" style={{ textAlign: 'center', marginTop: 16 }}>
@@ -991,11 +1421,31 @@ export default function AdminMobile() {
   /* ---------- sub screens ---------- */
   function renderSub() {
     const d = subData;
+    const SUB_TITLES = {
+      attendance: 'Attendance', plans: 'Fees & Plans', discounts: 'Discounts',
+      reminders: 'Reminders', team: 'Team & Staff', workspaces: 'Workspaces',
+      audit: 'Audit Logs', settings: 'Settings', reports: 'Reports',
+    };
+    if (d.error && d.errorKey === sub && SUB_TITLES[sub]) {
+      return (
+        <section className="screen on">
+          {subHead(SUB_TITLES[sub], gymName)}
+          <div className="card errorcard" role="alert">
+            <div className="empty"><b>Couldn’t load {SUB_TITLES[sub]}</b><br />{d.error}</div>
+            <button type="button" className="btn" disabled={d.loading} onClick={() => loadSub(sub)}>
+              {d.loading ? 'Retrying…' : 'Retry'}
+            </button>
+          </div>
+        </section>
+      );
+    }
     if (sub === 'notices') {
       return (
         <section className="screen on">
           {subHead('Notices', 'Announcements shown in the member app')}
-          <button type="button" className="btn" onClick={() => setSheet({ kind: 'notice' })}>+ Add notice</button>
+          {canNotices
+            ? <button type="button" className="btn" onClick={() => setSheet({ kind: 'notice' })}>+ Add notice</button>
+            : readOnlyNote('notices')}
           <p className="small muted" style={{ lineHeight: 1.6, margin: '14px 2px' }}>
             Every notice needs an expiry. It <b style={{ color: 'var(--amber2)' }}>auto-deletes</b> after
             expiry and disappears from the member app — no manual cleanup.
@@ -1008,9 +1458,11 @@ export default function AdminMobile() {
                     <span className="ini a-violet"><Ic n="bell" /></span>
                     <div className="grow"><b>{n.title}</b>
                       <span className="meta">{!n.audience || n.audience === 'all' ? 'All members' : n.audience} · Posted {fmtD(n.createdAt)}</span></div>
-                    <button type="button" className="delbtn" onClick={() => deleteNotice(n)} aria-label="Delete notice">
-                      <Ic n="trash" s={19} />
-                    </button>
+                    {canNotices && (
+                      <button type="button" className="delbtn" onClick={() => deleteNotice(n)} aria-label="Delete notice">
+                        <Ic n="trash" s={19} />
+                      </button>
+                    )}
                   </div>
                   <p>{n.message}</p>
                   <div className="pillrow">
@@ -1020,34 +1472,44 @@ export default function AdminMobile() {
                 </div>
               ))}
             </div>
+          ) : core.failed.notices ? (
+            <div className="card errorcard" role="alert"><div className="empty">Notices couldn’t load.</div>
+              <button type="button" className="btn" onClick={refreshCore}>Retry</button></div>
           ) : emptyCard('No active notices. Post one — it will show in the member app until it expires.')}
         </section>
       );
     }
     if (sub === 'enquiries') {
       const statusLabel = { new: 'New', contacted: 'Contacted', converted: 'Joined', closed: 'Closed' };
-      const first = enquiries[0];
+      if (!canEnquiries) {
+        return (
+          <section className="screen on">
+            {subHead('Enquiries', 'Free-trial leads')}
+            {emptyCard('Enquiries contain lead contact details and are available to owner, admin and staff roles only.')}
+          </section>
+        );
+      }
       return (
         <section className="screen on">
           {subHead('Enquiries', 'Free-trial leads from your landing page')}
-          {enquiries.length ? (
+          {core.failed.enquiries ? (
+            <div className="card errorcard" role="alert">
+              <div className="empty"><b>Enquiries couldn’t load</b><br />{core.partialError}</div>
+              <button type="button" className="btn" onClick={refreshCore}>Retry</button>
+            </div>
+          ) : core.loading && !enquiries.length ? loadingCard() : enquiries.length ? (
             <div className="card">
-              {enquiries.map((e, i) => genericRow(
-                e.name,
-                `${e.goal || 'Enquiry'} · ${relDay(e.createdAt)} · ${e.date || ''} ${e.time || ''} · ${cap(e.source || 'landing')}`,
-                <Pill>{statusLabel[e.status] || cap(e.status)}</Pill>, null, i
+              {enquiries.map((e, i) => (
+                <button key={e._id} type="button" className="listrow"
+                  onClick={() => setSheet({ kind: 'enquiryDetail', enquiry: e })}>
+                  <span className={`ini ${accentFor(i)}`}>{initials(e.name)}</span>
+                  <span className="grow"><b>{e.name}</b>
+                    <span>{e.mobile || 'No mobile'} · {e.goal || 'Enquiry'} · {relDay(e.createdAt)}</span></span>
+                  <Pill>{statusLabel[e.status] || cap(e.status)}</Pill>
+                </button>
               ))}
             </div>
           ) : emptyCard('No enquiries yet — leads from your landing page will appear here.')}
-          {first && (
-            <div className="btnrow">
-              <a className="btn" style={{ display: 'grid', placeItems: 'center' }}
-                href={`tel:+${waNumber(first.mobile)}`}>Call lead</a>
-              <a className="btn ghost" style={{ display: 'grid', placeItems: 'center' }}
-                href={`https://wa.me/${waNumber(first.mobile)}?text=${encodeURIComponent(`Hi ${first.name.split(' ')[0]}, thanks for your enquiry at ${gymName}! When would you like to come for your free trial?`)}`}
-                target="_blank" rel="noreferrer">WhatsApp</a>
-            </div>
-          )}
           <button type="button" className="btn ghost" style={{ marginTop: 10 }}
             onClick={() => setSheet({ kind: 'enquiry' })}>+ Log new enquiry</button>
         </section>
@@ -1076,15 +1538,19 @@ export default function AdminMobile() {
                 ? <>Location set ✓ — members must be within <b>{gym.radiusM} m</b> of the gym to check in with the poster.</>
                 : 'Not set yet. Stand at the gym entrance and tap below — until then poster check-in stays off.'}
             </p>
-            <div className="chips" style={{ marginBottom: 12 }}>
-              {[100, 150, 250].map((r) => (
-                <button key={r} type="button" className={`chip ${gym.radiusM === r ? 'on' : ''}`}
-                  onClick={() => pickRadius(r)}>{r} m</button>
-              ))}
-            </div>
-            <button type="button" className="btn ghost" disabled={gym.locBusy} onClick={setLocationHere}>
-              {gym.locBusy ? 'Getting location…' : gym.locationSet ? 'Update gym location (I am at the gym)' : 'Set gym location (I am at the gym)'}
-            </button>
+            {canOwnerAdmin ? (
+              <>
+                <div className="chips" style={{ marginBottom: 12 }}>
+                  {[100, 150, 250].map((r) => (
+                    <button key={r} type="button" className={`chip ${gym.radiusM === r ? 'on' : ''}`}
+                      onClick={() => pickRadius(r)}>{r} m</button>
+                  ))}
+                </div>
+                <button type="button" className="btn ghost" disabled={gym.locBusy} onClick={setLocationHere}>
+                  {gym.locBusy ? 'Getting location…' : gym.locationSet ? 'Update gym location (I am at the gym)' : 'Set gym location (I am at the gym)'}
+                </button>
+              </>
+            ) : readOnlyNote('the gym location (owner/admin only)')}
           </div>
           <div className="sec"><h3>Rotating desk QR</h3></div>
           <p className="small muted" style={{ lineHeight: 1.6, margin: '0 2px 12px' }}>
@@ -1101,49 +1567,112 @@ export default function AdminMobile() {
     }
     if (sub === 'attendance') {
       const records = d.attendance || [];
-      const inside = records.filter((r) => !r.checkOut).length;
-      const activeCount = summary?.students?.active ?? students.filter((s) => s.status === 'active').length;
-      const markPresent = async () => {
-        const q = attForm.q.trim();
-        if (!q) { toast('Enter a member ID, phone or barcode first'); return; }
+      const presentRecords = records.filter((r) => ['present', 'late', 'half_day'].includes(r.status || 'present'));
+      const presentIds = new Set(presentRecords.map((r) => String(r.studentId?._id || r.studentId || r.student?._id || '')));
+      /* Prefer server summary counts; otherwise the full fetched roster. */
+      const presentCount = summary?.attendance?.daily ?? presentIds.size;
+      const insideCount = summary?.attendance?.insideNow
+        ?? presentRecords.filter((r) => !r.checkOut).length;
+      const activeCount = summary?.students?.active ?? students.filter((st) => st.status === 'active').length;
+      const doMarkPresent = async (student) => {
         setAttForm((f) => ({ ...f, busy: true }));
         try {
-          const res = await AttendanceAPI.scan({ code: q, method: 'barcode' });
-          toast(res.action === 'checked_out'
-            ? `${res.student?.name || 'Member'} checked out`
-            : `${res.student?.name || 'Member'} marked present`);
+          /* Explicit present endpoint — never the toggle scan, so marking
+             present can never check a member out. */
+          await AttendanceAPI.manual({ studentId: student._id, date: todayStr(), status: 'present' });
+          toast(`${student.name} marked present`);
           setAttForm({ q: '', busy: false });
           loadSub('attendance'); refreshCore();
         } catch (e) {
-          toast(errMsg(e, 'No member found for that ID / phone / barcode'));
+          toastErr(errMsg(e, 'Could not mark present'));
           setAttForm((f) => ({ ...f, busy: false }));
         }
       };
+      const markPresent = async () => {
+        const q = attForm.q.trim();
+        if (!q || attForm.busy) { if (!q) toastErr('Enter a member ID, phone or barcode first'); return; }
+        const qDigits = normalizePhoneQuery(q);
+        const matchesLocal = (st) => (st.barcode || '').toLowerCase() === q.toLowerCase()
+          || memberIdOf(st).toLowerCase() === q.toLowerCase()
+          || String(st._id).toLowerCase() === q.toLowerCase()
+          || (qDigits.length >= 10 && normalizePhoneQuery(st.parentPhone) === qDigits);
+        let student = students.find(matchesLocal) || null;
+        if (!student) {
+          setAttForm((f) => ({ ...f, busy: true }));
+          try {
+            const rows = await StudentsAPI.list({ q: isPhoneLike(q) ? qDigits : q, sort: 'name' });
+            const exact = (rows || []).filter(matchesLocal);
+            if (exact.length === 1) student = exact[0];
+            else if ((rows || []).length === 1) student = rows[0];
+            else if ((rows || []).length > 1) {
+              toastErr('Multiple members match — use the full member ID');
+              setAttForm((f) => ({ ...f, busy: false }));
+              return;
+            }
+          } catch (e) {
+            toastErr(errMsg(e, 'Member lookup failed'));
+            setAttForm((f) => ({ ...f, busy: false }));
+            return;
+          }
+          setAttForm((f) => ({ ...f, busy: false }));
+        }
+        if (!student) { toastErr('No member found for that ID / phone / barcode'); return; }
+        const existing = records.find(
+          (r) => String(r.studentId?._id || r.studentId || '') === String(student._id)
+        );
+        if (existing && ['present', 'late', 'half_day'].includes(existing.status || 'present') && !existing.checkOut) {
+          toast(`${student.name} is already marked present today`);
+          return;
+        }
+        const status = statusOf(student);
+        const warnings = [];
+        if (status === 'Expired') warnings.push(`${student.name}'s membership expired on ${fmtD(student.subscriptionEnd)}.`);
+        if (status === 'Paused') warnings.push(`${student.name}'s membership is paused.`);
+        if (status === 'Inactive') warnings.push(`${student.name} is inactive.`);
+        if (existing?.checkOut) warnings.push(`${student.name} already checked out today; marking present again will clear that check-out.`);
+        if (warnings.length) {
+          askConfirm({
+            title: 'Mark present anyway?',
+            message: warnings.join(' '),
+            confirmLabel: 'Mark present',
+            danger: status === 'Expired',
+            onConfirm: () => doMarkPresent(student),
+          });
+          return;
+        }
+        doMarkPresent(student);
+      };
       return (
         <section className="screen on">
-          {subHead('Attendance', new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}
+          {subHead('Attendance', new Date().toLocaleDateString('en-IN', {
+            timeZone: IST, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+          }))}
           <div className="mini">
             <div className="stat"><span className="ic a-green"><Ic n="check" /></span>
-              <b>{records.length} present</b><span>{inside} in gym now</span></div>
+              <b>{presentCount} present</b><span>{insideCount} in gym now</span></div>
             <div className="stat"><span className="ic a-coral"><Ic n="alert" /></span>
-              <b>{Math.max(0, activeCount - records.length)} absent</b><span>Of {activeCount} active members</span></div>
+              <b>{Math.max(0, activeCount - presentCount)} absent</b><span>Of {activeCount} active members</span></div>
           </div>
-          <div className="sec"><h3>Mark attendance</h3></div>
-          <div className="search"><Ic n="search" />
-            <input className="input" placeholder="Member ID, phone or barcode…"
-              value={attForm.q} onChange={(e) => setAttForm((f) => ({ ...f, q: e.target.value }))}
-              autoComplete="off" /></div>
-          <button type="button" className="btn" disabled={attForm.busy} onClick={markPresent}>
-            {attForm.busy ? 'Marking…' : 'Mark present'}
-          </button>
+          {canAttendance ? (
+            <>
+              <div className="sec"><h3>Mark attendance</h3></div>
+              <div className="search"><Ic n="search" />
+                <input className="input" placeholder="Member ID, phone or barcode…"
+                  value={attForm.q} onChange={(e) => setAttForm((f) => ({ ...f, q: e.target.value }))}
+                  autoComplete="off" /></div>
+              <button type="button" className="btn" disabled={attForm.busy} onClick={markPresent}>
+                {attForm.busy ? 'Marking…' : 'Mark present'}
+              </button>
+            </>
+          ) : readOnlyNote('attendance')}
           <div className="sec"><h3>Live check-in feed</h3>
-            <button type="button" onClick={() => { loadSub('attendance'); toast('Feed refreshed'); }}>Refresh</button></div>
+            <button type="button" onClick={() => { loadSub('attendance'); refreshCore(); toast('Feed refreshed'); }}>Refresh</button></div>
           {d.loading && !records.length ? loadingCard() : records.length ? (
             <div className="card">
               {records.map((r, i) => genericRow(
                 r.studentId?.name || r.student?.name || 'Member',
                 `${memberIdOf(r.studentId || r.student || {})} · In ${timeOf(r.checkIn)}${r.checkOut ? ` · Out ${timeOf(r.checkOut)}` : ''}`,
-                <Pill>{r.checkOut ? 'Done' : 'In gym'}</Pill>, null, i
+                <Pill>{r.status === 'absent' ? 'Absent' : r.checkOut ? 'Done' : 'In gym'}</Pill>, null, i
               ))}
             </div>
           ) : emptyCard('No check-ins yet today.')}
@@ -1168,10 +1697,14 @@ export default function AdminMobile() {
               {!cls.length && !subs.length && <div className="empty">No plans yet — add your first plan below.</div>}
             </div>
           )}
-          <button type="button" className="btn" style={{ marginTop: 16 }}
-            onClick={() => setSheet({ kind: 'plan' })}>+ Add plan</button>
-          <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-            onClick={() => navigate('/fees')}>Edit plans &amp; add-ons (full screen)</button>
+          {canOwnerAdmin ? (
+            <>
+              <button type="button" className="btn" style={{ marginTop: 16 }}
+                onClick={() => setSheet({ kind: 'plan' })}>+ Add plan</button>
+              <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+                onClick={() => navigate('/fees')}>Edit plans &amp; add-ons (full screen)</button>
+            </>
+          ) : readOnlyNote('plans (owner/admin only)')}
         </section>
       );
     }
@@ -1188,17 +1721,26 @@ export default function AdminMobile() {
                   <span className="grow"><b>{c.code}</b>
                     <span>{c.discountType === 'percentage' ? `${c.value}% off` : `${money(c.value)} off`}
                       {c.description ? ` · ${c.description}` : ''} · used {c.usageCount || 0}{c.usageLimit ? `/${c.usageLimit}` : ''}</span></span>
-                  <button type="button" className={`pill ${c.isActive ? 'p-green' : 'p-coral'}`}
-                    onClick={async () => {
-                      try { await DiscountsAPI.toggle(c._id); loadSub('discounts'); }
-                      catch (e) { toast(errMsg(e, 'Could not update discount')); }
-                    }}>{c.isActive ? 'Live' : 'Off'}</button>
+                  {canOwnerAdmin ? (
+                    <button type="button" className={`pill ${c.isActive ? 'p-green' : 'p-coral'}`}
+                      onClick={() => askConfirm({
+                        title: c.isActive ? `Turn off ${c.code}?` : `Turn on ${c.code}?`,
+                        message: c.isActive
+                          ? 'Members will no longer be able to use this code at billing.'
+                          : 'This code will become usable at billing immediately.',
+                        confirmLabel: c.isActive ? 'Turn off' : 'Turn on',
+                        danger: c.isActive,
+                        onConfirm: async () => { await DiscountsAPI.toggle(c._id); loadSub('discounts'); },
+                      })}>{c.isActive ? 'Live' : 'Off'}</button>
+                  ) : <Pill>{c.isActive ? 'Live' : 'Off'}</Pill>}
                 </div>
               ))}
             </div>
           ) : emptyCard('No discount codes yet.')}
-          <button type="button" className="btn" style={{ marginTop: 16 }}
-            onClick={() => setSheet({ kind: 'discount' })}>+ Create discount</button>
+          {canOwnerAdmin
+            ? <button type="button" className="btn" style={{ marginTop: 16 }}
+                onClick={() => setSheet({ kind: 'discount' })}>+ Create discount</button>
+            : readOnlyNote('discounts (owner/admin only)')}
         </section>
       );
     }
@@ -1210,8 +1752,10 @@ export default function AdminMobile() {
         byTitle[t] = (byTitle[t] || 0) + 1;
       });
       const q = dietForm.q.trim().toLowerCase();
-      const results = students.filter((s) => !q || s.name.toLowerCase().includes(q)
-        || digits(s.parentPhone).includes(digits(q))).slice(0, 8);
+      const results = students.filter((st) => !q
+        || st.name.toLowerCase().includes(q)
+        || (st.barcode || '').toLowerCase().includes(q)
+        || phoneMatches(st.parentPhone, q)).slice(0, 8);
       const sel = students.find((s) => String(s._id) === String(dietForm.studentId));
       return (
         <section className="screen on">
@@ -1237,6 +1781,7 @@ export default function AdminMobile() {
                     title: s.dietPlan?.title || f.title,
                     caloriesTarget: s.dietPlan?.caloriesTarget || f.caloriesTarget,
                     details: s.dietPlan?.details || f.details,
+                    pdfUrl: s.dietPlan?.pdfUrl || '',
                   }))}>
                   <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
                   <span className="grow"><b>{s.name}</b><span>{memberIdOf(s)} · {s.parentPhone}</span></span>
@@ -1256,69 +1801,135 @@ export default function AdminMobile() {
             <textarea id="diet-details" className="input" placeholder="Breakfast, lunch, dinner…"
               value={dietForm.details}
               onChange={(e) => setDietForm((f) => ({ ...f, details: e.target.value }))} /></div>
-          <button type="button" className="btn" disabled={!sel || dietForm.busy}
-            onClick={async () => {
-              setDietForm((f) => ({ ...f, busy: true }));
-              try {
-                await DietAPI.updateStudent(sel._id, {
-                  title: dietForm.title.trim() || 'Diet Plan',
-                  caloriesTarget: Number(dietForm.caloriesTarget) || 0,
-                  details: dietForm.details,
-                });
-                toast(`Diet plan assigned to ${sel.name.split(' ')[0]}`);
-                refreshCore();
-              } catch (e) { toast(errMsg(e, 'Could not assign diet plan')); }
-              setDietForm((f) => ({ ...f, busy: false }));
-            }}>
-            {sel ? `Assign plan to ${sel.name.split(' ')[0]}` : 'Select a member to assign'}
-          </button>
-          <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-            onClick={() => navigate('/diet-plans')}>Bulk upload &amp; templates (full screen)</button>
+          {sel?.dietPlan?.pdfUrl && (
+            <p className="small muted" style={{ lineHeight: 1.6, margin: '0 2px 12px' }}>
+              Current PDF: <a className="link" style={{ padding: 0 }} href={sel.dietPlan.pdfUrl}
+                target="_blank" rel="noreferrer">open</a> — it is kept when you save changes here.
+            </p>
+          )}
+          {canDiet ? (
+            <>
+              <button type="button" className="btn" disabled={!sel || dietForm.busy}
+                onClick={async () => {
+                  if (dietForm.busy) return;
+                  setDietForm((f) => ({ ...f, busy: true }));
+                  try {
+                    await DietAPI.updateStudent(sel._id, {
+                      title: dietForm.title.trim() || 'Diet Plan',
+                      caloriesTarget: Number(dietForm.caloriesTarget) || 0,
+                      details: dietForm.details,
+                      /* Preserve the existing PDF — omitting pdfUrl wipes it server-side. */
+                      pdfUrl: dietForm.pdfUrl || sel.dietPlan?.pdfUrl || '',
+                    });
+                    toast(`Diet plan assigned to ${sel.name.split(' ')[0]}`);
+                    refreshCore();
+                  } catch (e) { toastErr(errMsg(e, 'Could not assign diet plan')); }
+                  setDietForm((f) => ({ ...f, busy: false }));
+                }}>
+                {sel ? `Assign plan to ${sel.name.split(' ')[0]}` : 'Select a member to assign'}
+              </button>
+              {sel && (sel.dietPlan?.details || sel.dietPlan?.pdfUrl) && (
+                <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+                  disabled={dietForm.sendBusy}
+                  onClick={() => askConfirm({
+                    title: `Send diet plan to ${sel.name.split(' ')[0]}?`,
+                    message: `The plan will be sent by WhatsApp to ${sel.parentPhone}. If WhatsApp is not configured on the server, the send is simulated (logged only, not delivered) and will be labelled as such.`,
+                    confirmLabel: 'Send via WhatsApp',
+                    onConfirm: async () => {
+                      setDietForm((f) => ({ ...f, sendBusy: true }));
+                      try {
+                        const message = `Hi ${sel.name}, here is your ${sel.dietPlan?.title || 'diet plan'} from ${gymName}.`;
+                        const res = await DietAPI.send(sel._id, {
+                          channel: 'whatsapp', message, text: message,
+                        });
+                        const status = res?.dispatchResult?.status || res?.status;
+                        toast(status === 'simulated'
+                          ? 'Diet plan simulated — WhatsApp not configured, nothing was delivered'
+                          : `Diet plan sent to ${sel.name.split(' ')[0]}`);
+                      } finally {
+                        setDietForm((f) => ({ ...f, sendBusy: false }));
+                      }
+                    },
+                  })}>
+                  {dietForm.sendBusy ? 'Sending…' : 'Send plan via WhatsApp'}
+                </button>
+              )}
+              <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+                onClick={() => navigate('/diet-plans')}>Bulk upload &amp; templates (full screen)</button>
+            </>
+          ) : readOnlyNote('diet plans')}
         </section>
       );
     }
     if (sub === 'reminders') {
       const list = d.reminderList || [];
       const logs = d.reminderLogs || [];
-      const send = async (channel, targets) => {
-        if (!targets.length) { toast('No members to remind right now'); return; }
+      const doSend = async (channel, targets) => {
         setReminderForm({ channel, busy: true });
         try {
           const res = await RemindersAPI.send({
-            studentIds: targets.map((s) => s._id), channel,
+            studentIds: targets.map((st) => st._id), channel,
             template: settings?.reminderTemplate || undefined,
           });
-          const parts = Object.entries(res.summary || {}).map(([k, v]) => `${v} ${k}`);
-          toast(`Reminders: ${parts.join(', ') || 'done'}`);
+          const summary = res.summary || {};
+          const parts = [];
+          if (summary.sent) parts.push(`${summary.sent} sent`);
+          if (summary.simulated) parts.push(`${summary.simulated} simulated (not delivered — ${channel === 'sms' ? 'no SMS provider' : 'WhatsApp not configured'})`);
+          if (summary.failed) parts.push(`${summary.failed} failed`);
+          toast(`Reminders: ${parts.join(', ') || 'done'}`,
+            summary.failed && !summary.sent && !summary.simulated ? 'error' : 'ok');
           loadSub('reminders');
-        } catch (e) { toast(errMsg(e, 'Could not send reminders')); }
+        } catch (e) { toastErr(errMsg(e, 'Could not send reminders')); }
         setReminderForm((f) => ({ ...f, busy: false }));
+      };
+      const send = (channel, targets, audienceLabel) => {
+        if (!targets.length) { toastErr('No members to remind right now'); return; }
+        if (reminderForm.busy) return;
+        askConfirm({
+          title: `Send ${channel === 'sms' ? 'SMS' : 'WhatsApp'} reminders?`,
+          message: channel === 'sms'
+            ? `SMS is simulated — there is no SMS provider configured, so ${targets.length} ${audienceLabel} member(s) will be logged only and nothing will be delivered.`
+            : `${targets.length} ${audienceLabel} member(s) will get the reminder template by WhatsApp. If WhatsApp is not configured on the server, sends are simulated (logged only) and labelled as such.`,
+          confirmLabel: channel === 'sms' ? 'Simulate SMS' : 'Send WhatsApp',
+          onConfirm: () => doSend(channel, targets),
+        });
       };
       return (
         <section className="screen on">
           {subHead('Reminders', 'Fee dues & expiry nudges')}
           <div className="card">
             {genericRow(`${duesList.length} members with dues`,
-              `${money(duesList.reduce((s, x) => s + dueFor(x), 0))} pending · template ready`,
+              `${money(duesList.reduce((sum, x) => sum + dueFor(x), 0))} pending · template ready`,
               <Pill>Due</Pill>, 'send', 0)}
             {genericRow(`${list.length} expiring in 7 days`, 'Renewal reminders ready to send',
               <span className="pill p-sky">Expiry</span>, 'clock', 1)}
             {logs[0] && genericRow('Last reminder',
-              `${relDay(logs[0].sentAt)} · ${logs[0].student?.name || 'Member'} · ${logs[0].status}`,
-              <Pill>Done</Pill>, 'check', 2)}
+              `${relDay(logs[0].sentAt)} · ${logs[0].student?.name || 'Member'} · ${logs[0].status === 'simulated' ? 'simulated (not delivered)' : logs[0].status}`,
+              <Pill>{logs[0].status === 'simulated' ? 'Simulated' : 'Done'}</Pill>, 'check', 2)}
           </div>
-          <div className="btnrow">
-            <button type="button" className="btn" disabled={reminderForm.busy}
-              onClick={() => send('whatsapp', [...duesList, ...list.filter((s) => !duesList.some((x) => x._id === s._id))])}>
-              Send WhatsApp
-            </button>
-            <button type="button" className="btn ghost" disabled={reminderForm.busy}
-              onClick={() => send('sms', [...duesList, ...list.filter((s) => !duesList.some((x) => x._id === s._id))])}>
-              Send SMS
-            </button>
-          </div>
+          {canRemind ? (
+            <>
+              <div className="btnrow">
+                <button type="button" className="btn" disabled={reminderForm.busy || !duesList.length}
+                  onClick={() => send('whatsapp', duesList, 'with dues')}>
+                  WhatsApp dues ({duesList.length})
+                </button>
+                <button type="button" className="btn ghost" disabled={reminderForm.busy || !list.length}
+                  onClick={() => send('whatsapp', list, 'expiring')}>
+                  WhatsApp expiring ({list.length})
+                </button>
+              </div>
+              <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+                disabled={reminderForm.busy || !(duesList.length || list.length)}
+                onClick={() => send('sms',
+                  [...duesList, ...list.filter((st) => !duesList.some((x) => x._id === st._id))],
+                  'dues/expiring')}>
+                Send SMS (simulated — no SMS provider)
+              </button>
+            </>
+          ) : readOnlyNote('reminders')}
           <div className="sec"><h3>Expiring in 7 days</h3></div>
-          {list.length ? <div className="card">{list.map((s, i) => memberRow(s, i))}</div>
+          {list.length ? <div className="card">{list.map((st, i) => memberRow(st, i))}</div>
             : emptyCard('Nobody expiring in the next 7 days.')}
           <div className="sec"><h3>Recent reminders</h3></div>
           {logs.length ? (
@@ -1326,7 +1937,7 @@ export default function AdminMobile() {
               {logs.slice(0, 10).map((l, i) => genericRow(
                 l.student?.name || 'Member',
                 `${cap(l.channel)} · ${relDay(l.sentAt)} · ${(l.message || '').slice(0, 60)}`,
-                <Pill>{l.status === 'sent' ? 'Done' : cap(l.status)}</Pill>, 'send', i
+                <Pill>{l.status === 'sent' ? 'Done' : l.status === 'simulated' ? 'Simulated' : cap(l.status)}</Pill>, 'send', i
               ))}
             </div>
           ) : emptyCard('No reminders sent yet.')}
@@ -1355,8 +1966,10 @@ export default function AdminMobile() {
             <button type="button" className="btn" style={{ marginTop: 16 }}
               onClick={() => setSheet({ kind: 'team' })}>+ Invite staff</button>
           )}
-          <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-            onClick={() => navigate('/team')}>Manage roles (full screen)</button>
+          {canManage ? (
+            <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+              onClick={() => navigate('/team')}>Manage roles (full screen)</button>
+          ) : readOnlyNote('team roles (owner/admin only)')}
         </section>
       );
     }
@@ -1373,10 +1986,14 @@ export default function AdminMobile() {
                   : <Pill>{cap(ws.status || 'Active')}</Pill>, 'building', i))}
             </div>
           ) : emptyCard('No workspaces found.')}
-          <button type="button" className="btn" style={{ marginTop: 16 }}
-            onClick={() => setSheet({ kind: 'register' })}>+ Register workspace</button>
-          <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-            onClick={() => navigate('/workspaces')}>Manage workspaces (full screen)</button>
+          {isSuperAdmin && (
+            <>
+              <button type="button" className="btn" style={{ marginTop: 16 }}
+                onClick={() => setSheet({ kind: 'register' })}>+ Register workspace</button>
+              <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+                onClick={() => navigate('/workspaces')}>Manage workspaces (full screen)</button>
+            </>
+          )}
         </section>
       );
     }
@@ -1406,7 +2023,7 @@ export default function AdminMobile() {
               href={url} target="_blank" rel="noreferrer">Preview site</a>
             <button type="button" className="btn ghost" onClick={async () => {
               try { await navigator.clipboard.writeText(url); toast('Landing link copied'); }
-              catch { toast(url); }
+              catch { toastErr(`Copy failed — link: ${url}`); }
             }}>Copy link</button>
           </div>
         </section>
@@ -1433,53 +2050,81 @@ export default function AdminMobile() {
     }
     if (sub === 'settings') {
       const set = (k) => (e) => setSettingsForm((f) => ({ ...f, [k]: e.target.value }));
+      const disabled = !canOwnerAdmin || !settingsLoaded || settingsForm.busy;
+      const saveSettings = async () => {
+        if (settingsForm.busy) return;
+        if (!settingsLoaded || !settingsSnapshotRef.current) {
+          toastErr('Settings have not loaded yet — wait or retry before saving');
+          return;
+        }
+        if (!settingsForm.instituteName.trim()) { toastErr('Gym name is required'); return; }
+        if (settingsForm.contactEmail.trim()
+          && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settingsForm.contactEmail.trim())) {
+          toastErr('Enter a valid contact email'); return;
+        }
+        const lead = Number(settingsForm.reminderLeadDays);
+        if (!Number.isFinite(lead) || lead < 0 || lead > 90) {
+          toastErr('Reminder lead time must be 0–90 days'); return;
+        }
+        /* Dirty fields only — a blank/unchanged field can never overwrite
+           saved branding, contact details or the reminder template. */
+        const snap = settingsSnapshotRef.current;
+        const payload = {};
+        const branding = {};
+        if (settingsForm.instituteName.trim() !== snap.instituteName) payload.instituteName = settingsForm.instituteName.trim();
+        if (settingsForm.currency !== snap.currency) payload.currency = settingsForm.currency;
+        if (lead !== Number(snap.reminderLeadDays)) payload.reminderLeadDays = lead;
+        if (settingsForm.reminderTemplate !== snap.reminderTemplate) payload.reminderTemplate = settingsForm.reminderTemplate;
+        for (const k of ['contactPhone', 'contactEmail', 'address']) {
+          if (settingsForm[k].trim() !== (snap[k] || '')) branding[k] = settingsForm[k].trim();
+        }
+        if (Object.keys(branding).length) payload.branding = branding;
+        if (!Object.keys(payload).length) { toast('No changes to save'); return; }
+        setSettingsForm((f) => ({ ...f, busy: true }));
+        try {
+          await SettingsAPI.update(payload);
+          settingsSnapshotRef.current = { ...settingsForm, busy: false };
+          await refreshSettings();
+          toast('Settings saved — member app & landing updated');
+        } catch (e) { toastErr(errMsg(e, 'Could not save settings')); }
+        setSettingsForm((f) => ({ ...f, busy: false }));
+      };
       return (
         <section className="screen on">
-          {subHead('Settings', 'Branding, contact & timings')}
+          {subHead('Settings', 'Branding & contact')}
+          {!settingsLoaded && d.loading ? loadingCard() : null}
+          {!canOwnerAdmin && readOnlyNote('settings (owner/admin only)')}
           <div className="field"><label htmlFor="set-name">Gym name</label>
-            <input id="set-name" className="input" value={settingsForm.instituteName} onChange={set('instituteName')} /></div>
+            <input id="set-name" className="input" disabled={disabled} value={settingsForm.instituteName} onChange={set('instituteName')} /></div>
           <div className="field"><label htmlFor="set-phone">Contact / WhatsApp</label>
-            <input id="set-phone" className="input" inputMode="tel" placeholder="+91 …"
+            <input id="set-phone" className="input" inputMode="tel" placeholder="+91 …" disabled={disabled}
               value={settingsForm.contactPhone} onChange={set('contactPhone')} /></div>
           <div className="field"><label htmlFor="set-email">Contact email</label>
-            <input id="set-email" className="input" type="email"
+            <input id="set-email" className="input" type="email" disabled={disabled}
               value={settingsForm.contactEmail} onChange={set('contactEmail')} /></div>
           <div className="field"><label htmlFor="set-address">Address</label>
-            <input id="set-address" className="input" value={settingsForm.address} onChange={set('address')} /></div>
+            <input id="set-address" className="input" disabled={disabled} value={settingsForm.address} onChange={set('address')} /></div>
           <div className="field"><label htmlFor="set-currency">Currency</label>
-            <select id="set-currency" className="input" value={settingsForm.currency} onChange={set('currency')}>
+            <select id="set-currency" className="input" disabled={disabled} value={settingsForm.currency} onChange={set('currency')}>
               <option value="INR">₹ Indian Rupee</option><option value="USD">$ US Dollar</option>
               <option value="EUR">€ Euro</option><option value="GBP">£ British Pound</option>
               <option value="AED">AED Dirham</option>
             </select></div>
           <div className="field"><label htmlFor="set-lead">Reminder lead time (days)</label>
-            <input id="set-lead" className="input" inputMode="numeric"
+            <input id="set-lead" className="input" inputMode="numeric" disabled={disabled}
               value={settingsForm.reminderLeadDays} onChange={set('reminderLeadDays')} /></div>
           <div className="field"><label htmlFor="set-template">Reminder template</label>
-            <textarea id="set-template" className="input"
+            <textarea id="set-template" className="input" disabled={disabled}
               value={settingsForm.reminderTemplate} onChange={set('reminderTemplate')} /></div>
-          <button type="button" className="btn" disabled={settingsForm.busy} onClick={async () => {
-            if (!settingsForm.instituteName.trim()) { toast('Gym name is required'); return; }
-            setSettingsForm((f) => ({ ...f, busy: true }));
-            try {
-              await SettingsAPI.update({
-                instituteName: settingsForm.instituteName.trim(),
-                currency: settingsForm.currency,
-                reminderLeadDays: Number(settingsForm.reminderLeadDays) || 7,
-                reminderTemplate: settingsForm.reminderTemplate,
-                branding: {
-                  contactPhone: settingsForm.contactPhone,
-                  contactEmail: settingsForm.contactEmail,
-                  address: settingsForm.address,
-                },
-              });
-              await refreshSettings();
-              toast('Settings saved — member app & landing updated');
-            } catch (e) { toast(errMsg(e, 'Could not save settings')); }
-            setSettingsForm((f) => ({ ...f, busy: false }));
-          }}>{settingsForm.busy ? 'Saving…' : 'Save settings'}</button>
-          <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-            onClick={() => navigate('/settings')}>Advanced settings (full screen)</button>
+          {canOwnerAdmin && (
+            <>
+              <button type="button" className="btn" disabled={disabled} onClick={saveSettings}>
+                {settingsForm.busy ? 'Saving…' : settingsLoaded ? 'Save settings' : 'Loading settings…'}
+              </button>
+              <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+                onClick={() => navigate('/settings')}>Advanced settings (full screen)</button>
+            </>
+          )}
         </section>
       );
     }
@@ -1541,15 +2186,15 @@ export default function AdminMobile() {
       body = (
         <>
           <h3>Quick add</h3><p className="sub">The things you do most at the desk.</p>
-          {actionRow('userplus', 'a-amber', 'Add member', 'New admission with plan & fees',
+          {canWriteMembers && actionRow('userplus', 'a-amber', 'Add member', 'New admission with plan & fees',
             () => setSheet({ kind: 'addmember' }))}
-          {actionRow('wallet', 'a-green', 'Record fee', 'Search student & record UPI, cash or card',
+          {canCollect && actionRow('wallet', 'a-green', 'Record fee', 'Search student & record UPI, cash or card',
             () => openCollect(null))}
-          {actionRow('scan', 'a-sky', 'Mark attendance', 'Search by ID, phone or barcode',
-            () => { closeSheet(); openSub('attendance'); })}
-          {actionRow('inbox', 'a-violet', 'New enquiry', 'Log a walk-in or phone lead',
+          {canAttendance && actionRow('scan', 'a-sky', 'Mark attendance', 'Search by ID, phone or barcode',
+            () => { forceCloseSheet(); openSub('attendance'); })}
+          {canEnquiries && actionRow('inbox', 'a-violet', 'New enquiry', 'Log a walk-in or phone lead',
             () => setSheet({ kind: 'enquiry' }))}
-          {actionRow('bell', 'a-violet', 'Post notice', 'Announcement with auto-delete expiry',
+          {canNotices && actionRow('bell', 'a-violet', 'Post notice', 'Announcement with auto-delete expiry',
             () => setSheet({ kind: 'notice' }))}
         </>
       );
@@ -1569,7 +2214,8 @@ export default function AdminMobile() {
           </div>
           <div style={{ marginTop: 14 }}>
             <div className="kv"><span>Mobile</span><b>{s.parentPhone || '—'}</b></div>
-            <div className="kv"><span>Emergency contact</span><b>{s.parentName || 'On file'}</b></div>
+            <div className="kv"><span>Parent / contact name</span><b>{s.parentName || '—'}</b></div>
+            <div className="kv"><span>Emergency contact</span><b>{s.emergencyContact || 'Not recorded'}</b></div>
             <div className="kv"><span>Plan expires</span><b>{fmtD(s.subscriptionEnd)}</b></div>
             <div className="kv"><span>Dues</span>
               <b style={{ color: due ? 'var(--amber2)' : 'var(--green)' }}>{due ? money(due) : 'Cleared'}</b></div>
@@ -1578,22 +2224,30 @@ export default function AdminMobile() {
             <div className="kv"><span>Remembered phones</span><b>{devices ? `${devices} phone${devices === 1 ? '' : 's'}` : '—'}</b></div>
           </div>
           <div className="btnrow">
-            <button type="button" className="btn" onClick={() => openCollect(s)}>Collect fee</button>
-            <a className="btn ghost" style={{ display: 'grid', placeItems: 'center' }}
-              href={`https://wa.me/${waNumber(s.parentPhone)}`} target="_blank" rel="noreferrer">WhatsApp</a>
+            {canCollect && <button type="button" className="btn" onClick={() => openCollect(s)}>Collect fee</button>}
+            {normalizePhoneQuery(s.parentPhone).length === 10 ? (
+              <a className="btn ghost" style={{ display: 'grid', placeItems: 'center' }}
+                href={`https://wa.me/${waNumber(s.parentPhone)}`} target="_blank" rel="noreferrer">WhatsApp</a>
+            ) : (
+              <button type="button" className="btn ghost" disabled>WhatsApp (no valid mobile)</button>
+            )}
           </div>
-          <div className="btnrow">
-            <button type="button" className="btn ghost"
-              onClick={() => { setPinForm({ pin: '', busy: false }); setSheet({ kind: 'pin', student: s }); }}>
-              Set / reset PIN
-            </button>
-            <button type="button" className="btn ghost"
-              onClick={() => { setPinForm({ pin: '', busy: false }); setSheet({ kind: 'pin', student: s, revoke: true }); }}>
-              Revoke phones
-            </button>
-          </div>
-          <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-            onClick={() => openEdit(s)}>Edit member</button>
+          {canOwnerAdmin && (
+            <div className="btnrow">
+              <button type="button" className="btn ghost"
+                onClick={() => { setPinForm({ pin: '', busy: false }); setSheet({ kind: 'pin', student: s }); }}>
+                Set / reset PIN
+              </button>
+              <button type="button" className="btn ghost"
+                onClick={() => { setPinForm({ pin: '', busy: false }); setSheet({ kind: 'pin', student: s, revoke: true }); }}>
+                Revoke phones
+              </button>
+            </div>
+          )}
+          {canWriteMembers && (
+            <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+              onClick={() => openEdit(s)}>Edit member</button>
+          )}
           <button type="button" className="btn ghost" style={{ marginTop: 10 }}
             onClick={() => navigate(`/students/${s._id}`)}>Full member profile</button>
         </>
@@ -1615,7 +2269,13 @@ export default function AdminMobile() {
               value={pinForm.pin}
               onChange={(e) => setPinForm((f) => ({ ...f, pin: digits(e.target.value).slice(0, 4) }))} /></div>
           <button type="button" className="btn" disabled={pinForm.busy || pinForm.pin.length !== 4}
-            onClick={() => savePin(s)}>
+            onClick={() => (sheet.revoke ? askConfirm({
+              title: 'Revoke remembered phones?',
+              message: `Resetting the PIN signs out all remembered phones for ${s.name}. They will need the new PIN to log in again.`,
+              confirmLabel: 'Reset PIN & revoke',
+              danger: true,
+              onConfirm: () => savePin(s),
+            }) : savePin(s))}>
             {pinForm.busy ? 'Saving…' : sheet.revoke ? 'Reset PIN & revoke phones' : 'Save PIN'}
           </button>
         </>
@@ -1636,16 +2296,17 @@ export default function AdminMobile() {
               </div>
               <div className="picklabel">
                 {collect.q.trim()
-                  ? (collectResults.length
-                    ? `${collectResults.length} student${collectResults.length === 1 ? '' : 's'} found`
+                  ? (collectAllResults.length
+                    ? `${collectAllResults.length} student${collectAllResults.length === 1 ? '' : 's'} found${collectAllResults.length > collectResults.length ? ` · showing first ${collectResults.length}, refine search` : ''}`
                     : `No student matches “${collect.q.trim()}”`)
-                  : 'All students · dues first'}
+                  : `All students · dues first${collectAllResults.length > collectResults.length ? ` · showing first ${collectResults.length} of ${collectAllResults.length}` : ''}`}
               </div>
               <div style={{ marginBottom: 16 }}>
                 {collectResults.length ? collectResults.map((s, i) => (
-                  <button key={s._id} type="button" className="studentrow"
+                  <button key={s._id} type="button" className="studentrow" disabled={collect.busy}
                     onClick={() => setCollect((c) => ({
-                      ...c, selId: s._id, amount: dueFor(s) || s.monthlyFee || '',
+                      ...c, selId: s._id, selStudent: s,
+                      amount: dueFor(s) || s.monthlyFee || '', idemKey: newIdempotencyKey(),
                     }))}>
                     <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
                     <span className="grow"><b>{s.name}</b>
@@ -1663,14 +2324,14 @@ export default function AdminMobile() {
               <span className="ini a-amber">{initials(collectSel.name)}</span>
               <span className="grow"><b>{collectSel.name}</b>
                 <span>{memberIdOf(collectSel)} · {planNameOf(collectSel)} plan · {dueFor(collectSel) > 0 ? `${money(dueFor(collectSel))} due` : 'dues cleared'}</span></span>
-              <button type="button" className="changebtn"
-                onClick={() => setCollect((c) => ({ ...c, selId: '', amount: '' }))}>Change</button>
+              <button type="button" className="changebtn" disabled={collect.busy}
+                onClick={() => setCollect((c) => ({ ...c, selId: '', selStudent: null, amount: '', idemKey: newIdempotencyKey() }))}>Change</button>
             </div>
           )}
           <div className="field"><label htmlFor="collect-amt">Amount (₹)</label>
-            <input id="collect-amt" className="input" inputMode="numeric"
+            <input id="collect-amt" className="input" inputMode="numeric" disabled={collect.busy}
               placeholder="Select a student first" value={collect.amount}
-              onChange={(e) => setCollect((c) => ({ ...c, amount: e.target.value }))} />
+              onChange={(e) => setCollect((c) => ({ ...c, amount: e.target.value, idemKey: newIdempotencyKey() }))} />
             {collectSel && (
               <span className="small muted" style={{ display: 'block', marginTop: 7 }}>
                 {dueFor(collectSel) > 0
@@ -1682,11 +2343,12 @@ export default function AdminMobile() {
           <span className="small muted" style={{ fontWeight: 600 }}>Payment method</span>
           <div className="methods">
             {[['upi', 'UPI'], ['cash', 'Cash'], ['card', 'Card']].map(([value, label]) => (
-              <button key={value} type="button"
+              <button key={value} type="button" disabled={collect.busy}
                 className={`method${collect.method === value ? ' on' : ''}`}
-                onClick={() => setCollect((c) => ({ ...c, method: value }))}>{label}</button>
+                onClick={() => setCollect((c) => ({ ...c, method: value, idemKey: newIdempotencyKey() }))}>{label}</button>
             ))}
           </div>
+          {collect.busy && <p className="small muted" style={{ margin: '0 2px 10px' }}>Recording — please wait, don’t close this sheet.</p>}
           <button type="button" className="btn" disabled={!collectSel || collect.busy} onClick={recordPayment}>
             {collect.busy ? 'Recording…'
               : collectSel ? `Record payment for ${collectSel.name.split(' ')[0]}`
@@ -1708,7 +2370,10 @@ export default function AdminMobile() {
             <input id="edit-name" className="input" value={editForm.name} onChange={setE('name')} /></div>
           <div className="field"><label htmlFor="edit-mobile">Mobile number</label>
             <input id="edit-mobile" className="input" inputMode="tel" value={editForm.mobile} onChange={setE('mobile')} /></div>
-          <div className="field"><label htmlFor="edit-emergency">Emergency contact</label>
+          <div className="field"><label htmlFor="edit-parent">Parent / contact name</label>
+            <input id="edit-parent" className="input" placeholder="Contact person name"
+              value={editForm.parentName} onChange={setE('parentName')} /></div>
+          <div className="field"><label htmlFor="edit-emergency">Emergency contact (separate)</label>
             <input id="edit-emergency" className="input" placeholder="Name · mobile"
               value={editForm.emergency} onChange={setE('emergency')} /></div>
           <div className="field"><label htmlFor="edit-plan">Plan</label>
@@ -1718,14 +2383,22 @@ export default function AdminMobile() {
               )) : <option value="">No plans yet</option>}
             </select></div>
           <div className="field"><label htmlFor="edit-duration">Duration</label>
-            <select id="edit-duration" className="input" value={editForm.plan} onChange={setE('plan')}>
+            <select id="edit-duration" className="input" value={editForm.plan}
+              onChange={(e) => setEditForm((f) => ({
+                ...f, plan: e.target.value,
+                renews: addMonthsToDateStr(f.start, PLAN_MONTHS[e.target.value] || 1) || f.renews,
+              }))}>
               {PLAN_OPTIONS.map((pp) => <option key={pp.value} value={pp.value}>{pp.label}</option>)}
             </select></div>
           <div className="field"><label htmlFor="edit-start">Start date</label>
-            <input id="edit-start" className="input" type="date" value={editForm.start} onChange={setE('start')} /></div>
+            <input id="edit-start" className="input" type="date" value={editForm.start}
+              onChange={(e) => setEditForm((f) => ({
+                ...f, start: e.target.value,
+                renews: addMonthsToDateStr(e.target.value, PLAN_MONTHS[f.plan] || 1) || f.renews,
+              }))} /></div>
           <div className="field"><label htmlFor="edit-renews">Renews on</label>
             <input id="edit-renews" className="input" type="date" value={editForm.renews} onChange={setE('renews')} />
-            <span className="hint">Current renewal date (can be corrected)</span></div>
+            <span className="hint">Recalculated from start date + duration; can be corrected manually</span></div>
           <div className="field"><label htmlFor="edit-notes">Notes (optional)</label>
             <textarea id="edit-notes" className="input" placeholder="Anything worth remembering about this member…"
               value={editForm.notes} onChange={setE('notes')} /></div>
@@ -1746,14 +2419,17 @@ export default function AdminMobile() {
     } else if (sheet.kind === 'addmember') {
       body = (
         <>
-          <h3>Add member</h3><p className="sub">Creates the member, plan and first fee entry.</p>
+          <h3>Add member</h3><p className="sub">Creates the member and plan. Record the first fee separately from Collect fee.</p>
           <div className="field"><label htmlFor="add-name">Full name</label>
             <input id="add-name" className="input" placeholder="e.g. Rahul Khanna"
               value={addForm.name} onChange={(e) => setAddForm((f) => ({ ...f, name: e.target.value }))} /></div>
           <div className="field"><label htmlFor="add-mobile">Mobile number</label>
             <input id="add-mobile" className="input" inputMode="tel" placeholder="10-digit mobile"
               value={addForm.mobile} onChange={(e) => setAddForm((f) => ({ ...f, mobile: e.target.value }))} /></div>
-          <div className="field"><label htmlFor="add-emergency">Emergency contact</label>
+          <div className="field"><label htmlFor="add-parent">Parent / contact name</label>
+            <input id="add-parent" className="input" placeholder="Contact person name (optional)"
+              value={addForm.parentName} onChange={(e) => setAddForm((f) => ({ ...f, parentName: e.target.value }))} /></div>
+          <div className="field"><label htmlFor="add-emergency">Emergency contact (separate)</label>
             <input id="add-emergency" className="input" placeholder="Name · mobile"
               value={addForm.emergency} onChange={(e) => setAddForm((f) => ({ ...f, emergency: e.target.value }))} /></div>
           <div className="field"><label htmlFor="add-plan">Plan</label>
@@ -1820,13 +2496,10 @@ export default function AdminMobile() {
               value={noticeForm.message}
               onChange={(e) => setNoticeForm((f) => ({ ...f, message: e.target.value }))} /></div>
           <div className="field"><label htmlFor="notice-audience">Audience</label>
-            <select id="notice-audience" className="input" value={noticeForm.audience}
-              onChange={(e) => setNoticeForm((f) => ({ ...f, audience: e.target.value }))}>
+            <select id="notice-audience" className="input" value="all" disabled>
               <option value="all">All members</option>
-              <option value="active" disabled>Active members only (coming soon)</option>
-              <option value="dues" disabled>Members with dues (coming soon)</option>
-              <option value="expired" disabled>Expired members (coming soon)</option>
-            </select></div>
+            </select>
+            <span className="hint">Notices currently go to all members — targeted audiences are not supported yet.</span></div>
           <div className="field"><span style={{ display: 'block', fontSize: 13.5, fontWeight: 600, color: '#c6d0ea', margin: '0 0 8px 2px' }}>
             Expiry — when should it auto-delete? *</span>
             <div className="chips" style={{ marginBottom: 4 }}>
@@ -1842,9 +2515,8 @@ export default function AdminMobile() {
                 onClick={() => setNoticeForm((f) => {
                   let custom = f.custom;
                   if (!custom) {
-                    const dt = new Date(Date.now() + 3 * 864e5);
-                    dt.setMinutes(dt.getMinutes() - dt.getTimezoneOffset());
-                    custom = dt.toISOString().slice(0, 16);
+                    const p = istParts(Date.now() + 3 * 864e5);
+                    custom = `${p.year}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}`;
                   }
                   return { ...f, expiryDays: 'custom', custom };
                 })}>Custom date &amp; time</button>
@@ -1912,18 +2584,18 @@ export default function AdminMobile() {
               value={planForm.baseMonthlyFee}
               onChange={(e) => setPlanForm((f) => ({ ...f, baseMonthlyFee: e.target.value }))} /></div>
           <button type="button" className="btn" disabled={planForm.busy} onClick={async () => {
-            if (!planForm.name.trim()) { toast('Plan name is required'); return; }
+            if (!planForm.name.trim()) { toastErr('Plan name is required'); return; }
             setPlanForm((f) => ({ ...f, busy: true }));
             try {
               await ClassesAPI.create({
                 name: planForm.name.trim(), order: Number(planForm.order) || 0,
                 baseMonthlyFee: Number(planForm.baseMonthlyFee) || 0,
               });
-              closeSheet(); toast('Plan added');
+              forceCloseSheet(); toast('Plan added');
               setPlanForm({ name: '', baseMonthlyFee: '', order: 0, busy: false });
               loadSub('plans'); refreshCore();
             } catch (e) {
-              toast(errMsg(e, 'Could not add plan'));
+              toastErr(errMsg(e, 'Could not add plan'));
               setPlanForm((f) => ({ ...f, busy: false }));
             }
           }}>{planForm.busy ? 'Saving…' : 'Add plan'}</button>
@@ -1952,7 +2624,7 @@ export default function AdminMobile() {
               value={discountForm.value}
               onChange={(e) => setDiscountForm((f) => ({ ...f, value: e.target.value }))} /></div>
           <button type="button" className="btn" disabled={discountForm.busy} onClick={async () => {
-            if (!discountForm.code.trim()) { toast('Enter coupon code'); return; }
+            if (!discountForm.code.trim()) { toastErr('Enter coupon code'); return; }
             setDiscountForm((f) => ({ ...f, busy: true }));
             try {
               await DiscountsAPI.create({
@@ -1960,11 +2632,11 @@ export default function AdminMobile() {
                 discountType: discountForm.discountType, value: Number(discountForm.value) || 0,
                 minOrderAmount: 0, maxDiscountAmount: 0, usageLimit: 0,
               });
-              closeSheet(); toast('Discount coupon created!');
+              forceCloseSheet(); toast('Discount coupon created!');
               setDiscountForm({ code: '', description: '', discountType: 'percentage', value: 10, busy: false });
               loadSub('discounts');
             } catch (e) {
-              toast(errMsg(e, 'Could not create coupon'));
+              toastErr(errMsg(e, 'Could not create coupon'));
               setDiscountForm((f) => ({ ...f, busy: false }));
             }
           }}>{discountForm.busy ? 'Creating…' : 'Create discount'}</button>
@@ -1996,28 +2668,133 @@ export default function AdminMobile() {
               value={teamForm.password} onChange={set('password')} /></div>
           <button type="button" className="btn" disabled={teamForm.busy} onClick={async () => {
             if (!teamForm.name.trim() || !teamForm.email.trim() || !teamForm.password) {
-              toast('Name, email, and password are required'); return;
+              toastErr('Name, email, and password are required'); return;
             }
             setTeamForm((f) => ({ ...f, busy: true }));
             try {
               await UsersAPI.create({ ...teamForm, busy: undefined });
-              closeSheet(); toast(`Added ${teamForm.name} to workspace`);
+              forceCloseSheet(); toast(`Added ${teamForm.name} to workspace`);
               setTeamForm({ name: '', email: '', phone: '', password: '', role: 'staff', busy: false });
               loadSub('team');
             } catch (e) {
-              toast(errMsg(e, 'Failed to add user'));
+              toastErr(errMsg(e, 'Failed to add user'));
               setTeamForm((f) => ({ ...f, busy: false }));
             }
           }}>{teamForm.busy ? 'Adding…' : 'Invite staff'}</button>
         </>
       );
+    } else if (sheet.kind === 'enquiryDetail') {
+      const e = sheet.enquiry;
+      const statusLabel = { new: 'New', contacted: 'Contacted', converted: 'Joined', closed: 'Closed' };
+      const validMobile = normalizePhoneQuery(e.mobile).length === 10;
+      body = (
+        <>
+          <div className="row">
+            <span className="ini a-violet" style={{ width: 58, height: 58, borderRadius: 20, fontSize: 18 }}>
+              {initials(e.name)}
+            </span>
+            <div className="grow"><h3>{e.name}</h3>
+              <p className="sub" style={{ margin: '3px 0 0' }}>{e.goal || 'Enquiry'} · {cap(e.source || 'landing')}</p></div>
+            <Pill>{statusLabel[e.status] || cap(e.status)}</Pill>
+          </div>
+          <div style={{ marginTop: 14 }}>
+            <div className="kv"><span>Mobile</span><b>{e.mobile || '—'}</b></div>
+            <div className="kv"><span>Preferred</span><b>{e.date ? fmtD(`${e.date}T00:00:00+05:30`) : '—'}{e.time ? ` · ${e.time}` : ''}</b></div>
+            <div className="kv"><span>Received</span><b>{relDay(e.createdAt)}</b></div>
+            {e.message && <div className="kv"><span>Message</span><b>{e.message}</b></div>}
+          </div>
+          <div className="btnrow">
+            {validMobile ? (
+              <a className="btn" style={{ display: 'grid', placeItems: 'center' }}
+                href={`tel:+${waNumber(e.mobile)}`}>Call {e.name.split(' ')[0]}</a>
+            ) : <button type="button" className="btn" disabled>Call (no valid mobile)</button>}
+            {validMobile ? (
+              <a className="btn ghost" style={{ display: 'grid', placeItems: 'center' }}
+                href={`https://wa.me/${waNumber(e.mobile)}?text=${encodeURIComponent(`Hi ${e.name.split(' ')[0]}, thanks for your enquiry at ${gymName}! When would you like to come for your free trial?`)}`}
+                target="_blank" rel="noreferrer">WhatsApp</a>
+            ) : <button type="button" className="btn ghost" disabled>WhatsApp (no valid mobile)</button>}
+          </div>
+          <div className="sec"><h3>Update status</h3></div>
+          <div className="chips">
+            {[['new', 'New'], ['contacted', 'Contacted'], ['converted', 'Joined'], ['closed', 'Closed']]
+              .map(([value, label]) => (
+                <button key={value} type="button" disabled={enquiryBusyId === e._id || e.status === value}
+                  className={`chip${e.status === value ? ' on' : ''}`}
+                  onClick={() => (value === 'closed' || value === 'converted'
+                    ? askConfirm({
+                      title: value === 'closed' ? 'Close this enquiry?' : 'Mark as joined?',
+                      message: value === 'closed'
+                        ? `${e.name}'s enquiry will be marked closed and leave the new-leads badge.`
+                        : `${e.name} will be marked as joined. Add them as a member separately if they have paid.`,
+                      confirmLabel: value === 'closed' ? 'Close enquiry' : 'Mark joined',
+                      danger: value === 'closed',
+                      onConfirm: () => setEnquiryStatus(e, value),
+                    })
+                    : setEnquiryStatus(e, value))}>
+                  {label}
+                </button>
+              ))}
+          </div>
+          {enquiryBusyId === e._id && <p className="small muted">Updating status…</p>}
+        </>
+      );
     }
+    /* Busy sheets are not dismissible (backdrop/Esc) while saving. */
+    const busyByKind = {
+      collect: collect.busy, addmember: addForm.busy, editmember: editForm?.busy,
+      enquiry: enquiryForm.busy, notice: noticeForm.busy, register: registerForm.busy,
+      plan: planForm.busy, discount: discountForm.busy, team: teamForm.busy, pin: pinForm.busy,
+    };
+    sheetLockedRef.current = Boolean(busyByKind[sheet.kind]);
     return (
       <div className="sheetwrap on" onClick={(e) => { if (e.target === e.currentTarget) closeSheet(); }}>
-        <div className="sheet"><div className="grab" />{body}</div>
+        <div className="sheet" ref={sheetRef} role="dialog" aria-modal="true"
+          aria-label={`${sheet.kind} dialog`} tabIndex={-1}>
+          <div className="grab" />{body}
+        </div>
       </div>
     );
   }
+
+  function renderConfirm() {
+    if (!confirmDlg) return null;
+    return (
+      <div className="sheetwrap on confirmwrap" role="presentation"
+        onClick={(e) => { if (e.target === e.currentTarget && !confirmBusy) setConfirmDlg(null); }}>
+        <div className="sheet confirmsheet" role="alertdialog" aria-modal="true"
+          aria-label={confirmDlg.title} aria-describedby="confirm-msg">
+          <h3>{confirmDlg.title}</h3>
+          <p className="sub" id="confirm-msg">{confirmDlg.message}</p>
+          <div className="btnrow">
+            <button type="button" className="btn ghost" disabled={confirmBusy}
+              onClick={() => setConfirmDlg(null)}>Cancel</button>
+            <button type="button" className={`btn${confirmDlg.danger ? ' danger-solid' : ''}`}
+              disabled={confirmBusy}
+              onClick={async () => {
+                if (confirmBusy) return;
+                setConfirmBusy(true);
+                try {
+                  await confirmDlg.onConfirm();
+                  setConfirmDlg(null);
+                } catch (e) {
+                  toastErr(errMsg(e, 'Action failed'));
+                } finally {
+                  setConfirmBusy(false);
+                }
+              }}>
+              {confirmBusy ? 'Working…' : confirmDlg.confirmLabel || 'Confirm'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const toastEl = toastState.msg && (
+    <div className={`toast on${toastState.type === 'error' ? ' err' : ''}`}
+      role={toastState.type === 'error' ? 'alert' : 'status'}>
+      <i>{toastState.type === 'error' ? '!' : '✓'}</i><span>{toastState.msg}</span>
+    </div>
+  );
 
   /* ---------- login screen ---------- */
   function renderLogin() {
@@ -2048,7 +2825,7 @@ export default function AdminMobile() {
             <label className="check">
               <input type="checkbox" checked={loginForm.remember}
                 onChange={(e) => setLoginForm((f) => ({ ...f, remember: e.target.checked }))} />
-              Remember me
+              Remember email
             </label>
             <button type="button" className="link"
               onClick={() => toast('Ask your workspace owner to reset your password from Team & Staff')}>
@@ -2083,7 +2860,7 @@ export default function AdminMobile() {
       <div className="aapp">
         {renderLogin()}
         {updateBar}
-        {toastMsg && <div className="toast on"><i>✓</i><span>{toastMsg}</span></div>}
+        {toastEl}
       </div>
     );
   }
@@ -2101,10 +2878,12 @@ export default function AdminMobile() {
         <button type="button" className={!sub && tab === 'members' ? 'on' : ''} onClick={() => go('members')}>
           <Ic n="users" />Members
         </button>
-        <button type="button" className="fab" aria-label="Quick add"
-          onClick={() => setSheet({ kind: 'quickadd' })}>
-          <Ic n="plus" />
-        </button>
+        {(canWriteMembers || canCollect || canAttendance || canEnquiries || canNotices) ? (
+          <button type="button" className="fab" aria-label="Quick add"
+            onClick={() => setSheet({ kind: 'quickadd' })}>
+            <Ic n="plus" />
+          </button>
+        ) : <span className="fab-spacer" aria-hidden="true" />}
         <button type="button" className={!sub && tab === 'payments' ? 'on' : ''} onClick={() => go('payments')}>
           <Ic n="card" />Payments
         </button>
@@ -2113,8 +2892,9 @@ export default function AdminMobile() {
         </button>
       </nav>
       {renderSheet()}
+      {renderConfirm()}
       {updateBar}
-      {toastMsg && <div className="toast on"><i>✓</i><span>{toastMsg}</span></div>}
+      {toastEl}
     </div>
   );
 }

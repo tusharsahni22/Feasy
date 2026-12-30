@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { Send, BellRing, History, CheckCircle2 } from 'lucide-react';
 import { useApi } from '../hooks/useApi.js';
@@ -28,7 +29,11 @@ function relTime(d) {
 
 export default function Reminders() {
   const { settings, labels } = useSettings();
-  const [within, setWithin] = useState(7);
+  const [searchParams] = useSearchParams();
+  const withinParam = Number(searchParams.get('within'));
+  const [within, setWithin] = useState(
+    [3, 7, 14, 30, 9999].includes(withinParam) ? withinParam : 7
+  );
   const [selected, setSelected] = useState([]);
   const [showModal, setShowModal] = useState(false);
 
@@ -117,7 +122,7 @@ export default function Reminders() {
                 </span>
               </label>
               <div className="table-scroll">
-                <table className="tbl select-tbl">
+                <table className="tbl select-tbl" style={{ '--tbl-min': '400px' }}>
                   <tbody>
                     {list.map((s) => (
                       <tr key={s._id}>

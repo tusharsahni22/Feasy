@@ -1,7 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout.jsx';
 const AdminMobile = lazy(() => import('./pages/AdminMobile.jsx'));
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+import Sidebar from './components/layout/Sidebar.jsx';
+import Topbar from './components/layout/Topbar.jsx';
 const Students = lazy(() => import('./pages/Students.jsx'));
 const StudentForm = lazy(() => import('./pages/StudentForm.jsx'));
 const StudentDetail = lazy(() => import('./pages/StudentDetail.jsx'));
@@ -28,8 +31,42 @@ import { Loading } from './components/ui/Loader.jsx';
 const RETURN_KEY = 'feasy_staff_return_to';
 
 function ExternalRedirect({ to }) {
-  window.location.replace(to);
+  const location = useLocation();
+  // Keep the query string / hash when crossing hosts (deep links, filters).
+  const suffix = to.includes('?') ? location.hash : `${location.search}${location.hash}`;
+  window.location.replace(`${to}${suffix}`);
   return <Loading label="Redirecting…" />;
+}
+
+function useIsDesktop() {
+  const [desktop, setDesktop] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e) => setDesktop(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return desktop;
+}
+
+// Desktop (>=1024px) home: the full dashboard inside the staff shell, so
+// the sidebar Dashboard link stays in-shell. Below that, the mobile admin.
+function DesktopDashboard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="shell">
+      <Sidebar open={open} />
+      <div className={`scrim ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
+      <div className="main">
+        <Topbar onMenu={() => setOpen((v) => !v)} />
+        <main className="content">
+          <Dashboard />
+        </main>
+      </div>
+    </div>
+  );
 }
 
 function ProtectedRoute({ children }) {
@@ -50,6 +87,7 @@ function ProtectedRoute({ children }) {
 // sent us to /login if one was stored.
 function StaffIndex() {
   const { isAuthenticated, loading } = useAuth();
+  const isDesktop = useIsDesktop();
   let returnTo = '';
   if (!loading && isAuthenticated) {
     try {
@@ -60,11 +98,15 @@ function StaffIndex() {
   if (returnTo && returnTo !== '/' && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
     return <Navigate to={returnTo} replace />;
   }
+  if (!loading && isAuthenticated && isDesktop) return <DesktopDashboard />;
   return <AdminMobile />;
 }
 
 export default function App() {
   const { isAuthenticated, loading } = useAuth();
+  useEffect(() => {
+    if (isAdminHost) document.title = 'Feasy Admin';
+  }, []);
   const location = useLocation();
   const stateFrom = location.state?.from;
 
@@ -111,6 +153,7 @@ export default function App() {
         <Route path="/w/:slug/member" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
         <Route path="/w/:slug" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
         <Route path="/" element={<StaffIndex />} />
+        <Route path="/dashboard" element={<Navigate to="/" replace />} />
         {staffRoutes}
         <Route path="*" element={<NotFound />} />
       </Routes></Suspense>
@@ -141,7 +184,7 @@ export default function App() {
         <Route
           key={path}
           path={path}
-          element={toAdmin(path === '/dashboard' ? '/' : `${location.pathname}${location.search}`)}
+          element={toAdmin(path === '/dashboard' ? `/${location.search}` : `${location.pathname}${location.search}`)}
         />
       ))}
       {/* Unknown routes are a real 404 page, not a soft-404 homepage. */}

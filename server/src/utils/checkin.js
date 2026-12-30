@@ -132,4 +132,71 @@ export async function toggleCheckIn({ tenantId, studentId, method = 'qr' }) {
   throw new ApiError(409, 'Check-in conflict. Please try again.');
 }
 
+/**
+ * Non-throwing gate check for staff flows: returns a warning object when
+ * the member is expired/paused/inactive (staff may still force-mark with
+ * an explicit force flag), or null when they may check in normally.
+ */
+export function membershipWarning(student) {
+  const daysLeft = remainingDays(student.subscriptionEnd);
+  if (student.status === 'paused') {
+    return { code: 'MEMBERSHIP_PAUSED', message: 'Membership is paused.', status: student.status, remainingDays: daysLeft };
+  }
+  if (student.status !== 'active') {
+    return { code: 'MEMBERSHIP_INACTIVE', message: 'Membership is not active.', status: student.status, remainingDays: daysLeft };
+  }
+  if (daysLeft !== null && daysLeft < 0) {
+    return { code: 'MEMBERSHIP_EXPIRED', message: 'Membership expired. Please collect renewal.', status: student.status, remainingDays: daysLeft };
+  }
+  return null;
+}
+
+/**
+ * Mark-present only (staff "Mark present"): checks the member in if they
+ * are not already in, and NEVER toggles them out. Already inside ->
+ * 'already'; already checked out today -> re-opens the row (second visit).
+ * Returns { action: 'in'|'already', attendance, checkedAt }.
+ */
+export async function markPresentCheckIn({ tenantId, studentId, method = 'manual' }) {
+  const today = todayString();
+  const now = new Date();
+  await closeStaleOpenRecords(tenantId, studentId, today);
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const existing = await Attendance.findOne({ tenantId, studentId, date: today });
+    if (!existing) {
+      try {
+        const created = await Attendance.create({
+          tenantId, studentId, date: today, checkIn: now,
+          status: 'present', method, durationMinutes: 0,
+        });
+        return { action: 'in', attendance: created, checkedAt: created.checkIn };
+      } catch (err) {
+        if (err.code === 11000) continue;
+        throw err;
+      }
+    }
+    if (existing.status === 'absent') {
+      const updated = await Attendance.findOneAndUpdate(
+        { _id: existing._id, status: 'absent' },
+        { $set: { status: 'present', checkIn: now, method, durationMinutes: 0 }, $unset: { checkOut: '' } },
+        { new: true }
+      );
+      if (updated) return { action: 'in', attendance: updated, checkedAt: updated.checkIn };
+      continue;
+    }
+    if (!existing.checkOut) {
+      // Already inside: marking present again must not check them out.
+      return { action: 'already', attendance: existing, checkedAt: existing.checkIn };
+    }
+    const updated = await Attendance.findOneAndUpdate(
+      { _id: existing._id, checkOut: { $ne: null } },
+      { $set: { status: 'present', checkIn: now, method }, $unset: { checkOut: '' } },
+      { new: true }
+    );
+    if (updated) return { action: 'in', attendance: updated, checkedAt: updated.checkIn };
+  }
+  throw new ApiError(409, 'Check-in conflict. Please try again.');
+}
+
 export { addDaysToDateString };

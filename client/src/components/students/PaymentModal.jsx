@@ -7,22 +7,20 @@ import Field from '../ui/Field.jsx';
 import { PaymentsAPI, DiscountsAPI } from '../../api/endpoints.js';
 import { PAYMENT_METHODS, PLAN_OPTIONS, PLAN_MONTHS } from '../../lib/constants.js';
 import { useSettings } from '../../context/SettingsContext.jsx';
-import { toDateInput, formatDate } from '../../lib/format.js';
+import { toDateInput, formatDate, istMonthKey } from '../../lib/format.js';
 
+/* UTC month-add so the renewal preview matches the IST date on any device. */
 function addMonths(date, n, anchorDay) {
   const d = new Date(date);
-  const targetDay = anchorDay ?? d.getDate();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + n);
-  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  d.setDate(Math.min(targetDay, maxDay));
+  const targetDay = anchorDay ?? d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  const maxDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(targetDay, maxDay));
   return d;
 }
 
-function currentMonthKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
+const currentMonthKey = istMonthKey;
 
 export default function PaymentModal({ student, onClose, onSaved }) {
   const { money, labels } = useSettings();
@@ -73,16 +71,17 @@ export default function PaymentModal({ student, onClose, onSaved }) {
     const months = PLAN_MONTHS[plan] || 1;
 
     if (useRestartDate && restartDate) {
-      const r = new Date(restartDate);
-      return addMonths(r, months, r.getDate());
+      const r = new Date(`${restartDate}T12:00:00Z`);
+      return addMonths(r, months, r.getUTCDate());
     }
 
     const base =
       student.subscriptionEnd && new Date(student.subscriptionEnd) > new Date()
         ? new Date(student.subscriptionEnd)
         : new Date();
+    // Anchor on the IST day-of-month of the subscription start.
     const anchorDay = student.subscriptionStart
-      ? new Date(student.subscriptionStart).getDate()
+      ? Number(toDateInput(student.subscriptionStart).slice(8, 10))
       : undefined;
     return addMonths(base, months, anchorDay);
   }, [student, renewPlan, useRestartDate, restartDate]);

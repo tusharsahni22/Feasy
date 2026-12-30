@@ -27,15 +27,11 @@ import PaymentModal from '../components/students/PaymentModal.jsx';
 import ReminderModal from '../components/students/ReminderModal.jsx';
 import DietPlanModal from '../components/students/DietPlanModal.jsx';
 import { PLAN_LABELS, PLAN_MONTHS } from '../lib/constants.js';
-import { money as moneyFmt, formatDate, initials } from '../lib/format.js';
+import { money as moneyFmt, formatDate, formatMonthKey, initials } from '../lib/format.js';
 import { Utensils } from 'lucide-react';
 
-function monthLabel(key) {
-  if (!key) return '—';
-  const d = new Date(`${key}-01T00:00:00`);
-  if (Number.isNaN(d.getTime())) return key;
-  return d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-}
+// forMonth keys are IST business months.
+const monthLabel = formatMonthKey;
 
 export default function StudentDetail() {
   const { id } = useParams();

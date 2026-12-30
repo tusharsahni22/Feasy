@@ -6,7 +6,8 @@ import Tenant from '../models/Tenant.js';
 import { recordAudit } from '../services/auditService.js';
 import { todayString, parseDateString } from '../utils/dates.js';
 import { remainingDays } from '../utils/subscription.js';
-import { assertCanCheckIn, toggleCheckIn } from '../utils/checkin.js';
+import { assertCanCheckIn, toggleCheckIn, markPresentCheckIn, membershipWarning } from '../utils/checkin.js';
+import { logAudit } from '../services/auditService.js';
 import { makeDeskToken, makeGymToken } from '../utils/deskToken.js';
 import {
   esc,
@@ -40,7 +41,12 @@ function requireDateString(value, field = 'date') {
  * POST /api/attendance/scan
  */
 export const scanAttendance = asyncHandler(async (req, res) => {
-  const { code, method = 'barcode' } = req.body || {};
+  const { code, method = 'barcode', action: requestedAction, force } = req.body || {};
+  // 'present'/'checkin' = mark-present only (never toggles checkout).
+  // Default (no action) keeps the desk scan toggle behaviour.
+  const markPresentOnly =
+    req.body?.markPresent === true ||
+    ['present', 'checkin', 'check_in', 'mark_present'].includes(String(requestedAction || '').toLowerCase());
   if (typeof code !== 'string' || !code.trim()) {
     throw new ApiError(400, 'Barcode or Member Code is required');
   }
@@ -69,11 +75,31 @@ export const scanAttendance = asyncHandler(async (req, res) => {
   }
   const student = matches[0];
 
-  const { action: toggleAction, attendance } = await toggleCheckIn({
-    tenantId,
-    studentId: student._id,
-    method: ['barcode', 'qr', 'manual'].includes(method) ? method : 'barcode',
-  });
+  // Expired/paused/inactive gate: staff must explicitly force (after
+  // seeing the warning) instead of silently bypassing check-in rules.
+  // Checking OUT is never blocked.
+  const warning = membershipWarning(student);
+  const todayRow = warning
+    ? await Attendance.findOne({ tenantId, studentId: student._id, date: todayString() }).select('checkOut status')
+    : null;
+  const isCheckingOut = Boolean(todayRow && todayRow.status !== 'absent' && !todayRow.checkOut && !markPresentOnly);
+  if (warning && force !== true && !isCheckingOut) {
+    const err = new ApiError(403, `${warning.message} Send force:true to mark attendance anyway.`, warning.code);
+    err.warning = warning;
+    throw err;
+  }
+
+  const { action: toggleAction, attendance } = markPresentOnly
+    ? await markPresentCheckIn({
+        tenantId,
+        studentId: student._id,
+        method: ['barcode', 'qr', 'manual'].includes(method) ? method : 'manual',
+      })
+    : await toggleCheckIn({
+        tenantId,
+        studentId: student._id,
+        method: ['barcode', 'qr', 'manual'].includes(method) ? method : 'barcode',
+      });
   const action =
     toggleAction === 'in' ? 'checked_in' : toggleAction === 'out' ? 'checked_out' : 'already_checked_in';
 
@@ -100,6 +126,8 @@ export const scanAttendance = asyncHandler(async (req, res) => {
           : `${student.name} is already checked in just now.`,
     action,
     isExpired,
+    warning: warning || null,
+    forced: Boolean(warning && force === true),
     remainingDays: remaining,
     student: {
       _id: student._id,
@@ -132,12 +160,52 @@ export const getAttendance = asyncHandler(async (req, res) => {
 
   const total = await Attendance.countDocuments(filter);
   const records = await Attendance.find(filter)
-    .populate('studentId', 'name parentPhone barcode bloodGroup shiftTiming')
+    .populate('studentId', 'name barcode shiftTiming')
     .sort({ checkIn: -1 })
     .skip((page - 1) * limit)
     .limit(limit);
 
-  res.json({ records, total, page, date });
+  // Accurate server-side counts for the whole day (not page math):
+  // absent rows are never counted present/inside.
+  const summary = await attendanceSummary(tenantId, date);
+  res.json({ records, total, page, limit, date, summary });
+});
+
+/** Whole-day attendance counts computed server-side (IST date). */
+export async function attendanceSummary(tenantId, date) {
+  const presentStatuses = ['present', 'late', 'half_day'];
+  const [byStatus, insideNow, activeMembers] = await Promise.all([
+    Attendance.aggregate([
+      { $match: { tenantId, date } },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
+    Attendance.countDocuments({
+      tenantId, date, status: { $in: presentStatuses },
+      $or: [{ checkOut: null }, { checkOut: { $exists: false } }],
+    }),
+    Student.countDocuments({ tenantId, status: 'active' }),
+  ]);
+  const counts = Object.fromEntries(byStatus.map((r) => [r._id, r.count]));
+  const present = presentStatuses.reduce((sum, st) => sum + (counts[st] || 0), 0);
+  return {
+    date,
+    present,
+    late: counts.late || 0,
+    halfDay: counts.half_day || 0,
+    absent: counts.absent || 0,
+    totalRecords: Object.values(counts).reduce((a, b) => a + b, 0),
+    insideNow,
+    checkedOut: Math.max(0, present - insideNow),
+    activeMembers,
+    absentMembers: Math.max(0, activeMembers - present),
+    attendanceRate: activeMembers > 0 ? Math.min(100, Math.round((present / activeMembers) * 100)) : 0,
+  };
+}
+
+// GET /api/attendance/summary?date=YYYY-MM-DD
+export const getAttendanceSummary = asyncHandler(async (req, res) => {
+  const date = requireDateString(req.query.date || todayString());
+  res.json(await attendanceSummary(req.tenantId, date));
 });
 
 /**
@@ -146,15 +214,24 @@ export const getAttendance = asyncHandler(async (req, res) => {
  * POST /api/attendance/manual
  */
 export const manualAttendance = asyncHandler(async (req, res) => {
-  const { studentId, date = todayString(), checkIn, checkOut, notes, status } = req.body || {};
+  const { studentId, date = todayString(), checkIn, checkOut, notes, status, force } = req.body || {};
   const tenantId = req.tenantId;
   if (!studentId) throw new ApiError(400, 'Student ID is required');
   requireDateString(date);
   if (status && !['present', 'absent', 'late', 'half_day'].includes(status)) {
     throw new ApiError(400, 'Invalid attendance status');
   }
-  const student = await Student.findOne({ _id: studentId, tenantId }).select('_id');
+  const student = await Student.findOne({ _id: studentId, tenantId })
+    .select('_id name status subscriptionEnd');
   if (!student) throw new ApiError(404, 'Member not found in your workspace');
+  // Marking present (today, not absent) for expired/paused members needs
+  // an explicit force after the warning; backdated/absent entries don't.
+  const warning = membershipWarning(student);
+  if (warning && force !== true && date === todayString() && (status || 'present') !== 'absent') {
+    const err = new ApiError(403, `${warning.message} Send force:true to mark attendance anyway.`, warning.code);
+    err.warning = warning;
+    throw err;
+  }
 
   const inTime = checkIn ? new Date(checkIn) : new Date();
   const outTime = checkOut ? new Date(checkOut) : undefined;
@@ -180,7 +257,14 @@ export const manualAttendance = asyncHandler(async (req, res) => {
     update,
     { upsert: true, new: true, runValidators: true }
   );
-  res.status(201).json(attendance);
+  await logAudit({
+    tenantId, user: req.user, action: 'attendance.manual', entityType: 'Attendance',
+    entityId: attendance._id,
+    description: `Manually marked ${student.name} ${attendance.status} on ${date}${warning && force === true ? ' (forced: ' + warning.code + ')' : ''}`,
+    changes: { student: student.name, date, status: attendance.status, forced: Boolean(warning && force === true) },
+    ip: req.ip,
+  });
+  res.status(201).json({ ...attendance.toObject(), warning: warning || null });
 });
 
 /**
@@ -197,8 +281,12 @@ export const bulkAttendance = asyncHandler(async (req, res) => {
   requireDateString(date);
 
   const ids = entries.map((e) => e?.studentId).filter(Boolean);
-  const ownStudents = await Student.find({ _id: { $in: ids }, tenantId }).select('_id').lean();
+  const ownStudents = await Student.find({ _id: { $in: ids }, tenantId })
+    .select('_id name status subscriptionEnd').lean();
   const ownIds = new Set(ownStudents.map((s) => String(s._id)));
+  const warnings = ownStudents
+    .map((s) => ({ studentId: s._id, name: s.name, warning: membershipWarning(s) }))
+    .filter((w) => w.warning);
 
   const results = [];
   for (const item of entries) {
@@ -231,7 +319,13 @@ export const bulkAttendance = asyncHandler(async (req, res) => {
     );
     results.push(record);
   }
-  res.json({ message: `Attendance saved for ${results.length} students`, records: results });
+  await logAudit({
+    tenantId, user: req.user, action: 'attendance.bulk', entityType: 'Attendance',
+    description: `Bulk-marked attendance for ${results.length} member(s) on ${date}`,
+    changes: { date, count: results.length, warnings: warnings.length },
+    ip: req.ip,
+  });
+  res.json({ message: `Attendance saved for ${results.length} students`, records: results, warnings });
 });
 
 /**
@@ -252,6 +346,13 @@ export const updateCheckOut = asyncHandler(async (req, res) => {
   attendance.checkOut = outTime;
   attendance.durationMinutes = diffMinutes;
   await attendance.save();
+  await logAudit({
+    tenantId, user: req.user, action: 'attendance.checkout', entityType: 'Attendance',
+    entityId: attendance._id,
+    description: `Checked out attendance entry for ${attendance.date} (${diffMinutes} min)`,
+    changes: { date: attendance.date, durationMinutes: diffMinutes },
+    ip: req.ip,
+  });
   res.json(attendance);
 });
 
@@ -302,6 +403,13 @@ export const setGymLocation = asyncHandler(async (req, res) => {
   tenant.branding.location = { lat, lng, radiusM };
   tenant.markModified('branding');
   await tenant.save();
+  await logAudit({
+    tenantId: req.tenantId, user: req.user, action: 'gym.location.update', entityType: 'Tenant',
+    entityId: tenant._id,
+    description: `Set gym GPS location (radius ${radiusM}m)`,
+    changes: { radiusM, locationSet: true },
+    ip: req.ip,
+  });
   res.json({ ok: true, locationSet: true, lat, lng, radiusM });
 });
 

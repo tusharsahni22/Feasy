@@ -6,7 +6,7 @@
    - NEVER caches /api/* (auth/staff data) or error responses.
    - Versioned cache; old versions deleted on activate.
    - Update prompt: page sends SKIP_WAITING, then reloads. */
-const VERSION = 'feasy-admin-v1';
+const VERSION = 'feasy-admin-v2';
 const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 const SHELL_URLS = ['/', '/admin-manifest.webmanifest', '/icons/icon.svg', '/icons/maskable.svg'];
@@ -56,7 +56,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          const type = response.headers.get('content-type') || '';
+          if (response.ok && type.includes('text/html')) {
             const copy = response.clone();
             caches.open(SHELL_CACHE).then((cache) => cache.put('/', copy)).catch(() => {});
           }
@@ -83,7 +84,12 @@ self.addEventListener('fetch', (event) => {
     caches.open(STATIC_CACHE).then(async (cache) => {
       const cached = await cache.match(request);
       const network = fetch(request).then((response) => {
-        if (response.ok) cache.put(request, response.clone()).catch(() => {});
+        /* Never cache an HTML SPA-fallback response as a JS/CSS asset —
+           that blanks the app after a deploy. */
+        const type = response.headers.get('content-type') || '';
+        const htmlForAsset = type.includes('text/html')
+          && url.pathname !== '/admin-manifest.webmanifest';
+        if (response.ok && !htmlForAsset) cache.put(request, response.clone()).catch(() => {});
         return response;
       });
       if (cached) {

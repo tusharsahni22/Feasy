@@ -16,6 +16,7 @@ const studentSchema = new mongoose.Schema(
     },
     name: { type: String, required: true, trim: true },
     parentName: { type: String, required: true, trim: true },
+    emergencyContact: { type: String, trim: true, default: '' },
     // Stored as entered; normalised to E.164-ish only when messaging.
     parentPhone: { type: String, required: true, trim: true },
     gender: { type: String, enum: ['male', 'female', 'other'], default: 'other' },

@@ -10,6 +10,7 @@ import {
   getDeskToken,
   getGymQr,
   setGymLocation,
+  getAttendanceSummary,
 } from '../controllers/attendanceController.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 
@@ -22,7 +23,9 @@ router.post('/public/checkin/:slug', selfCheckIn);
 // Protected routes (workspace login; writes owner/admin/staff, not readonly)
 const canWriteAttendance = requireRoles(['owner', 'admin', 'staff']);
 router.get('/desk-token', requireAuth, canWriteAttendance, getDeskToken);
-router.get('/gym-qr', requireAuth, canWriteAttendance, getGymQr);
+// Printed gym-QR payload + GPS coordinates: owner/admin only.
+router.get('/gym-qr', requireAuth, requireRoles(['owner', 'admin']), getGymQr);
+router.get('/summary', requireAuth, getAttendanceSummary);
 router.put('/gym-location', requireAuth, requireRoles(['owner', 'admin']), setGymLocation);
 router.post('/scan', requireAuth, canWriteAttendance, scanAttendance);
 router.get('/', requireAuth, getAttendance);

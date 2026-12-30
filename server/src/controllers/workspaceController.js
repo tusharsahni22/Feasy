@@ -7,6 +7,12 @@ import ClassPlan from '../models/ClassPlan.js';
 import Subject from '../models/Subject.js';
 import Payment from '../models/Payment.js';
 import ReminderLog from '../models/ReminderLog.js';
+import Attendance from '../models/Attendance.js';
+import DiscountCode from '../models/DiscountCode.js';
+import Enquiry from '../models/Enquiry.js';
+import Notice from '../models/Notice.js';
+import AuditLog from '../models/AuditLog.js';
+import { logAudit } from '../services/auditService.js';
 
 // GET /api/workspaces (SuperAdmin / Owner: list all workspaces)
 export const listWorkspaces = asyncHandler(async (req, res) => {
@@ -64,16 +70,33 @@ export const deleteWorkspace = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Cannot delete the only existing workspace in the system');
   }
 
-  // Cascade delete all documents associated with this tenant
+  // Audit in the actor's own workspace when deleting another tenant
+  // (the target's audit logs are cascade-deleted with it).
+  if (String(req.tenantId) !== String(targetTenantId)) {
+    await logAudit({
+      tenantId: req.tenantId, user: req.user, action: 'workspace.delete',
+      entityType: 'Tenant', entityId: targetTenantId,
+      description: `Deleted workspace "${tenant.name}" (${tenant.slug}) and all its data`,
+      changes: { slug: tenant.slug }, ip: req.ip,
+    });
+  }
+
+  // Cascade delete ALL documents associated with this tenant (previously
+  // attendance/discounts/enquiries/notices/audit logs were orphaned).
   await Promise.all([
     Student.deleteMany({ tenantId: targetTenantId }),
     ClassPlan.deleteMany({ tenantId: targetTenantId }),
     Subject.deleteMany({ tenantId: targetTenantId }),
     Payment.deleteMany({ tenantId: targetTenantId }),
     ReminderLog.deleteMany({ tenantId: targetTenantId }),
+    Attendance.deleteMany({ tenantId: targetTenantId }),
+    DiscountCode.deleteMany({ tenantId: targetTenantId }),
+    Enquiry.deleteMany({ tenantId: targetTenantId }),
+    Notice.deleteMany({ tenantId: targetTenantId }),
+    AuditLog.deleteMany({ tenantId: targetTenantId }),
     User.deleteMany({ tenantId: targetTenantId }),
-    Tenant.findByIdAndDelete(targetTenantId),
   ]);
+  await Tenant.findByIdAndDelete(targetTenantId);
 
   res.json({
     message: `Workspace "${tenant.name}" and all associated data have been permanently deleted`,

@@ -20,8 +20,10 @@ import {
 } from '../utils/memberSecurity.js';
 import { verifyDeskToken, verifyGymToken, haversineMeters } from '../utils/deskToken.js';
 import { assertCanCheckIn, toggleCheckIn } from '../utils/checkin.js';
-import { todayString, monthKey } from '../utils/dates.js';
-import { remainingDays, planToMonths, PLAN_LABELS } from '../utils/subscription.js';
+import { todayString } from '../utils/dates.js';
+import { remainingDays } from '../utils/subscription.js';
+import { computeDues } from '../utils/dues.js';
+import { logAudit } from '../services/auditService.js';
 
 // Member session: auto-logout 10 minutes after PIN login (user decision).
 const SESSION_SECONDS = 10 * 60;
@@ -298,46 +300,6 @@ function monthLabel(key) {
   });
 }
 
-/**
- * Dues: partial payments count toward the fee for their forMonth.
- * Monthly plan: due = max(0, monthlyFee - paid for current IST month).
- * Multi-month plans: due = max(0, monthlyFee*months - paid for months in
- * the current subscription period). Expired: renewal fee minus any advance
- * payments recorded for future months.
- */
-function computeDues(student, payments) {
-  const currentMonth = monthKey();
-  const months = planToMonths(student.plan);
-  const periodFee = (student.monthlyFee || 0) * months;
-  const forMonthOf = (p) =>
-    /^\d{4}-\d{2}$/.test(p.forMonth || '') ? p.forMonth : monthKey(p.paidAt || p.createdAt);
-  const sumWhere = (fn) =>
-    payments.reduce((sum, p) => (fn(forMonthOf(p)) ? sum + (p.amount || 0) : sum), 0);
-
-  const paidThisMonth = sumWhere((fm) => fm === currentMonth);
-  const daysLeft = remainingDays(student.subscriptionEnd);
-  const expired = daysLeft !== null && daysLeft < 0;
-
-  let amountDue;
-  let dueLabel;
-  if (expired) {
-    const endMonth = monthKey(student.subscriptionEnd);
-    const advancePaid = sumWhere((fm) => fm > endMonth);
-    amountDue = Math.max(0, periodFee - advancePaid);
-    dueLabel = `Renewal fee (${PLAN_LABELS[student.plan] || 'Monthly'} plan)`;
-  } else if (months === 1) {
-    amountDue = Math.max(0, (student.monthlyFee || 0) - paidThisMonth);
-    dueLabel = `Fee for ${monthLabel(currentMonth)}`;
-  } else {
-    const startMonth = student.subscriptionStart ? monthKey(student.subscriptionStart) : currentMonth;
-    const endMonth = student.subscriptionEnd ? monthKey(student.subscriptionEnd) : currentMonth;
-    const paidForPeriod = sumWhere((fm) => fm >= startMonth && fm <= endMonth);
-    amountDue = Math.max(0, periodFee - paidForPeriod);
-    dueLabel = `${PLAN_LABELS[student.plan] || 'Plan'} fee (${monthLabel(startMonth)} – ${monthLabel(endMonth)})`;
-  }
-  return { amountDue, dueLabel, paidThisMonth, periodFee, forMonth: currentMonth };
-}
-
 export const memberMe = asyncHandler(async (req, res) => {
   const student = await Student.findById(req.member._id).populate('classPlan', 'name');
   const today = todayString();
@@ -535,5 +497,11 @@ export const staffSetMemberPin = asyncHandler(async (req, res) => {
   student.memberDevices = [];
   student.memberSessionVersion = (student.memberSessionVersion || 0) + 1;
   await student.save();
+  await logAudit({
+    tenantId: req.tenantId, user: req.user, action: 'member.pin.reset', entityType: 'Member',
+    entityId: student._id,
+    description: `Set/reset member PIN for ${student.name} (remembered phones signed out)`,
+    ip: req.ip,
+  });
   res.json({ ok: true, message: 'Member PIN set. Member can now login with mobile / member ID + PIN.' });
 });

@@ -79,7 +79,7 @@ export default function Register() {
         </div>
 
         <Card>
-          <form onSubmit={handleSubmit} className="stack" style={{ gap: 14 }}>
+          <form onSubmit={handleSubmit} className="stack" style={{ gap: 0 }}>
             <Field label="Business / Institute Name">
               <input
                 className="input"

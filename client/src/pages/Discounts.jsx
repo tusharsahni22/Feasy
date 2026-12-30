@@ -8,10 +8,11 @@ import Field from '../components/ui/Field.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import { DiscountsAPI } from '../api/endpoints.js';
 import { useSettings } from '../context/SettingsContext.jsx';
-import { formatDate } from '../lib/format.js';
+import { formatDate, symbolFor } from '../lib/format.js';
 
 export default function Discounts() {
-  const { money } = useSettings();
+  const { money, currency } = useSettings();
+  const cur = symbolFor(currency).trim();
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -132,23 +133,23 @@ export default function Discounts() {
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Discount">
                       <Badge tone={c.discountType === 'percentage' ? 'sky' : 'emerald'}>
                         {c.discountType === 'percentage' ? `${c.value}% OFF` : `${money(c.value)} OFF`}
                       </Badge>
                     </td>
-                    <td>{c.minOrderAmount > 0 ? money(c.minOrderAmount) : 'None'}</td>
-                    <td>{c.maxDiscountAmount > 0 ? money(c.maxDiscountAmount) : 'No cap'}</td>
-                    <td>
+                    <td data-label="Min Order">{c.minOrderAmount > 0 ? money(c.minOrderAmount) : 'None'}</td>
+                    <td data-label="Max Cap">{c.maxDiscountAmount > 0 ? money(c.maxDiscountAmount) : 'No cap'}</td>
+                    <td data-label="Times Used">
                       {c.usageCount}
                       {c.usageLimit > 0 ? ` / ${c.usageLimit}` : ' (Unlimited)'}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <Badge tone={c.isActive ? 'emerald' : 'neutral'}>
                         {c.isActive ? 'Active' : 'Disabled'}
                       </Badge>
                     </td>
-                    <td className="right">
+                    <td className="right cell-actions">
                       <Button
                         variant="subtle"
                         size="sm"
@@ -198,7 +199,7 @@ export default function Discounts() {
                 onChange={(e) => setForm({ ...form, discountType: e.target.value })}
               >
                 <option value="percentage">Percentage (% off)</option>
-                <option value="flat">Flat Amount (₹ off)</option>
+                <option value="flat">Flat Amount ({cur} off)</option>
               </select>
             </Field>
 
@@ -212,7 +213,7 @@ export default function Discounts() {
               />
             </Field>
 
-            <Field label="Minimum Bill Amount (₹)">
+            <Field label={`Minimum Bill Amount (${cur})`}>
               <input
                 type="number"
                 className="input"
@@ -222,7 +223,7 @@ export default function Discounts() {
               />
             </Field>
 
-            <Field label="Max Discount Cap (₹)" hint="0 for unlimited">
+            <Field label={`Max Discount Cap (${cur})`} hint="0 for unlimited">
               <input
                 type="number"
                 className="input"

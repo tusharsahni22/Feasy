@@ -228,3 +228,18 @@ html.lp-menu-open .lp .chat-fab,html.lp-menu-open .lp .chat-panel{visibility:hid
   .lp .reveal{opacity:1;transform:none;transition:none}
   .lp .skip-link{transition:none}
 }
+
+/* ---------- Desktop QA fixes 2026-12-31 (admin CSS leaks + header) ---------- */
+/* index.css .stat is an admin card; landing hero stats are plain text. */
+.lp .stats .stat{position:static;padding:0;border:none;border-radius:0;background:none;overflow:visible}
+.lp .stats .stat::before{content:none}
+/* index.css .field adds margin-bottom; landing form grid gap handles spacing. */
+.lp .field{margin-bottom:0}
+/* Header crowding just above the 1024px burger breakpoint. */
+@media (min-width:1025px) and (max-width:1180px){
+  .lp .header-in{gap:14px}
+  .lp nav.main a{padding:10px 8px;font-size:.88rem}
+  .lp .header-cta{margin-left:2px;gap:8px}
+  .lp .header-cta .btn{padding:11px 14px;font-size:.9rem;white-space:nowrap}
+  .lp .logo small{display:none}
+}

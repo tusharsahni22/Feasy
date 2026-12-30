@@ -8,18 +8,10 @@ import { AuditLogsAPI } from '../api/endpoints.js';
 import Card from '../components/ui/Card.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import { Spinner } from '../components/ui/Loader.jsx';
+import { formatDateTime } from '../lib/format.js';
 
-function formatTimestamp(d) {
-  if (!d) return '';
-  return new Date(d).toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
+// Timestamps shown in IST, matching the server.
+const formatTimestamp = (d) => (d ? formatDateTime(d) : '');
 
 function actionTone(action) {
   if (action.includes('delete') || action.includes('remove')) return 'danger';
@@ -61,7 +53,7 @@ export default function AuditLogs() {
         </div>
         <div className="hstack" style={{ gap: 10 }}>
           <select
-            className="select"
+            className="select head-select"
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
           >

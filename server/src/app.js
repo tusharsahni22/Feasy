@@ -23,12 +23,25 @@ export function createApp() {
   // bucket. Trust exactly one hop so clients cannot spoof X-Forwarded-For.
   app.set('trust proxy', 1);
 
+  // Redirect cleartext requests that arrived via the tunnel/proxy to HTTPS
+  // (admin login must never happen over http). Localhost / direct local
+  // health checks (no x-forwarded-proto: http) are unaffected.
+  app.use((req, res, next) => {
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const host = String(req.headers.host || '');
+    const isLocal = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i.test(host);
+    if (proto === 'http' && host && !isLocal) {
+      return res.redirect(308, `https://${host}${req.originalUrl}`);
+    }
+    return next();
+  });
+
   // Security headers on every response.
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
     res.setHeader(
       'Content-Security-Policy',
       [
@@ -114,7 +127,10 @@ export function createApp() {
           if (/\/assets\//.test(filePath)) {
             // Hashed build assets are immutable.
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          } else if (/(index\.html|sw\.js|service-worker\.js|manifest\.webmanifest)$/.test(filePath)) {
+          } else {
+            // index.html, service workers (sw.js / admin-sw.js), manifest and
+            // any other non-hashed file must revalidate so a deploy is never
+            // masked by a stale cached copy (SW was served max-age=14400).
             res.setHeader('Cache-Control', 'no-cache');
           }
         },
@@ -131,8 +147,15 @@ export function createApp() {
     // (React Router) works on refresh and deep links.
     app.use((req, res, next) => {
       if (!['GET', 'HEAD'].includes(req.method) || req.path.startsWith('/api')) return next();
+      // Missing asset-like paths (hashed JS/CSS, icons, SW...) must 404, not
+      // return SPA HTML with 200 — otherwise a service worker / browser can
+      // cache HTML-as-JS and the app blanks after a deploy.
+      if (/\.[a-z0-9]{1,10}$/i.test(req.path)) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(404).type('text/plain').send('Not found');
+      }
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(clientDist, 'index.html'));
+      return res.sendFile(path.join(clientDist, 'index.html'));
     });
   } else {
     // API-only mode (development, or before the client has been built).

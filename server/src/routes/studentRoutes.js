@@ -21,7 +21,7 @@ router.route('/:id')
   .get(getStudent)
   .put(requireRoles(['owner', 'admin', 'staff']), updateStudent)
   .delete(requireRoles(['owner', 'admin']), deleteStudent);
-router.get('/:id/payments', getStudentPayments);
+router.get('/:id/payments', requireRoles(['owner', 'admin', 'accountant', 'staff']), getStudentPayments);
 router.put('/:id/member-pin', requireRoles(['owner', 'admin']), staffSetMemberPin);
 
 export default router;

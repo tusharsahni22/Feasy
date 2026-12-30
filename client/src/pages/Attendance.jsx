@@ -24,19 +24,13 @@ import Badge from '../components/ui/Badge.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import Field from '../components/ui/Field.jsx';
 import { AttendanceAPI, StudentsAPI } from '../api/endpoints.js';
-import { formatDate } from '../lib/format.js';
+import { formatDate, formatTime, istToday, istTimeInput } from '../lib/format.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
-function getTodayString() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function getCurrentTimeString() {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
+// Business day/clock are IST, not the device timezone.
+const getTodayString = istToday;
+const getCurrentTimeString = istTimeInput;
 
 export default function Attendance() {
   const { labels, settings } = useSettings();
@@ -97,9 +91,9 @@ export default function Attendance() {
       const res = await AttendanceAPI.scan({ code: scanCode.trim(), method: 'barcode' });
       setLastScanResult(res);
       if (res.action === 'checked_in') {
-        toast.success(`Check-In: ${res.student.name} at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+        toast.success(`Check-In: ${res.student.name} at ${formatTime(new Date())}`);
       } else if (res.action === 'checked_out') {
-        toast.success(`Check-Out: ${res.student.name} at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+        toast.success(`Check-Out: ${res.student.name} at ${formatTime(new Date())}`);
       } else {
         toast(res.message);
       }
@@ -146,8 +140,8 @@ export default function Attendance() {
     if (!window.confirm(`Mark all ${students.length} students as Present for ${selectedDate}?`)) return;
     setLoading(true);
     try {
-      const defaultCheckIn = new Date(`${selectedDate}T09:00:00`);
-      const defaultCheckOut = new Date(`${selectedDate}T17:00:00`);
+      const defaultCheckIn = new Date(`${selectedDate}T09:00:00+05:30`);
+      const defaultCheckOut = new Date(`${selectedDate}T17:00:00+05:30`);
       const entries = students.map((s) => ({
         studentId: s._id,
         status: 'present',
@@ -173,9 +167,9 @@ export default function Attendance() {
     }
 
     try {
-      const inDate = new Date(`${selectedDate}T${manualForm.checkInTime || '09:00'}:00`);
+      const inDate = new Date(`${selectedDate}T${manualForm.checkInTime || '09:00'}:00+05:30`);
       const outDate = manualForm.checkOutTime
-        ? new Date(`${selectedDate}T${manualForm.checkOutTime}:00`)
+        ? new Date(`${selectedDate}T${manualForm.checkOutTime}:00+05:30`)
         : undefined;
 
       await AttendanceAPI.manual({
@@ -224,7 +218,7 @@ export default function Attendance() {
                 background: 'transparent',
                 color: 'var(--text-high)',
                 fontWeight: 600,
-                fontSize: 13,
+                fontSize: 14,
                 cursor: 'pointer',
               }}
             />
@@ -384,7 +378,7 @@ export default function Attendance() {
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-faint)' }}>Time:</span>{' '}
-                    <strong>{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>
+                    <strong>{formatTime(new Date())}</strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-faint)' }}>Days Available:</span>{' '}
@@ -499,7 +493,7 @@ export default function Attendance() {
                       <div>
                         <strong>{log.studentId?.name || 'Member'}</strong>
                         <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                          In: {new Date(log.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          In: {formatTime(log.checkIn)}
                           {log.studentId?.shiftTiming ? ` · ${log.studentId.shiftTiming}` : ''}
                         </div>
                       </div>
@@ -537,12 +531,12 @@ export default function Attendance() {
               <thead>
                 <tr>
                   <th>Student / Member</th>
-                  <th>Contact</th>
-                  <th>Shift Timing</th>
+                  <th className="hide-lg">Contact</th>
+                  <th className="hide-lg">Shift Timing</th>
                   <th>Days Left</th>
                   <th>Check-In Time</th>
                   <th>Check-Out Time</th>
-                  <th>Duration</th>
+                  <th className="hide-lg">Duration</th>
                   <th>Status</th>
                   <th className="right">Action</th>
                 </tr>
@@ -570,8 +564,8 @@ export default function Attendance() {
                           {student.barcode || student._id.slice(-6)}
                         </div>
                       </td>
-                      <td data-label="Contact">{student.parentPhone}</td>
-                      <td data-label="Shift">{student.shiftTiming || 'General'}</td>
+                      <td className="hide-lg" data-label="Contact">{student.parentPhone}</td>
+                      <td className="hide-lg" data-label="Shift">{student.shiftTiming || 'General'}</td>
                       <td data-label="Days Left">
                         {isExpired ? (
                           <Badge tone="danger">Expired</Badge>
@@ -584,7 +578,7 @@ export default function Attendance() {
                       <td data-label="Check-In">
                         {log?.checkIn ? (
                           <span style={{ color: 'var(--emerald)', fontWeight: 600 }}>
-                            {new Date(log.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {formatTime(log.checkIn)}
                           </span>
                         ) : (
                           <span style={{ color: 'var(--text-faint)' }}>—</span>
@@ -593,7 +587,7 @@ export default function Attendance() {
                       <td data-label="Check-Out">
                         {log?.checkOut ? (
                           <span style={{ color: 'var(--sky)', fontWeight: 600 }}>
-                            {new Date(log.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {formatTime(log.checkOut)}
                           </span>
                         ) : isInside ? (
                           <Badge tone="sky">Inside</Badge>
@@ -601,7 +595,7 @@ export default function Attendance() {
                           <span style={{ color: 'var(--text-faint)' }}>—</span>
                         )}
                       </td>
-                      <td data-label="Duration">
+                      <td className="hide-lg" data-label="Duration">
                         {log?.durationMinutes ? (
                           <span>{Math.floor(log.durationMinutes / 60)}h {log.durationMinutes % 60}m</span>
                         ) : isInside ? (
@@ -665,12 +659,12 @@ export default function Attendance() {
                 <thead>
                   <tr>
                     <th>Student</th>
-                    <th>Contact</th>
-                    <th>Shift</th>
+                    <th className="hide-lg">Contact</th>
+                    <th className="hide-lg">Shift</th>
                     <th>Check In Time</th>
                     <th>Check Out Time</th>
-                    <th>Duration</th>
-                    <th>Method</th>
+                    <th className="hide-lg">Duration</th>
+                    <th className="hide-lg">Method</th>
                     <th className="right">Action</th>
                   </tr>
                 </thead>
@@ -683,27 +677,27 @@ export default function Attendance() {
                           {log.studentId?.barcode || '—'}
                         </div>
                       </td>
-                      <td>{log.studentId?.parentPhone || '—'}</td>
-                      <td>{log.studentId?.shiftTiming || 'General'}</td>
+                      <td className="hide-lg" data-label="Contact">{log.studentId?.parentPhone || '—'}</td>
+                      <td className="hide-lg" data-label="Shift">{log.studentId?.shiftTiming || 'General'}</td>
                       <td data-label="Check-In" style={{ color: 'var(--emerald)', fontWeight: 600 }}>
-                        {new Date(log.checkIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {formatTime(log.checkIn)}
                       </td>
                       <td data-label="Check-Out">
                         {log.checkOut ? (
                           <span style={{ color: 'var(--sky)', fontWeight: 600 }}>
-                            {new Date(log.checkOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {formatTime(log.checkOut)}
                           </span>
                         ) : (
                           <Badge tone="sky">Currently Inside</Badge>
                         )}
                       </td>
-                      <td>
+                      <td className="hide-lg" data-label="Duration">
                         {log.durationMinutes ? `${Math.floor(log.durationMinutes / 60)}h ${log.durationMinutes % 60}m` : '—'}
                       </td>
-                      <td>
+                      <td className="hide-lg" data-label="Method">
                         <Badge tone="neutral">{log.method}</Badge>
                       </td>
-                      <td className="right">
+                      <td className="right cell-actions">
                         {!log.checkOut && (
                           <Button
                             variant="subtle"

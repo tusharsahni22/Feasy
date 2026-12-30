@@ -1,17 +1,74 @@
 import { remainingDays, subscriptionStatus } from './subscription.js';
 
 /**
- * Attach computed subscription fields to a plain student object.
- * Works on lean() results or `.toObject()` output.
+ * Roles that may see financial figures. Readonly keeps a basic member
+ * list only (no fees/dues, phone, blood group, diet or notes).
  */
-export function decorateStudent(obj, leadDays = 7) {
+export const FINANCIAL_ROLES = ['owner', 'admin', 'accountant', 'staff'];
+
+/**
+ * Attach computed subscription fields to a plain student object and strip
+ * secrets / role-restricted fields. Works on lean() results or
+ * `.toObject()` output.
+ *
+ * Member device token hashes + user agents are NEVER returned to staff:
+ * only the count of remembered devices. (select:false on the subdocument
+ * was deliberately not used — saving a student whose devices were loaded
+ * without tokenHash could drop/blank the stored hashes.)
+ *
+ * @param {object} obj plain student
+ * @param {number} leadDays expiring-soon window (tenant setting)
+ * @param {object} [opts] { role, isSuperAdmin, dues } — role drives field
+ *   filtering; dues (from utils/dues computeDues) is attached when given
+ *   and the role may see financials.
+ */
+export function decorateStudent(obj, leadDays = 7, opts = {}) {
   if (!obj) return obj;
+  const { role, isSuperAdmin, dues } = opts;
   const isCustomStatus = obj.status === 'paused' || obj.status === 'inactive';
-  return {
-    ...obj,
+  const {
+    memberDevices,
+    memberPinHash,
+    memberSessionVersion,
+    ...rest
+  } = obj;
+
+  const now = new Date();
+  const out = {
+    ...rest,
     remainingDays: remainingDays(obj.subscriptionEnd),
     subscriptionStatus: isCustomStatus
       ? obj.status
       : subscriptionStatus(obj.subscriptionEnd, leadDays),
+    memberDeviceCount: Array.isArray(memberDevices)
+      ? memberDevices.filter((d) => !d.expiresAt || new Date(d.expiresAt) > now).length
+      : 0,
+    memberPinSet: Boolean(obj.memberPinSetAt),
   };
+
+  const canSeeFinancials = isSuperAdmin || !role || FINANCIAL_ROLES.includes(role);
+  if (dues && canSeeFinancials) {
+    out.amountDue = dues.amountDue;
+    out.dueLabel = dues.dueLabel;
+    out.periodFee = dues.periodFee;
+    out.paidThisMonth = dues.paidThisMonth;
+    out.paidForPeriod = dues.paidForPeriod;
+  }
+
+  if (!isSuperAdmin && role === 'readonly') {
+    // Basic list only: no financials, contact PII, medical or diet data.
+    delete out.baseFee;
+    delete out.subjectsFee;
+    delete out.monthlyFee;
+    delete out.parentPhone;
+    delete out.bloodGroup;
+    delete out.dietPlan;
+    delete out.notes;
+  } else if (!isSuperAdmin && role === 'accountant') {
+    // Accountants need fees, not medical/diet details.
+    delete out.bloodGroup;
+    delete out.dietPlan;
+  }
+
+  return out;
 }

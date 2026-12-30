@@ -12,14 +12,16 @@ import { Loading } from '../components/ui/Loader.jsx';
 import { PLAN_OPTIONS, PLAN_MONTHS } from '../lib/constants.js';
 import { toDateInput, formatDate } from '../lib/format.js';
 
-/** Local mirror of the server's month-add logic, for the end-date preview. */
+/* Mirror of the server's month-add for the end-date preview. Computed in
+   UTC from the yyyy-mm-dd input so the preview is the same IST date on any
+   device timezone. */
 function addMonths(date, n, anchorDay) {
   const d = new Date(date);
-  const targetDay = anchorDay ?? d.getDate();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + n);
-  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  d.setDate(Math.min(targetDay, maxDay));
+  const targetDay = anchorDay ?? d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  const maxDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(targetDay, maxDay));
   return d;
 }
 
@@ -103,9 +105,9 @@ export default function StudentForm() {
   }, [classes, subjects, form.classPlan, chosen]);
 
   const endPreview = useMemo(() => {
-    if (form.subscriptionEnd) return new Date(form.subscriptionEnd);
+    if (form.subscriptionEnd) return new Date(`${form.subscriptionEnd}T12:00:00Z`);
     if (!form.subscriptionStart) return null;
-    return addMonths(new Date(form.subscriptionStart), PLAN_MONTHS[form.plan] || 1);
+    return addMonths(new Date(`${form.subscriptionStart}T12:00:00Z`), PLAN_MONTHS[form.plan] || 1);
   }, [form.subscriptionEnd, form.subscriptionStart, form.plan]);
 
   // Lookups for rendering the selected-subject chips (which span all classes).
@@ -158,7 +160,16 @@ export default function StudentForm() {
       toast.success(isEdit ? `${labels.memberSingular} updated` : `${saved.name} enrolled`);
       navigate(`/students/${saved._id}`);
     } catch (err) {
-      toast.error(err.message || `Could not save ${labels.memberSingular.toLowerCase()}`);
+      const msg = err.message || '';
+      // Shared/sibling mobile: explain the one-number-per-member rule
+      // instead of surfacing a bare duplicate-key style error.
+      if (/phone|mobile/i.test(msg) && /already|duplicate|exists|in use|taken/i.test(msg)) {
+        toast.error(
+          'That mobile number is already used by another member. Each member needs their own number for member login, so siblings cannot share one — enter a different number for this member.'
+        );
+      } else {
+        toast.error(msg || `Could not save ${labels.memberSingular.toLowerCase()}`);
+      }
     } finally {
       setSaving(false);
     }
@@ -212,7 +223,7 @@ export default function StudentForm() {
                   placeholder="e.g. Guardian / Contact Person"
                 />
               </Field>
-              <Field label="Contact number" error={errors.parentPhone} hint="Used for reminders">
+              <Field label="Contact number" error={errors.parentPhone} hint="Used for reminders and member login — must be unique per member (siblings need separate numbers)">
                 <input
                   className="input"
                   value={form.parentPhone}
@@ -453,6 +464,11 @@ export default function StudentForm() {
             </div>
           </div>
 
+          {!isEdit && (
+            <p style={{ fontSize: 12.5, color: 'var(--text-faint)', margin: '14px 0 0' }}>
+              Enrolling does not record a payment — collect the first {labels.feeLabel.toLowerCase()} from the member profile after saving.
+            </p>
+          )}
           <Button
             type="submit"
             variant="primary"

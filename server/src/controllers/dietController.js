@@ -5,6 +5,7 @@ import { dispatchMessage } from '../services/messaging/index.js';
 import { getSettingsForTenant } from '../services/settingsService.js';
 import { recordAudit } from '../services/auditService.js';
 import { esc } from '../utils/memberSecurity.js';
+import { decorateStudent } from '../utils/decorate.js';
 
 /** Diet PDF links are rendered as anchors for members: https only. */
 function cleanPdfUrl(url) {
@@ -49,7 +50,11 @@ export const updateStudentDiet = asyncHandler(async (req, res) => {
     ipAddress: req.ip,
   });
 
-  res.json({ message: 'Diet plan updated successfully', student });
+  // DTO: never return memberDevices/token hashes with the student.
+  res.json({
+    message: 'Diet plan updated successfully',
+    student: decorateStudent(student.toObject(), 7, { role: req.user?.role, isSuperAdmin: req.user?.isSuperAdmin }),
+  });
 });
 
 /**
