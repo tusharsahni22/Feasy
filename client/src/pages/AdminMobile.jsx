@@ -1685,10 +1685,7 @@ export default function AdminMobile() {
           </div>
           {gym.error && <div className="expnote"><b>Gym QR:</b> {gym.error} <button type="button" className="link" onClick={loadGym}>Retry</button></div>}
           <button type="button" className="btn" disabled={!gym.qr} onClick={() => downloadPosterPdf(gym.qr, gym.gymName || gymName)}>
-            Download colour PDF poster
-          </button>
-          <button type="button" className="btn ghost" style={{ marginTop: 10 }} disabled={!gym.qr} onClick={() => window.print()}>
-            Print poster
+            Download colour PDF poster (print this)
           </button>
           <div className="sec"><h3>Gym location</h3></div>
           <div className="card" style={{ padding: 16 }}>
