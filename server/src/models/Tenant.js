@@ -18,6 +18,12 @@ const tenantSchema = new mongoose.Schema(
       contactPhone: { type: String, default: '' },
       contactEmail: { type: String, default: '', trim: true, lowercase: true },
       address: { type: String, default: '' },
+      // Gym GPS for printed-QR check-in (set by admin standing at the gym).
+      location: {
+        lat: { type: Number, default: null },
+        lng: { type: Number, default: null },
+        radiusM: { type: Number, default: 150 },
+      },
     },
     reminderTemplate: { type: String, default: '' },
     reminderLeadDays: { type: Number, default: 7, min: 1 },

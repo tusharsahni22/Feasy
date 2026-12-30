@@ -1239,6 +1239,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
   const [cameraError, setCameraError] = useState('');
   const [scanHint, setScanHint] = useState('');
   const [manualCode, setManualCode] = useState('');
+  const [locStatus, setLocStatus] = useState('');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const scanTimerRef = useRef(null);
@@ -1265,8 +1266,28 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
     setBusy(true);
     setScanHint('');
     try {
+      const body = { deskToken };
+      if (deskToken.startsWith('FEASY-GYM:')) {
+        // Printed poster QR: prove presence with GPS.
+        setLocStatus('Getting your location…');
+        const pos = await new Promise((resolve, reject) => {
+          if (!navigator.geolocation) {
+            reject(new Error('Location is not available on this phone. Ask reception to check you in.'));
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(resolve, (err) => {
+            reject(new Error(err?.code === 1
+              ? 'Location permission denied. Allow location access for this app, then scan the gym QR again.'
+              : 'Could not get your location. Move near the entrance and scan again.'));
+          }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+        });
+        body.lat = pos.coords.latitude;
+        body.lng = pos.coords.longitude;
+        body.accuracy = pos.coords.accuracy;
+        setLocStatus('Location found — marking attendance…');
+      }
       const d = await memberFetch('/checkin', {
-        method: 'POST', token: tokenRef.current, body: { deskToken },
+        method: 'POST', token: tokenRef.current, body,
       });
       reload();
       if (d.action === 'checked_in') {
@@ -1302,6 +1323,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
         ],
       });
     } finally {
+      setLocStatus('');
       setBusy(false);
       setTimeout(() => { submittedRef.current = false; }, 1500);
     }
@@ -1378,11 +1400,11 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
       } catch { /* frame not ready — keep scanning */ }
       if (!code?.data) return;
       const payload = String(code.data).trim();
-      if (payload.startsWith('FEASY-DESK:')) {
+      if (payload.startsWith('FEASY-DESK:') || payload.startsWith('FEASY-GYM:')) {
         submitDeskToken(payload);
       } else if (Date.now() - lastInvalidRef.current > 2500) {
         lastInvalidRef.current = Date.now();
-        setScanHint('That QR is not a gym desk code. Point the camera at the QR shown at reception.');
+        setScanHint('That QR is not a gym code. Point the camera at the QR poster at the gym entrance.');
       }
     }, 180);
   }, [stopCamera, submitDeskToken, attachStream]);
@@ -1402,7 +1424,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
       <div className="scan-wrap">
         <div className="screen-title">
           <h2>Scan to enter</h2>
-          <p>Point your camera at the QR shown at the gym desk. Attendance is marked only when the gym QR is scanned.</p>
+          <p>Point your camera at the QR poster at the gym entrance. Your location confirms you are at the gym.</p>
         </div>
 
         <div className="door-status">
@@ -1419,7 +1441,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
             <>
               <div className="grid-bg" />
               <p className="vf-label" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, textAlign: 'center' }}>
-                {busy ? 'Marking your attendance…' : cameraError ? 'Camera is off.' : 'Starting camera…'}
+                {locStatus || (busy ? 'Marking your attendance…' : cameraError ? 'Camera is off.' : 'Starting camera…')}
               </p>
             </>
           )}
@@ -1457,7 +1479,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
                   <input
                     id="manual-desk-code" type="text" inputMode="text" autoCapitalize="characters"
                     autoComplete="off" spellCheck={false}
-                    placeholder="FEASY-DESK:…"
+                    placeholder="FEASY-GYM:…"
                     value={manualCode} onChange={(e) => setManualCode(e.target.value)}
                   />
                   <button type="submit" className="btn-primary" disabled={busy || !manualCode.trim()}>
@@ -1465,7 +1487,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
                   </button>
                 </div>
                 <p className="small muted" style={{ marginTop: 8, lineHeight: 1.5 }}>
-                  The code is shown under the QR on the desk screen and changes every minute, so an old screenshot will not work.
+                  Ask reception for the gym code. Your location must be at the gym for check-in to work.
                 </p>
               </form>
             </div>
@@ -1474,7 +1496,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
 
         <div className="denied-note" style={{ marginTop: 16 }}>
           <Ic name="alert" />
-          <p><b>If check-in is denied</b> — expired plan, paused membership, or an expired desk QR — you will see the reason here. Reception can always check you in with your member ID.</p>
+          <p><b>If check-in is denied</b> — expired plan, paused membership, or being away from the gym — you will see the reason here. Reception can always check you in with your member ID.</p>
         </div>
 
         <div className="section-head"><h3>No code? Use your ID</h3></div>

@@ -18,7 +18,7 @@ import {
   verifyMemberPin,
   dummyPinCompare,
 } from '../utils/memberSecurity.js';
-import { verifyDeskToken } from '../utils/deskToken.js';
+import { verifyDeskToken, verifyGymToken, haversineMeters } from '../utils/deskToken.js';
 import { assertCanCheckIn, toggleCheckIn } from '../utils/checkin.js';
 import { todayString, monthKey } from '../utils/dates.js';
 import { remainingDays, planToMonths, PLAN_LABELS } from '../utils/subscription.js';
@@ -375,12 +375,33 @@ export const memberMe = asyncHandler(async (req, res) => {
 // denied. Attendance is marked ONLY with a valid rotating desk-QR token
 // scanned at the gym — there is no button-only check-in.
 export const memberCheckIn = asyncHandler(async (req, res) => {
-  const { deskToken } = req.body || {};
+  const { deskToken, lat, lng, accuracy } = req.body || {};
   const hasDeskToken = deskToken !== undefined && deskToken !== null && deskToken !== '';
   if (!hasDeskToken) {
-    throw new ApiError(400, 'Scan the QR code at the gym desk to mark attendance.');
+    throw new ApiError(400, 'Scan the QR code at the gym to mark attendance.');
   }
-  if (!verifyDeskToken(deskToken, req.tenant.slug)) {
+  if (String(deskToken).trim().startsWith('FEASY-GYM:')) {
+    // Printed static QR: presence proven by GPS instead of rotation.
+    if (!verifyGymToken(deskToken, req.tenant.slug)) {
+      throw new ApiError(400, 'This QR belongs to a different gym. Scan the QR poster at your gym.');
+    }
+    const loc = req.tenant.branding?.location;
+    if (!loc || loc.lat === null || loc.lat === undefined || loc.lng === null || loc.lng === undefined) {
+      throw new ApiError(409, 'Gym location not set by admin yet. Please ask reception to set it in the admin app.');
+    }
+    const mLat = Number(lat);
+    const mLng = Number(lng);
+    if (!Number.isFinite(mLat) || !Number.isFinite(mLng) || Math.abs(mLat) > 90 || Math.abs(mLng) > 180) {
+      throw new ApiError(400, 'Location is required for gym QR check-in. Allow location access and scan again.');
+    }
+    const radiusM = Number(loc.radiusM) > 0 ? Number(loc.radiusM) : 150;
+    const acc = Number.isFinite(Number(accuracy)) ? Math.min(Math.max(Number(accuracy), 0), 100) : 0;
+    const dist = haversineMeters(mLat, mLng, Number(loc.lat), Number(loc.lng));
+    if (dist > radiusM + acc) {
+      const distText = dist >= 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
+      throw new ApiError(403, `You appear to be ${distText} from the gym. Check-in works only at the gym — scan the poster when you arrive.`);
+    }
+  } else if (!verifyDeskToken(deskToken, req.tenant.slug)) {
     throw new ApiError(400, 'Invalid or expired desk QR code. Please scan the current code at reception.');
   }
   const student = req.member;

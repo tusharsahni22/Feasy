@@ -7,7 +7,7 @@ import { recordAudit } from '../services/auditService.js';
 import { todayString, parseDateString } from '../utils/dates.js';
 import { remainingDays } from '../utils/subscription.js';
 import { assertCanCheckIn, toggleCheckIn } from '../utils/checkin.js';
-import { makeDeskToken } from '../utils/deskToken.js';
+import { makeDeskToken, makeGymToken } from '../utils/deskToken.js';
 import {
   esc,
   pinLimiter,
@@ -262,6 +262,47 @@ export const updateCheckOut = asyncHandler(async (req, res) => {
 export const getDeskToken = asyncHandler(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json(makeDeskToken(req.tenant.slug));
+});
+
+/**
+ * Static printed gym-QR payload + GPS location status for staff.
+ * GET /api/attendance/gym-qr (staff auth)
+ */
+export const getGymQr = asyncHandler(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const loc = req.tenant.branding?.location || {};
+  const locationSet = loc.lat !== null && loc.lat !== undefined && loc.lng !== null && loc.lng !== undefined;
+  res.json({
+    ...makeGymToken(req.tenant.slug),
+    gymName: req.tenant.name,
+    locationSet,
+    lat: locationSet ? loc.lat : null,
+    lng: locationSet ? loc.lng : null,
+    radiusM: Number(loc.radiusM) > 0 ? Number(loc.radiusM) : 150,
+  });
+});
+
+/**
+ * Set gym GPS location (admin stands at the gym). Owner/admin only.
+ * PUT /api/attendance/gym-location {lat, lng, radiusM}
+ */
+export const setGymLocation = asyncHandler(async (req, res) => {
+  const lat = Number(req.body?.lat);
+  const lng = Number(req.body?.lng);
+  const radiusM = req.body?.radiusM === undefined ? 150 : Number(req.body.radiusM);
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180) {
+    throw new ApiError(400, 'Valid lat/lng are required');
+  }
+  if (![100, 150, 250].includes(radiusM)) {
+    throw new ApiError(400, 'radiusM must be 100, 150 or 250');
+  }
+  const tenant = await Tenant.findById(req.tenantId);
+  if (!tenant) throw new ApiError(404, 'Workspace not found');
+  tenant.branding = tenant.branding || {};
+  tenant.branding.location = { lat, lng, radiusM };
+  tenant.markModified('branding');
+  await tenant.save();
+  res.json({ ok: true, locationSet: true, lat, lng, radiusM });
 });
 
 async function resolvePublicTenant(slug) {

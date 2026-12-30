@@ -503,8 +503,57 @@ export default function AdminMobile() {
       setDesk((d) => ({ ...d, busy: false, error: errMsg(e, 'Could not load the desk QR') }));
     }
   }, []);
+  /* ---------- gym QR (printed poster + GPS) ---------- */
+  const [gym, setGym] = useState({
+    payload: '', qr: '', gymName: '', locationSet: false, lat: null, lng: null,
+    radiusM: 150, error: '', busy: false, locBusy: false,
+  });
+  const loadGym = useCallback(async () => {
+    setGym((g) => ({ ...g, busy: true, error: '' }));
+    try {
+      const { data } = await api.get('/attendance/gym-qr');
+      let qr = '';
+      try {
+        const QRCode = (await import('qrcode')).default;
+        qr = await QRCode.toDataURL(data.payload, { width: 720, margin: 1, color: { dark: '#11182b', light: '#ffffff' } });
+      } catch { /* payload text still shown */ }
+      setGym((g) => ({ ...g, ...data, qr, busy: false, error: '' }));
+    } catch (e) {
+      setGym((g) => ({ ...g, busy: false, error: errMsg(e, 'Could not load the gym QR') }));
+    }
+  }, []);
+  const saveGymLocation = useCallback(async (lat, lng, radiusM) => {
+    const { data } = await api.put('/attendance/gym-location', { lat, lng, radiusM });
+    setGym((g) => ({ ...g, locationSet: true, lat: data.lat, lng: data.lng, radiusM: data.radiusM }));
+  }, []);
+  const setLocationHere = useCallback(() => {
+    if (!navigator.geolocation) { toast('Location is not available on this phone'); return; }
+    setGym((g) => ({ ...g, locBusy: true, error: '' }));
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      try {
+        await saveGymLocation(pos.coords.latitude, pos.coords.longitude, gym.radiusM || 150);
+        toast('Gym location set');
+      } catch (e) {
+        setGym((g) => ({ ...g, error: errMsg(e, 'Could not save gym location') }));
+      } finally {
+        setGym((g) => ({ ...g, locBusy: false }));
+      }
+    }, (err) => {
+      setGym((g) => ({ ...g, locBusy: false }));
+      toast(err?.code === 1 ? 'Location permission denied — allow it and try again' : 'Could not get location — try near the entrance');
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+  }, [gym.radiusM, saveGymLocation]);
+  const pickRadius = useCallback(async (radiusM) => {
+    setGym((g) => ({ ...g, radiusM }));
+    if (gym.locationSet && gym.lat !== null && gym.lng !== null) {
+      try { await saveGymLocation(gym.lat, gym.lng, radiusM); toast(`Check-in radius ${radiusM} m`); }
+      catch (e) { toast(errMsg(e, 'Could not save radius')); }
+    }
+  }, [gym.locationSet, gym.lat, gym.lng, saveGymLocation]);
+
   useEffect(() => {
     if (sub !== 'deskqr') { clearTimeout(deskTimer.current); return undefined; }
+    loadGym();
     loadDesk();
     const tick = setInterval(
       () => setDesk((d) => ({ ...d, secs: Math.max(0, d.secs - 1) })), 1000
@@ -609,8 +658,8 @@ export default function AdminMobile() {
         </div>
         <button type="button" className="qrbanner" onClick={() => openSub('deskqr')}>
           <span className="ic a-amber" style={{ width: 48, height: 48, borderRadius: 16, display: 'grid', placeItems: 'center' }}><Ic n="qr" /></span>
-          <span className="grow"><b>Desk QR check-in</b>
-            <span>Show the rotating QR at reception — members scan to mark attendance.</span></span>
+          <span className="grow"><b>Gym QR check-in</b>
+            <span>Print the QR poster — members scan + location confirms they are at the gym.</span></span>
           <Ic n="chev" s={18} />
         </button>
         <div className="sec"><h3>Notices</h3>
@@ -730,7 +779,7 @@ export default function AdminMobile() {
     const modules = [
       ['enquiries', 'inbox', 'a-violet', 'Enquiries', 'Free-trial leads', newEnquiries || ''],
       ['notices', 'bell', 'a-violet', 'Notices', 'Announcements & offers', activeNotices.length || ''],
-      ['deskqr', 'qr', 'a-amber', 'Desk QR', 'Reception check-in', ''],
+      ['deskqr', 'qr', 'a-amber', 'Gym QR (print)', 'Poster + GPS check-in', ''],
       ['attendance', 'check', 'a-green', 'Attendance', 'Today’s roster', ''],
       ['plans', 'card', 'a-sky', 'Fees & Plans', 'Plans + add-ons', ''],
       ['discounts', 'tag', 'a-coral', 'Discounts', 'Offers & coupons', ''],
@@ -844,20 +893,46 @@ export default function AdminMobile() {
     if (sub === 'deskqr') {
       return (
         <section className="screen on">
-          {subHead('Desk QR', 'Members scan this at reception to check in')}
-          <div className="qrbox">
-            {desk.qr
-              ? <img src={desk.qr} alt="Desk check-in QR code" />
-              : <div className="empty" style={{ color: '#7482a3' }}>{desk.busy ? 'Loading desk QR…' : 'QR unavailable'}</div>}
+          {subHead('Gym QR (print)', 'Print this poster at the entrance — no screen needed')}
+          <div className="gym-poster">
+            <div className="gym-poster-name">{gym.gymName || gymName}</div>
+            {gym.qr
+              ? <img src={gym.qr} alt="Gym check-in QR code" />
+              : <div className="empty" style={{ color: '#7482a3' }}>{gym.busy ? 'Loading gym QR…' : 'QR unavailable'}</div>}
+            <div className="gym-poster-title">Scan to check in</div>
+            <div className="gym-poster-sub">Open the member app → Scan QR → point at this code</div>
           </div>
-          <p className="count">Code refreshes in <b>{desk.secs}s</b> · {gymName}</p>
-          <p className="small muted" style={{ textAlign: 'center', lineHeight: 1.6, margin: '14px 10px' }}>
-            Rotating code stops screenshot sharing.<br />Expired memberships are flagged at scan.
-          </p>
-          {desk.error && <div className="expnote"><b>Desk QR:</b> {desk.error}</div>}
-          <button type="button" className="btn ghost" disabled={desk.busy} onClick={loadDesk}>
-            {desk.busy ? 'Refreshing…' : 'Refresh now'}
+          {gym.error && <div className="expnote"><b>Gym QR:</b> {gym.error}</div>}
+          <button type="button" className="btn" disabled={!gym.qr} onClick={() => window.print()}>
+            Print poster
           </button>
+          <div className="sec"><h3>Gym location</h3></div>
+          <div className="card" style={{ padding: 16 }}>
+            <p className="small muted" style={{ lineHeight: 1.6, marginBottom: 12 }}>
+              {gym.locationSet
+                ? <>Location set ✓ — members must be within <b>{gym.radiusM} m</b> of the gym to check in with the poster.</>
+                : 'Not set yet. Stand at the gym entrance and tap below — until then poster check-in stays off.'}
+            </p>
+            <div className="chips" style={{ marginBottom: 12 }}>
+              {[100, 150, 250].map((r) => (
+                <button key={r} type="button" className={`chip ${gym.radiusM === r ? 'on' : ''}`}
+                  onClick={() => pickRadius(r)}>{r} m</button>
+              ))}
+            </div>
+            <button type="button" className="btn ghost" disabled={gym.locBusy} onClick={setLocationHere}>
+              {gym.locBusy ? 'Getting location…' : gym.locationSet ? 'Update gym location (I am at the gym)' : 'Set gym location (I am at the gym)'}
+            </button>
+          </div>
+          <div className="sec"><h3>Rotating desk QR</h3></div>
+          <p className="small muted" style={{ lineHeight: 1.6, margin: '0 2px 12px' }}>
+            Optional, if a screen is ever available at reception. Refreshes in <b>{desk.secs}s</b> — no GPS needed for this one.
+          </p>
+          <div className="qrbox" style={{ width: 190 }}>
+            {desk.qr
+              ? <img src={desk.qr} alt="Rotating desk QR code" />
+              : <div className="empty" style={{ color: '#7482a3' }}>{desk.busy ? 'Loading…' : 'QR unavailable'}</div>}
+          </div>
+          {desk.error && <div className="expnote"><b>Desk QR:</b> {desk.error}</div>}
         </section>
       );
     }
