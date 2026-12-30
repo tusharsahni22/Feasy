@@ -115,3 +115,54 @@
   .lp .chat-actions{grid-template-columns:1fr 1fr;gap:8px}
   .lp .gallery{grid-auto-rows:118px}
 }
+
+/* ---------- Footer redesign: compact CTA card + 2-col links + icon contact ---------- */
+.lp footer{background:radial-gradient(720px 300px at 85% 0%,rgba(245,158,11,.09),transparent 60%),#05080f;border-top:1px solid var(--line);padding:44px 0 30px}
+.lp .foot-cta{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:22px 24px;margin-bottom:38px;border:1px solid rgba(245,158,11,.35);border-radius:20px;background:linear-gradient(120deg,rgba(255,122,26,.16),rgba(245,158,11,.07) 55%,rgba(255,255,255,.03))}
+.lp .foot-cta-ic{flex:none;width:52px;height:52px;display:grid;place-items:center;border-radius:16px;background:linear-gradient(135deg,var(--saffron),var(--amber));color:var(--amber-ink)}
+.lp .foot-cta-ic svg{width:27px;height:27px}
+.lp .foot-cta-copy{flex:1 1 240px;min-width:0}
+.lp .foot-cta-copy h3{margin:0;font-family:"Barlow Condensed",Archivo,sans-serif;text-transform:uppercase;font-size:1.65rem;line-height:1;letter-spacing:.01em}
+.lp .foot-cta-copy p{margin:5px 0 0;color:var(--muted);font-size:.92rem}
+.lp .foot-cta-btns{display:flex;gap:10px;flex-wrap:wrap}
+.lp .foot-grid{grid-template-columns:1.5fr .8fr .9fr 1.3fr;gap:34px}
+.lp footer h4{margin:0 0 12px;font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;color:var(--amber)}
+.lp footer .about{margin:12px 0 0;font-size:.92rem;line-height:1.5;max-width:300px}
+.lp .foot-links ul{gap:2px}
+.lp .foot-links a{font-size:.93rem;padding:5px 0;min-height:32px}
+.lp .foot-links a::after{content:"›";margin-left:6px;color:var(--amber);opacity:0;transition:opacity .15s}
+.lp .foot-links a:hover::after{opacity:1}
+.lp .foot-contact{display:grid;gap:9px;align-content:start}
+.lp .foot-contact h4{margin-bottom:3px}
+.lp .foot-row{display:flex;gap:10px;align-items:flex-start;color:var(--muted);font-size:.92rem;line-height:1.45;min-width:0}
+.lp .foot-row svg{flex:none;width:17px;height:17px;margin-top:2px;color:var(--amber)}
+.lp .foot-row span{min-width:0;overflow-wrap:anywhere}
+.lp a.foot-row:hover{color:var(--ink)}
+.lp .foot-bottom{margin-top:34px;padding-top:20px;align-items:center;font-size:.86rem}
+.lp .foot-top{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-weight:700;padding:6px 0}
+.lp .foot-top:hover{color:var(--amber)}
+@media (max-width:1024px){
+  .lp .foot-grid{grid-template-columns:1fr 1fr;gap:28px}
+  .lp .foot-brand{grid-column:1/-1}
+}
+@media (max-width:640px){
+  .lp footer{padding:34px 0 calc(92px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .lp .foot-cta{padding:18px;margin-bottom:28px;gap:14px;border-radius:18px}
+  .lp .foot-cta-ic{width:44px;height:44px;border-radius:13px}
+  .lp .foot-cta-ic svg{width:23px;height:23px}
+  .lp .foot-cta-copy{flex:1 1 calc(100% - 60px)}
+  .lp .foot-cta-copy h3{font-size:1.45rem}
+  .lp .foot-cta-copy p{font-size:.88rem}
+  .lp .foot-cta-btns{flex:1 1 100%}
+  .lp .foot-cta-btns .btn{flex:1;min-height:46px;padding:11px 12px;font-size:.92rem}
+  .lp .foot-grid{grid-template-columns:1fr 1fr;gap:24px 18px}
+  .lp .foot-brand{grid-column:1/-1}
+  .lp footer .about{margin-top:9px;font-size:.9rem}
+  .lp .foot-contact{grid-column:1/-1;grid-template-columns:1fr 1fr;gap:10px 16px}
+  .lp .foot-contact h4{grid-column:1/-1}
+  .lp .foot-row{font-size:.88rem}
+  .lp .foot-bottom{margin-top:26px;padding-top:16px;gap:8px 16px;font-size:.82rem}
+}
+@media (max-width:380px){
+  .lp .foot-contact{grid-template-columns:1fr}
+}
