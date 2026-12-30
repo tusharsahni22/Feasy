@@ -721,6 +721,7 @@ export function MemberHome() {
   const [attendance, setAttendance] = useState([]);
   const [payments, setPayments] = useState([]);
   const [support, setSupport] = useState(null);
+  const [notices, setNotices] = useState([]);
   const [sheet, setSheet] = useState(null);
   const [toast, toastNode] = useToast();
   const tokenRef = useRef(memoryToken);
@@ -734,15 +735,17 @@ export function MemberHome() {
     setMember(me.member);
     setSummary(me.summary || {});
     lastLoadRef.current = Date.now();
-    const [a, p, sup] = await Promise.allSettled([
+    const [a, p, sup, not] = await Promise.allSettled([
       memberFetch('/attendance', { token: t }),
       memberFetch('/payments', { token: t }),
       memberFetch('/support', { token: t }),
+      memberFetch('/notices', { token: t }),
     ]);
     if (a.status === 'fulfilled') setAttendance(a.value.attendance || []);
     if (p.status === 'fulfilled') setPayments(p.value.payments || []);
     if (sup.status === 'fulfilled') setSupport(sup.value);
-    if ([a, p, sup].some((r) => r.status === 'rejected' && !isAuthError(r.reason))) {
+    if (not.status === 'fulfilled') setNotices(Array.isArray(not.value.notices) ? not.value.notices : []);
+    if ([a, p, sup, not].some((r) => r.status === 'rejected' && !isAuthError(r.reason))) {
       toast('Some details could not load — pull back later or reopen the app.');
     }
   }, [toast]);
@@ -837,7 +840,7 @@ export function MemberHome() {
     };
   }, [load, boot]);
 
-  const ctx = { member, summary, attendance, payments, support, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
+  const ctx = { member, summary, attendance, payments, support, notices, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
 
   async function logout() {
     // Always clear local state and go to login, even if the server call
@@ -1690,15 +1693,22 @@ function DietTab({ member, go, toast }) {
   );
 }
 
-function NoticesTab({ member, support, setSheet, go }) {
+function NoticesTab({ member, support, notices: gymNotices, setSheet, go }) {
   const ws = support?.workspace || member.workspace || {};
   // Real gym contact from tenant branding (set by the gym) — never a
   // placeholder. Owner's number arrives via branding contactPhone.
   const rawPhone = ws.contactPhone || ws.phone || member.workspace?.contactPhone || '';
   const waPhone = normalizeWaPhone(rawPhone);
   const telPhone = waPhone ? `+${waPhone}` : '';
-  const notices = Array.isArray(support?.notices) ? support.notices
+  // Gym announcements from GET /api/member/notices (server filters expired;
+  // re-check here so a notice expiring while the app is open drops off),
+  // then the derived membership notices from /support (paused/renewal).
+  const now = Date.now();
+  const announcements = (Array.isArray(gymNotices) ? gymNotices : [])
+    .filter((n) => !n.expiresAt || new Date(n.expiresAt).getTime() > now);
+  const derived = Array.isArray(support?.notices) ? support.notices
     : Array.isArray(member.notices) ? member.notices : [];
+  const notices = [...announcements, ...derived];
   const supportSheet = (title) => setSheet({
     icon: 'chat', tone: 'amber', title,
     body: <>Message or call <b>{ws.name || member.workspace?.name}</b> reception on <b>{rawPhone}</b> — mention your member ID <b>{member.memberId}</b> and they can help right away.</>,
@@ -1731,8 +1741,11 @@ function NoticesTab({ member, support, setSheet, go }) {
             <span className="grow">
               <h4>{n.title || 'Notice'}</h4>
               <p>{n.body || n.message || n.text || ''}</p>
-              {(n.createdAt || n.date) && (
-                <p className="tiny" style={{ color: 'var(--faint)', marginTop: 7 }}>{fmtDate(n.createdAt || n.date)}</p>
+              {(n.createdAt || n.date || n.expiresAt) && (
+                <p className="tiny" style={{ color: 'var(--faint)', marginTop: 7 }}>
+                  {(n.createdAt || n.date) ? fmtDate(n.createdAt || n.date) : ''}
+                  {n.expiresAt ? `${(n.createdAt || n.date) ? ' · ' : ''}Valid till ${fmtDate(n.expiresAt)}` : ''}
+                </p>
               )}
             </span>
           </div>

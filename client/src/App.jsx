@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout.jsx';
-const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const AdminMobile = lazy(() => import('./pages/AdminMobile.jsx'));
 const Students = lazy(() => import('./pages/Students.jsx'));
 const StudentForm = lazy(() => import('./pages/StudentForm.jsx'));
 const StudentDetail = lazy(() => import('./pages/StudentDetail.jsx'));
@@ -17,7 +17,6 @@ const Discounts = lazy(() => import('./pages/Discounts.jsx'));
 const DietPlans = lazy(() => import('./pages/DietPlans.jsx'));
 const StudentSelfCheckIn = lazy(() => import('./pages/StudentSelfCheckIn.jsx'));
 import NotFound from './pages/NotFound.jsx';
-import Login from './pages/Login.jsx';
 import Landing from './pages/Landing.jsx';
 const Register = lazy(() => import('./pages/Register.jsx'));
 const MemberLogin = lazy(() => import('./pages/Member.jsx').then(m => ({ default: m.MemberLogin })));
@@ -46,18 +45,22 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
-// After staff login, land back on the deep link that sent us to /login
-// (Login.jsx itself navigates to '/', so honour the stored return here).
+// Admin host index: the mobile admin UI (login when logged out, panel
+// when logged in). After staff login, land back on the deep link that
+// sent us to /login if one was stored.
 function StaffIndex() {
+  const { isAuthenticated, loading } = useAuth();
   let returnTo = '';
-  try {
-    returnTo = sessionStorage.getItem(RETURN_KEY) || '';
-    if (returnTo) sessionStorage.removeItem(RETURN_KEY);
-  } catch { /* ignore */ }
+  if (!loading && isAuthenticated) {
+    try {
+      returnTo = sessionStorage.getItem(RETURN_KEY) || '';
+      if (returnTo) sessionStorage.removeItem(RETURN_KEY);
+    } catch { /* ignore */ }
+  }
   if (returnTo && returnTo !== '/' && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
     return <Navigate to={returnTo} replace />;
   }
-  return <Dashboard />;
+  return <AdminMobile />;
 }
 
 export default function App() {
@@ -97,7 +100,7 @@ export default function App() {
         <Route
           path="/login"
           element={!loading && isAuthenticated
-            ? <Navigate to={stateFrom || '/'} replace /> : <Login />}
+            ? <Navigate to={stateFrom || '/'} replace /> : <AdminMobile />}
         />
         <Route
           path="/register"
@@ -107,15 +110,7 @@ export default function App() {
         <Route path="/w/:slug/member/login" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
         <Route path="/w/:slug/member" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
         <Route path="/w/:slug" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
-        <Route
-          path="/"
-          element={
-            loading ? <Loading label="Loading workspace…" />
-            : isAuthenticated ? <AppLayout /> : <Login />
-          }
-        >
-          <Route index element={<StaffIndex />} />
-        </Route>
+        <Route path="/" element={<StaffIndex />} />
         {staffRoutes}
         <Route path="*" element={<NotFound />} />
       </Routes></Suspense>
