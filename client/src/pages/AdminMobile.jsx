@@ -1128,7 +1128,12 @@ export default function AdminMobile() {
   const loadGym = useCallback(async () => {
     setGym((g) => ({ ...g, busy: true, error: '' }));
     try {
-      const { data } = await api.get('/attendance/gym-qr');
+      let data;
+      for (let attempt = 0; ; attempt++) {
+        try { ({ data } = await api.get('/attendance/gym-qr')); break; }
+        catch (e) { if (attempt >= 3 || e?.response?.status < 500) throw e;
+          await new Promise(r => setTimeout(r, 2500)); }
+      }
       let qr = '';
       try {
         const QRCode = (await import('qrcode')).default;
@@ -1678,7 +1683,7 @@ export default function AdminMobile() {
             <div className="gym-poster-title">Scan to check in</div>
             <div className="gym-poster-sub">Open the member app → Scan QR → point at this code</div>
           </div>
-          {gym.error && <div className="expnote"><b>Gym QR:</b> {gym.error}</div>}
+          {gym.error && <div className="expnote"><b>Gym QR:</b> {gym.error} <button type="button" className="link" onClick={loadGym}>Retry</button></div>}
           <button type="button" className="btn" disabled={!gym.qr} onClick={() => downloadPosterPdf(gym.qr, gym.gymName || gymName)}>
             Download colour PDF poster
           </button>
