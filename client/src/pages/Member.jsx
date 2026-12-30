@@ -648,10 +648,6 @@ export function MemberLogin() {
               <PinDots pin={activePin} shake={shake} />
               <PinPad pin={activePin} setPin={setActivePin} busy={busy} onSubmit={() => submit(activePin)} />
 
-              <div className="remember-note">
-                <Ic name="shield" />
-                <p><b>Auto-logout in 10 minutes.</b> Your member ID stays prefilled on this phone, but your PIN is never stored — enter it again after 10 minutes to continue.</p>
-              </div>
 
               {error && (
                 <div className="form-error" style={{ marginBottom: 16 }} role="alert" aria-live="assertive">

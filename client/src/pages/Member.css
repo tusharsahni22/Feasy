@@ -485,3 +485,18 @@
 .mapp .switch::after{top:3px;left:3px;width:26px;height:26px}
 .mapp .switch[aria-checked="true"]::after{left:23px}
 .mapp .screen:not(.no-nav){padding-bottom:calc(148px + env(safe-area-inset-bottom,0px))}
+
+/* Login fits one screen: no scroll on typical phones */
+.mapp .screen.no-nav{padding-top:calc(8px + env(safe-area-inset-top,0px));padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+.mapp .login-hero{padding:8px 0 2px}
+.mapp .login-hero .logo-mark{width:52px;height:52px;border-radius:16px;font-size:28px;margin-bottom:10px}
+.mapp .login-hero h2{font-size:25px}
+.mapp .login-hero p{font-size:13.5px;line-height:1.45;margin-top:5px}
+.mapp .field{margin-top:14px}
+.mapp .field input{min-height:50px;padding:13px 16px}
+.mapp .remember-opt{margin-top:10px}
+.mapp .pin-label{margin:14px 0 10px}
+.mapp .pin-dots{margin-bottom:4px}
+.mapp .keypad{gap:7px;margin-top:8px}
+.mapp .keypad button{height:50px;font-size:22px}
+.mapp .login-links{margin-top:12px}
