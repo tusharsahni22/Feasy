@@ -69,8 +69,17 @@ export const listStudents = asyncHandler(async (req, res) => {
   if (classPlan) filter.classPlan = classPlan;
   if (status) filter.status = status;
   if (q) {
-    const rx = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ name: rx }, { parentName: rx }, { parentPhone: rx }];
+    const term = q.trim();
+    const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    // Case-insensitive search by name, contact, phone, member ID (barcode),
+    // and full/partial Mongo ID (e.g. the last 6 chars shown in attendance).
+    filter.$or = [
+      { name: rx },
+      { parentName: rx },
+      { parentPhone: rx },
+      { barcode: rx },
+      { $expr: { $regexMatch: { input: { $toString: '$_id' }, regex: rx } } },
+    ];
   }
 
   const students = await Student.find(filter)
@@ -110,11 +119,6 @@ export const createStudent = asyncHandler(async (req, res) => {
   }
 
   const validPhone = cleanAndValidatePhone(parentPhone, 'Contact number');
-
-  // Prevent member's contact name/number circularity
-  if (parentName.trim() === validPhone || parentName.trim().replace(/\D/g, '') === validPhone) {
-    throw new ApiError(400, 'Emergency/Contact person name cannot be the member\'s own phone number');
-  }
 
   const { fees, plan, start, end, subjectIds } = await buildFeeAndSubscription(req.body);
 
@@ -171,9 +175,6 @@ export const updateStudent = asyncHandler(async (req, res) => {
   }
 
   const pName = req.body.parentName !== undefined ? req.body.parentName.trim() : existing.parentName;
-  if (pName === validPhone || pName.replace(/\D/g, '') === validPhone) {
-    throw new ApiError(400, 'Emergency/Contact person name cannot be the member\'s own phone number');
-  }
 
   const { fees, plan, start, end, subjectIds } = await buildFeeAndSubscription(
     req.body,

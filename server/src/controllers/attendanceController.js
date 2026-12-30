@@ -14,6 +14,19 @@ function getTodayDateString() {
   return `${year}-${month}-${day}`;
 }
 
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Exact but case-insensitive member ID (barcode) match, e.g. mbr-123456 == MBR-123456
+const barcodeFilter = (code) => ({ barcode: new RegExp(`^${escapeRegex(code)}$`, 'i') });
+// Also accept the short ID shown in rosters (last chars of the Mongo ID)
+const shortIdFilter = (code) => ({
+  $expr: {
+    $regexMatch: {
+      input: { $toString: '$_id' },
+      regex: new RegExp(`${escapeRegex(code)}$`, 'i'),
+    },
+  },
+});
+
 /**
  * Scan barcode/RFID or member ID code for check-in / check-out.
  * POST /api/attendance/scan
@@ -40,7 +53,8 @@ export const scanAttendance = asyncHandler(async (req, res) => {
   const filter = {
     tenantId,
     $or: [
-      { barcode: queryCode },
+      barcodeFilter(queryCode),
+      shortIdFilter(queryCode),
       { parentPhone: { $in: phoneVariants } },
     ],
   };
@@ -320,7 +334,8 @@ export const selfCheckIn = asyncHandler(async (req, res) => {
     tenantId: tenant._id,
     $or: [
       { parentPhone: { $in: phoneVariants } },
-      { barcode: cleanId },
+      barcodeFilter(cleanId),
+      shortIdFilter(cleanId),
     ],
   };
 
