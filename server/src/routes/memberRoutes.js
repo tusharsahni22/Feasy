@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import {
   memberLogin, memberPinSetup, memberRememberedSession, memberLogout,
-  memberMe, memberAttendance, memberPayments,
+  memberMe, memberAttendance, memberPayments, memberCheckIn,
+  memberChangePin, memberSupport,
 } from '../controllers/memberController.js';
 import { requireMember } from '../middleware/memberAuth.js';
 
@@ -13,4 +14,7 @@ router.post('/logout', memberLogout);
 router.get('/me', requireMember, memberMe);
 router.get('/attendance', requireMember, memberAttendance);
 router.get('/payments', requireMember, memberPayments);
+router.post('/checkin', requireMember, memberCheckIn);
+router.post('/pin/change', requireMember, memberChangePin);
+router.get('/support', requireMember, memberSupport);
 export default router;

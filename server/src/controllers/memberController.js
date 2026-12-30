@@ -66,9 +66,24 @@ function memberView(student, tenant) {
     expired: daysLeft !== null && daysLeft < 0,
     monthlyFee: student.monthlyFee,
     shiftTiming: student.shiftTiming,
+    gender: student.gender,
+    bloodGroup: student.bloodGroup,
+    classPlan: student.classPlan?.name || null,
     dietPlan: student.dietPlan,
-    workspace: { name: tenant.name, slug: tenant.slug },
+    rememberedDevices: (student.memberDevices || []).filter((d) => d.expiresAt > new Date()).length,
+    workspace: {
+      name: tenant.name,
+      slug: tenant.slug,
+      businessType: tenant.businessType,
+      contactPhone: tenant.branding?.contactPhone || '',
+      address: tenant.branding?.address || '',
+    },
   };
+}
+
+function todayString() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 async function issueSession(req, res, student, tenant) {
@@ -172,7 +187,95 @@ export const memberLogout = asyncHandler(async (req, res) => {
 });
 
 export const memberMe = asyncHandler(async (req, res) => {
-  res.json({ member: memberView(req.member, req.tenant) });
+  const student = await Student.findById(req.member._id).populate('classPlan', 'name');
+  const today = todayString();
+  const monthPrefix = today.slice(0, 7);
+  const [todayAttendance, monthVisits, payments] = await Promise.all([
+    Attendance.findOne({ tenantId: req.tenantId, studentId: student._id, date: today })
+      .sort({ createdAt: -1 }).lean(),
+    Attendance.countDocuments({
+      tenantId: req.tenantId, studentId: student._id,
+      date: { $regex: `^${monthPrefix}` }, status: { $in: ['present', 'late', 'half_day'] },
+    }),
+    Payment.find({ tenantId: req.tenantId, student: student._id }).lean(),
+  ]);
+  const totalPaid = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+  // Simple dues signal: monthly-plan members with no payment recorded for the
+  // current month owe their monthly fee. Other plans: no computed due.
+  const paidThisMonth = payments.some((p) => p.forMonth === monthPrefix);
+  const amountDue = student.plan === 'monthly' && !paidThisMonth ? (student.monthlyFee || 0) : 0;
+  res.json({
+    member: memberView(student, req.tenant),
+    summary: { todayAttendance, monthVisits, totalPaid, amountDue },
+  });
+});
+
+// POST /api/member/checkin — logged-in member checks self in/out.
+// Identity comes from the member token only; expired/paused members are denied.
+export const memberCheckIn = asyncHandler(async (req, res) => {
+  const student = req.member;
+  const view = memberView(student, req.tenant);
+  if (student.status !== 'active') {
+    throw new ApiError(403, `Membership is ${student.status}. Please see reception.`);
+  }
+  if (view.expired) {
+    throw new ApiError(403, 'Membership expired. Please renew at reception to check in.');
+  }
+  const today = todayString();
+  let attendance = await Attendance.findOne({
+    tenantId: req.tenantId, studentId: student._id, date: today,
+  }).sort({ createdAt: -1 });
+
+  if (!attendance || attendance.checkOut) {
+    attendance = await Attendance.create({
+      tenantId: req.tenantId, studentId: student._id, date: today,
+      checkIn: new Date(), method: 'qr', status: 'present',
+    });
+    return res.json({ action: 'checked_in', message: 'Checked in. Have a great workout!', attendance });
+  }
+  const diffMinutes = Math.max(0, Math.round((Date.now() - new Date(attendance.checkIn).getTime()) / 60000));
+  if (diffMinutes < 1) {
+    return res.json({ action: 'already_checked_in', message: 'You are already checked in!', attendance });
+  }
+  attendance.checkOut = new Date();
+  attendance.durationMinutes = diffMinutes;
+  await attendance.save();
+  res.json({ action: 'checked_out', message: `Checked out after ${diffMinutes} min. See you soon!`, attendance });
+});
+
+// POST /api/member/pin/change {currentPin, newPin} — verify current, revoke other devices.
+export const memberChangePin = asyncHandler(async (req, res) => {
+  const { currentPin, newPin } = req.body || {};
+  if (!validPin(newPin)) throw new ApiError(400, 'New PIN must be 4-6 digits');
+  const key = `${req.ip}:change:${req.member._id}`;
+  checkRate(key);
+  const student = await Student.findById(req.member._id).select('+memberPinHash');
+  if (!student.memberPinHash || !(await bcrypt.compare(String(currentPin || ''), student.memberPinHash))) {
+    recordFail(key);
+    throw new ApiError(401, 'Current PIN is incorrect');
+  }
+  student.memberPinHash = await bcrypt.hash(String(newPin), 10);
+  student.memberPinSetAt = new Date();
+  const cookieToken = parseCookies(req)[MEMBER_COOKIE];
+  student.memberDevices = cookieToken
+    ? (student.memberDevices || []).filter((d) => d.tokenHash === sha(cookieToken))
+    : [];
+  await student.save();
+  attempts.delete(key);
+  res.json({ ok: true, message: 'PIN changed. Other remembered phones were signed out.' });
+});
+
+// GET /api/member/support — gym contact from tenant branding; notices when available.
+export const memberSupport = asyncHandler(async (req, res) => {
+  res.json({
+    workspace: {
+      name: req.tenant.name,
+      slug: req.tenant.slug,
+      contactPhone: req.tenant.branding?.contactPhone || '',
+      address: req.tenant.branding?.address || '',
+    },
+    notices: [],
+  });
 });
 
 export const memberAttendance = asyncHandler(async (req, res) => {
