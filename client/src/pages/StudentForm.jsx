@@ -320,7 +320,7 @@ export default function StudentForm() {
                   {/* Class filter — defaults to the student's class; switch it to
                       add subjects from any other class too. */}
                   <div className="subject-filter">
-                    <span>Showing ${labels.itemPlural.toLowerCase()} for</span>
+                    <span>Showing {labels.itemPlural.toLowerCase()} for</span>
                     <select
                       className="select"
                       value={subjectClassFilter}

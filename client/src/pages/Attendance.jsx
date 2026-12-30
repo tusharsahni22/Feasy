@@ -260,7 +260,7 @@ export default function Attendance() {
           className={`btn ${activeTab === 'roster' ? 'btn-primary' : 'btn-subtle'}`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
-          <Users size={16} /> Full ${labels.memberPlural} Roster ({students.length})
+          <Users size={16} /> Full {labels.memberPlural} Roster ({students.length})
         </button>
       </div>
 
