@@ -21,6 +21,8 @@ export function createApp() {
   // Allowed CORS origins: clientUrl plus local development and internal container ports
   const allowedOrigins = [
     env.clientUrl,
+    'https://dev.teamironchamps.in',
+    'https://dev-admin.teamironchamps.in',
     'http://localhost:5173',
     'http://localhost:8080',
     'http://localhost:8081',

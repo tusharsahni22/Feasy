@@ -55,6 +55,19 @@ const studentSchema = new mongoose.Schema(
       index: true,
     },
 
+    // Member login (PIN + remembered devices). PIN stored only as bcrypt hash.
+    memberPinHash: { type: String, default: '', select: false },
+    memberPinSetAt: { type: Date },
+    memberDevices: [
+      {
+        tokenHash: { type: String, required: true },
+        createdAt: { type: Date, default: Date.now },
+        lastUsedAt: { type: Date, default: Date.now },
+        expiresAt: { type: Date, required: true },
+        userAgent: { type: String, default: '' },
+      },
+    ],
+
     // Diet / Workout Plan
     dietPlan: {
       title: { type: String, trim: true, default: '' },

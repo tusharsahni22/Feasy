@@ -22,6 +22,9 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
     throw new ApiError(401, 'Invalid or expired authentication token');
   }
 
+  if (decoded.type === 'member' || !decoded.userId) {
+    throw new ApiError(401, 'Staff login required');
+  }
   const user = await User.findById(decoded.userId).populate('tenantId');
   if (!user || user.status !== 'active') {
     throw new ApiError(401, 'User account not found or deactivated');

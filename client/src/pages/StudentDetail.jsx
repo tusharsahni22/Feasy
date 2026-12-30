@@ -14,7 +14,7 @@ import {
   PlayCircle,
 } from 'lucide-react';
 import { useApi } from '../hooks/useApi.js';
-import { StudentsAPI, PaymentsAPI } from '../api/endpoints.js';
+import { StudentsAPI, PaymentsAPI, MemberPinAPI } from '../api/endpoints.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
@@ -57,6 +57,8 @@ export default function StudentDetail() {
   const [payToDelete, setPayToDelete] = useState(null);
   const [confirmPause, setConfirmPause] = useState(false);
   const [togglingStatus, setTogglingStatus] = useState(false);
+  const [memberPin, setMemberPin] = useState('');
+  const [settingPin, setSettingPin] = useState(false);
 
   if (loading || !student) return <Loading label="Loading profile…" />;
 
@@ -191,6 +193,40 @@ export default function StudentDetail() {
                 <span className="k">Renews on</span>
                 <span className="v">{formatDate(student.subscriptionEnd)}</span>
               </div>
+            </div>
+          </Card>
+
+          <Card title="Member login PIN">
+            <p style={{ color: 'var(--text-dim)', fontSize: 13, marginTop: 0 }}>
+              Set/reset the PIN this member uses to login on the main site with
+              their mobile number / member ID. Resetting also signs out remembered phones.
+            </p>
+            <div className="hstack" style={{ gap: 10 }}>
+              <input
+                value={memberPin}
+                onChange={(e) => setMemberPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="4–6 digit PIN"
+                inputMode="numeric" className="input"
+                style={{ maxWidth: 180 }}
+              />
+              <Button
+                variant="primary"
+                disabled={settingPin || memberPin.length < 4}
+                onClick={async () => {
+                  setSettingPin(true);
+                  try {
+                    await MemberPinAPI.setPin(id, memberPin);
+                    toast.success('Member PIN set');
+                    setMemberPin('');
+                  } catch (e) {
+                    toast.error(e.message || 'Could not set PIN');
+                  } finally {
+                    setSettingPin(false);
+                  }
+                }}
+              >
+                Set PIN
+              </Button>
             </div>
           </Card>
 
