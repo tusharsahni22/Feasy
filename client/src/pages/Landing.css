@@ -179,3 +179,6 @@
 .lp .mobile-menu-foot{margin-top:auto;padding-top:24px;text-align:center;font-size:.85rem;color:var(--muted,#94a3b8)}
 html.lp-menu-open .lp .chat-fab,html.lp-menu-open .lp .chat-panel{visibility:hidden;opacity:0;pointer-events:none}
 @media (min-width:1025px){.lp .mobile-menu{display:none}}
+
+/* Single coach card centered */
+.lp .trainers{grid-template-columns:minmax(0,520px);justify-content:center}
