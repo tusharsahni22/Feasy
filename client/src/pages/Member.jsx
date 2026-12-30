@@ -1308,6 +1308,22 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
     }
   }, [member, today, tokenRef, reload, setSheet, go, stopCamera]);
 
+  const attachStream = useCallback((stream) => {
+    const video = videoRef.current;
+    if (!video || !stream) return false;
+    if (video.srcObject !== stream) video.srcObject = stream;
+    video.muted = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
+    const pr = video.play();
+    if (pr?.catch) pr.catch(() => { setTimeout(() => video.play().catch(() => {}), 250); });
+    return true;
+  }, []);
+  // Re-attach after every render while camera is on: fixes iOS black
+  // viewfinder where getUserMedia resolved before <video> mounted.
+  useEffect(() => {
+    if (cameraOn && streamRef.current) attachStream(streamRef.current);
+  });
   const startCamera = useCallback(async () => {
     setCameraError('');
     setScanHint('');
@@ -1371,22 +1387,6 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
       }
     }, 180);
   }, [stopCamera, submitDeskToken, attachStream]);
-  const attachStream = useCallback((stream) => {
-    const video = videoRef.current;
-    if (!video || !stream) return false;
-    if (video.srcObject !== stream) video.srcObject = stream;
-    video.muted = true;
-    video.setAttribute('playsinline', '');
-    video.setAttribute('webkit-playsinline', '');
-    const pr = video.play();
-    if (pr?.catch) pr.catch(() => { setTimeout(() => video.play().catch(() => {}), 250); });
-    return true;
-  }, []);
-  // Re-attach after every render while camera is on: fixes iOS black
-  // viewfinder where getUserMedia resolved before <video> mounted.
-  useEffect(() => {
-    if (cameraOn && streamRef.current) attachStream(streamRef.current);
-  });
   const startCameraRef = useRef(startCamera);
   startCameraRef.current = startCamera;
 
