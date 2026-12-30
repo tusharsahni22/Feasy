@@ -2383,7 +2383,13 @@ export default function AdminMobile() {
             {canCollect && <button type="button" className="btn" onClick={() => openCollect(s)}>Collect fee</button>}
             {normalizePhoneQuery(s.parentPhone).length === 10 ? (
               <a className="btn ghost" style={{ display: 'grid', placeItems: 'center' }}
-                href={`https://wa.me/${waNumber(s.parentPhone)}`} target="_blank" rel="noreferrer">WhatsApp</a>
+                href={`https://wa.me/${waNumber(s.parentPhone)}?text=${encodeURIComponent(
+                  due > 0
+                    ? `Hi ${s.name.split(' ')[0]}! Friendly reminder from ${gymName}: your fee of ${money(due)} is due${s.subscriptionEnd ? ` and your ${planNameOf(s)} plan expires on ${fmtD(s.subscriptionEnd)}` : ''}. Please renew at the gym or reply here to pay. Thank you!`
+                    : statusOf(s) !== 'Active'
+                      ? `Hi ${s.name.split(' ')[0]}! Your ${planNameOf(s)} plan at ${gymName}${s.subscriptionEnd ? ` expired on ${fmtD(s.subscriptionEnd)}` : ' has expired'}. Renew today to continue your training — reply here and we will help you.`
+                      : `Hi ${s.name.split(' ')[0]}! This is ${gymName}. Your ${planNameOf(s)} plan is active${s.subscriptionEnd ? ` till ${fmtD(s.subscriptionEnd)}` : ''}. Let us know if you need anything. Happy training!`
+                )}`} target="_blank" rel="noreferrer">WhatsApp</a>
             ) : (
               <button type="button" className="btn ghost" disabled>WhatsApp (no valid mobile)</button>
             )}
