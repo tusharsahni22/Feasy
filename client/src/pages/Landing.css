@@ -166,3 +166,16 @@
 @media (max-width:380px){
   .lp .foot-contact{grid-template-columns:1fr}
 }
+
+/* Mobile menu: solid full-height overlay, no hero bleed-through */
+.lp .mobile-menu{display:flex;flex-direction:column;inset:var(--header) 0 0 0;height:calc(100dvh - var(--header));max-height:none;z-index:65;background:#070b14;border-bottom:0;padding:10px 20px calc(20px + env(safe-area-inset-bottom,0px));overflow-y:auto;opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .22s ease,transform .22s ease,visibility .22s}
+.lp .mobile-menu.open{opacity:1;visibility:visible;transform:none}
+.lp .mobile-menu>a{flex:none;padding:16px 4px;min-height:56px;font-size:1.06rem;border-bottom:1px solid rgba(148,163,184,.14)}
+.lp .mobile-menu>a span{color:var(--amber,#f59e0b);font-size:1.25rem;line-height:1}
+.lp .mobile-menu>a:active{color:var(--amber,#f59e0b)}
+.lp .mobile-menu .row{flex:none;margin-top:20px}
+.lp .mobile-menu .row .btn{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:52px;padding:0 20px;text-align:center;font-size:1rem}
+.lp .mobile-menu .row .btn svg{width:19px;height:19px;flex:none}
+.lp .mobile-menu-foot{margin-top:auto;padding-top:24px;text-align:center;font-size:.85rem;color:var(--muted,#94a3b8)}
+html.lp-menu-open .lp .chat-fab,html.lp-menu-open .lp .chat-panel{visibility:hidden;opacity:0;pointer-events:none}
+@media (min-width:1025px){.lp .mobile-menu{display:none}}
