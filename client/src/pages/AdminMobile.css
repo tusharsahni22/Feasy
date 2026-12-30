@@ -228,3 +228,8 @@
 .aapp .nav{flex-direction:row;gap:0;margin-top:0;align-items:stretch}
 .aapp .nav button{flex:1 1 0;min-width:0;width:auto;padding:0}
 .aapp .nav .fab{flex:none}
+
+/* Avatar initials + row icons centred (listrow span display:block leak) */
+.aapp .listrow .ini,.aapp .ini{display:grid;place-items:center;text-align:center;line-height:1}
+.aapp .listrow .ic{display:grid;place-items:center}
+.aapp .avatar{display:grid;place-items:center;text-align:center;line-height:1}
