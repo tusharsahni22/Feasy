@@ -6,18 +6,32 @@
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/logo-transparent.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0a0e1a" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Feasy" />
+    <!-- No web-app manifest here: the member PWA manifest is injected by
+         Member.jsx on member routes only, so the landing page is not
+         installable as the member app. -->
+    <title>Team Iron Champs — Gym &amp; Fitness | Book a Free Trial</title>
     <meta
       name="description"
-      content="Feasy — Universal Subscription, Membership & Fee Management SaaS."
+      content="Team Iron Champs gym — strength training, weight loss and personal coaching with head coach Amit Singh. Mon–Sat 5:30 AM–10 PM, Sunday 7 AM–12 PM. Book a free trial session."
     />
-    <title>Feasy — Membership & Subscription Management</title>
+    <link rel="canonical" href="https://dev.teamironchamps.in/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Team Iron Champs" />
+    <meta property="og:title" content="Team Iron Champs — Gym &amp; Fitness" />
+    <meta
+      property="og:description"
+      content="Strength training, weight loss and personal coaching with head coach Amit Singh. Book a free trial session."
+    />
+    <meta property="og:url" content="https://dev.teamironchamps.in/" />
+    <meta property="og:image" content="https://dev.teamironchamps.in/logo-transparent.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Team Iron Champs — Gym &amp; Fitness" />
+    <meta
+      name="twitter:description"
+      content="Strength training, weight loss and personal coaching with head coach Amit Singh. Book a free trial session."
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -27,6 +41,16 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <div style="font-family:system-ui,sans-serif;padding:32px 20px;text-align:center">
+        <h1>Team Iron Champs — Gym &amp; Fitness</h1>
+        <p>
+          Please enable JavaScript to book a free trial and see live timings.
+          Opening hours: Mon–Sat 5:30 AM–10:00 PM, Sunday 7:00 AM–12:00 PM.
+        </p>
+        <p><a href="/member/login">Member Login</a></p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -8,21 +8,32 @@ import Subject from '../models/Subject.js';
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { createFailLimiter } from '../utils/rateLimit.js';
+import crypto from 'node:crypto';
+
+// Staff login limiter: account+IP keyed, pruned, exponential backoff.
+const loginLimiter = createFailLimiter({ maxFails: 10, baseLockMs: 15 * 60 * 1000, maxLockMs: 2 * 60 * 60 * 1000 });
+// Dummy hash so unknown-email logins spend the same bcrypt time as real ones.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
 
 function signToken(user) {
   return jwt.sign(
     { userId: user._id, tenantId: user.tenantId, role: user.role, isSuperAdmin: user.isSuperAdmin },
     env.jwtSecret,
-    { expiresIn: '30d' }
+    { expiresIn: '7d' }
   );
 }
 
 // POST /api/auth/register
 // Restricted: Only existing workspace owners or superadmins can create new workspaces/tenants.
 export const register = asyncHandler(async (req, res) => {
-  const { orgName, slug, name, email, password, phone, businessType } = req.body;
+  const { orgName, slug, name, email, password, phone, businessType } = req.body || {};
 
-  if (!orgName || !name || !email || !password) {
+  if (
+    typeof orgName !== 'string' || typeof name !== 'string' ||
+    typeof email !== 'string' || typeof password !== 'string' ||
+    !orgName.trim() || !name.trim() || !email.trim() || !password
+  ) {
     throw new ApiError(400, 'Organization name, user name, email, and password are required');
   }
 
@@ -41,7 +52,7 @@ export const register = asyncHandler(async (req, res) => {
   }
 
   // Derive slug or sanitize provided slug
-  const finalSlug = (slug || orgName)
+  const finalSlug = (typeof slug === 'string' && slug.trim() ? slug : orgName)
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, '-')
     .replace(/-+/g, '-')
@@ -65,7 +76,7 @@ export const register = asyncHandler(async (req, res) => {
     name: name.trim(),
     email: email.toLowerCase().trim(),
     passwordHash,
-    phone: phone ? phone.trim() : '',
+    phone: typeof phone === 'string' ? phone.trim() : '',
     tenantId: tenant._id,
     role: 'owner',
     isSuperAdmin: userCount === 0, // First ever user becomes superadmin
@@ -163,28 +174,36 @@ export const register = asyncHandler(async (req, res) => {
 
 // POST /api/auth/login
 export const login = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
+  const { email, password } = req.body || {};
+  if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
     throw new ApiError(400, 'Email and password are required');
   }
+  const normalizedEmail = email.toLowerCase().trim();
+  const limitKey = `staff-login:${req.ip}:${normalizedEmail}`;
+  loginLimiter.check(limitKey, 'Too many login attempts. Please try again in a few minutes.');
 
-  const user = await User.findOne({ email: email.toLowerCase().trim() }).populate('tenantId');
+  const user = await User.findOne({ email: normalizedEmail }).populate('tenantId');
   if (!user) {
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH); // timing equalisation
+    loginLimiter.recordFail(limitKey);
     throw new ApiError(401, 'Invalid email or password');
   }
 
   const match = await user.comparePassword(password);
   if (!match) {
+    loginLimiter.recordFail(limitKey);
     throw new ApiError(401, 'Invalid email or password');
   }
+  loginLimiter.clear(limitKey);
 
   if (user.status !== 'active') {
     throw new ApiError(403, 'Your account is deactivated');
   }
 
-  if (!user.tenantId || user.tenantId.status !== 'active') {
+  if (!user.tenantId || !['active', 'trial'].includes(user.tenantId.status)) {
     throw new ApiError(403, 'Your workspace is inactive or suspended');
   }
+  res.setHeader('Cache-Control', 'no-store');
 
   const token = signToken(user);
 

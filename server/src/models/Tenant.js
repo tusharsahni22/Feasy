@@ -16,6 +16,7 @@ const tenantSchema = new mongoose.Schema(
       primaryColor: { type: String, default: '#E5A93C' },
       receiptHeader: { type: String, default: '' },
       contactPhone: { type: String, default: '' },
+      contactEmail: { type: String, default: '', trim: true, lowercase: true },
       address: { type: String, default: '' },
     },
     reminderTemplate: { type: String, default: '' },

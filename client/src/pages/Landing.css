@@ -182,3 +182,49 @@ html.lp-menu-open .lp .chat-fab,html.lp-menu-open .lp .chat-panel{visibility:hid
 
 /* Single coach card centered */
 .lp .trainers{grid-template-columns:minmax(0,520px);justify-content:center}
+
+/* ---------- QA fixes 2026-12-31 ---------- */
+.lp [hidden]{display:none!important}
+.lp .skip-link{position:fixed;left:16px;top:-80px;z-index:120;background:var(--amber);color:var(--amber-ink);font-weight:800;padding:12px 18px;border-radius:12px;transition:top .18s}
+.lp .skip-link:focus-visible{top:calc(12px + env(safe-area-inset-top,0px))}
+.lp section[id],.lp .offer{scroll-margin-top:calc(var(--header) + 14px)}
+.lp .pill.is-closed{background:rgba(244,63,94,.14);border-color:rgba(244,63,94,.45);color:#fda4af}
+.lp .pill.is-closed i{background:#f43f5e;box-shadow:0 0 0 4px rgba(244,63,94,.25)}
+.lp .open-now.is-closed{color:#f87171}
+.lp .stat b.long{font-size:1.45rem;line-height:1.15}
+.lp .qr-icon{width:74px;height:74px;flex:none;border-radius:16px;display:grid;place-items:center;background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.45);color:var(--amber)}
+.lp .qr-icon svg{width:40px;height:40px}
+.lp .offer-points{list-style:none;margin:0;padding:38px;display:grid;align-content:center;gap:14px;background:rgba(0,0,0,.14);font-weight:800;color:#221203}
+.lp .offer-points li{display:flex;align-items:center;gap:11px;min-height:44px}
+.lp .offer-points svg{width:22px;height:22px;flex:none;background:#221203;color:#fcd34d;border-radius:50%;padding:4px}
+.lp .reveal{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}
+.lp .reveal.in{opacity:1;transform:none}
+.lp .form-ok.is-error{background:rgba(244,63,94,.12);border-color:rgba(244,63,94,.55)}
+.lp .form-ok.is-error b{color:#fda4af}
+.lp .form-ok-link{color:var(--amber);font-weight:800;text-decoration:underline;text-underline-offset:3px}
+.lp .book-form button[disabled]{opacity:.65;cursor:wait}
+.lp-state{min-height:100svh;display:grid;place-content:center;gap:14px;text-align:center;padding:32px 20px}
+.lp-state h1{font-size:clamp(2.2rem,7vw,3.6rem);margin:0}
+.lp-state p{color:var(--muted);margin:0}
+/* tap targets >=44px */
+.lp .prog button{min-height:44px;padding:10px 0}
+.lp .dot{width:44px;height:44px}
+.lp .chat-head .x{width:44px;height:44px}
+.lp .foot-links a{min-height:44px;padding:10px 0}
+.lp .foot-top{min-height:44px;padding:10px 0}
+.lp a.foot-row{min-height:44px;align-items:center}
+/* keep footer content clear of the chat FAB */
+.lp footer{padding-bottom:calc(112px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+@media (max-width:1024px){.lp .offer-points{padding:6px 38px 38px}}
+@media (max-width:640px){
+  .lp .header-cta .btn{min-height:44px}
+  .lp .burger{width:44px;height:44px}
+  .lp .logo{min-height:44px}
+  .lp .qr-icon{width:62px;height:62px}
+  .lp .offer-points{padding:0 20px 24px;gap:6px}
+  .lp footer{padding-bottom:calc(104px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+}
+@media (prefers-reduced-motion:reduce){
+  .lp .reveal{opacity:1;transform:none;transition:none}
+  .lp .skip-link{transition:none}
+}

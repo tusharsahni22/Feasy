@@ -10,6 +10,7 @@ import { computeEndDate } from '../utils/subscription.js';
 import { decorateStudent } from '../utils/decorate.js';
 import { getSettings } from '../services/settingsService.js';
 import { logAudit } from '../services/auditService.js';
+import { esc } from '../utils/memberSecurity.js';
 
 /**
  * Validate and clean a 10-digit Indian mobile number.
@@ -33,14 +34,14 @@ function cleanAndValidatePhone(rawPhone, fieldLabel = 'Contact number') {
 }
 
 /** Resolve class + subjects, then compute the fee snapshot and subscription window. */
-async function buildFeeAndSubscription(body, existing = null) {
+async function buildFeeAndSubscription(body, existing = null, tenantId = null) {
   const classId = body.classPlan ?? existing?.classPlan;
-  const cls = await ClassPlan.findById(classId);
+  const cls = await ClassPlan.findOne(tenantId ? { _id: classId, tenantId } : { _id: classId });
   if (!cls) throw new ApiError(400, 'A valid class is required');
 
   const subjectIds = body.subjects ?? existing?.subjects?.map(String) ?? [];
   const subjects = subjectIds.length
-    ? await Subject.find({ _id: { $in: subjectIds } })
+    ? await Subject.find(tenantId ? { _id: { $in: subjectIds }, tenantId } : { _id: { $in: subjectIds } })
     : [];
   if (subjectIds.length && subjects.length !== subjectIds.length) {
     throw new ApiError(400, 'One or more selected subjects are invalid');
@@ -58,6 +59,45 @@ async function buildFeeAndSubscription(body, existing = null) {
   else end = existing.subscriptionEnd;
 
   return { fees, plan, start, end, subjectIds };
+}
+
+
+const escRe = esc;
+
+/**
+ * Reject duplicate mobile / member ID within the tenant. (Existing legacy
+ * duplicates are left untouched; an update that keeps the member's own
+ * values is allowed, changing to another member's value is not.)
+ */
+async function assertNoDuplicateIdentity(tenantId, phone, barcode, excludeId = null) {
+  const notSelf = excludeId ? { _id: { $ne: excludeId } } : {};
+  const phoneVariants = [phone, `+91${phone}`, `91${phone}`, `0${phone}`];
+  const phoneClash = await Student.findOne({
+    tenantId,
+    parentPhone: { $in: phoneVariants },
+    ...notSelf,
+  }).select('_id');
+  // Only block when this would create a *new* duplicate: if the member
+  // already shares the number (legacy siblings), keeping it is fine.
+  if (phoneClash) {
+    const self = excludeId
+      ? await Student.findOne({ _id: excludeId, tenantId }).select('parentPhone')
+      : null;
+    const selfDigits = self ? String(self.parentPhone).replace(/\D/g, '').slice(-10) : null;
+    if (selfDigits !== phone) {
+      throw new ApiError(409, 'Another member already uses this mobile number');
+    }
+  }
+  if (barcode) {
+    const barcodeClash = await Student.findOne({
+      tenantId,
+      barcode: new RegExp(`^${escRe(barcode)}$`, 'i'),
+      ...notSelf,
+    }).select('_id');
+    if (barcodeClash) {
+      throw new ApiError(409, 'Another member already uses this member ID / barcode');
+    }
+  }
 }
 
 // GET /api/students
@@ -113,17 +153,31 @@ export const getStudent = asyncHandler(async (req, res) => {
 
 // POST /api/students
 export const createStudent = asyncHandler(async (req, res) => {
-  const { name, parentName, parentPhone } = req.body;
-  if (!name || !parentName || !parentPhone) {
+  const { name, parentName, parentPhone } = req.body || {};
+  if (typeof name !== 'string' || typeof parentName !== 'string' || !name.trim() || !parentName.trim() || !parentPhone) {
     throw new ApiError(400, 'Name, parent/contact name and phone are required');
   }
 
   const validPhone = cleanAndValidatePhone(parentPhone, 'Contact number');
 
-  const { fees, plan, start, end, subjectIds } = await buildFeeAndSubscription(req.body);
+  const { fees, plan, start, end, subjectIds } = await buildFeeAndSubscription(req.body, null, req.tenantId);
 
-  // Auto-generate unique barcode if not supplied
-  const barcode = req.body.barcode?.trim() || `MBR-${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 90 + 10)}`;
+  // Auto-generate unique barcode if not supplied (retry on collision)
+  let barcode = typeof req.body.barcode === 'string' ? req.body.barcode.trim() : '';
+  if (barcode) {
+    await assertNoDuplicateIdentity(req.tenantId, validPhone, barcode);
+  } else {
+    await assertNoDuplicateIdentity(req.tenantId, validPhone, null);
+    for (let attempt = 0; attempt < 10 && !barcode; attempt += 1) {
+      const candidate = `MBR-${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 90 + 10)}`;
+      const clash = await Student.findOne({
+        tenantId: req.tenantId,
+        barcode: new RegExp(`^${escRe(candidate)}$`, 'i'),
+      }).select('_id');
+      if (!clash) barcode = candidate;
+    }
+    if (!barcode) throw new ApiError(409, 'Could not generate a unique member ID. Please try again.');
+  }
 
   const created = await Student.create({
     tenantId: req.tenantId,
@@ -174,15 +228,24 @@ export const updateStudent = asyncHandler(async (req, res) => {
     validPhone = cleanAndValidatePhone(req.body.parentPhone, 'Contact number');
   }
 
-  const pName = req.body.parentName !== undefined ? req.body.parentName.trim() : existing.parentName;
+  const pName = req.body.parentName !== undefined ? String(req.body.parentName).trim() : existing.parentName;
 
   const { fees, plan, start, end, subjectIds } = await buildFeeAndSubscription(
     req.body,
-    existing
+    existing,
+    req.tenantId
   );
 
+  const nextBarcode =
+    req.body.barcode !== undefined
+      ? typeof req.body.barcode === 'string'
+        ? req.body.barcode.trim()
+        : ''
+      : existing.barcode;
+  await assertNoDuplicateIdentity(req.tenantId, validPhone, nextBarcode || null, existing._id);
+
   const fields = {
-    ...(req.body.name !== undefined && { name: req.body.name.trim() }),
+    ...(req.body.name !== undefined && { name: String(req.body.name).trim() }),
     ...(req.body.parentName !== undefined && { parentName: pName }),
     parentPhone: validPhone,
     ...(req.body.gender !== undefined && { gender: req.body.gender }),
@@ -191,7 +254,7 @@ export const updateStudent = asyncHandler(async (req, res) => {
     ...(req.body.status !== undefined && { status: req.body.status }),
     ...(req.body.bloodGroup !== undefined && { bloodGroup: req.body.bloodGroup }),
     ...(req.body.shiftTiming !== undefined && { shiftTiming: req.body.shiftTiming }),
-    ...(req.body.barcode !== undefined && { barcode: req.body.barcode.trim() }),
+    ...(req.body.barcode !== undefined && { barcode: nextBarcode }),
     subjects: subjectIds,
     baseFee: fees.baseFee,
     subjectsFee: fees.subjectsFee,

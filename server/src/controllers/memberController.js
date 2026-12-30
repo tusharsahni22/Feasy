@@ -9,51 +9,73 @@ import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { MEMBER_COOKIE, parseCookies } from '../middleware/memberAuth.js';
+import {
+  pinLimiter,
+  pinLimiterKey,
+  findMemberByIdentifier,
+  validPinFormat,
+  isTrivialPin,
+  verifyMemberPin,
+  dummyPinCompare,
+} from '../utils/memberSecurity.js';
+import { verifyDeskToken } from '../utils/deskToken.js';
+import { assertCanCheckIn, toggleCheckIn } from '../utils/checkin.js';
+import { todayString, monthKey } from '../utils/dates.js';
+import { remainingDays, planToMonths, PLAN_LABELS } from '../utils/subscription.js';
 
 // Member session: auto-logout 10 minutes after PIN login (user decision).
 const SESSION_SECONDS = 10 * 60;
 const MAX_DEVICES = 2;
-// In-memory PIN attempt limiter: key -> {fails, lockedUntil}
-const attempts = new Map();
+const DEFAULT_SLUG = 'team-iron-champs'; // main host only, when no slug is sent
 
-function esc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-function digits(s) { return String(s || '').replace(/\D/g, ''); }
-function sha(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
-
-function checkRate(key) {
-  const a = attempts.get(key);
-  if (a && a.lockedUntil > Date.now()) {
-    throw new ApiError(429, 'Too many attempts. Please try again in a few minutes.');
-  }
-}
-function recordFail(key) {
-  const a = attempts.get(key) || { fails: 0, lockedUntil: 0 };
-  a.fails += 1;
-  if (a.fails >= 5) { a.lockedUntil = Date.now() + 15 * 60 * 1000; a.fails = 0; }
-  attempts.set(key, a);
+function sha(s) {
+  return crypto.createHash('sha256').update(s).digest('hex');
 }
 
+function noStore(res) {
+  res.setHeader('Cache-Control', 'no-store');
+}
+
+/** Strip internal fields from rows returned to members. */
+function stripRow(row) {
+  if (!row) return row;
+  const obj = typeof row.toObject === 'function' ? row.toObject() : { ...row };
+  delete obj.tenantId;
+  delete obj.__v;
+  return obj;
+}
+
+function safePdfUrl(url) {
+  return typeof url === 'string' && /^https:\/\//i.test(url.trim()) ? url.trim() : '';
+}
+
+/**
+ * Resolve the workspace for member login/setup. A provided slug must exist
+ * (404 otherwise — never silently fall back to another tenant). With no
+ * slug, default to the main-host workspace only.
+ */
 async function resolveTenant(slug) {
-  const wanted = String(slug || 'team-iron-champs').toLowerCase().trim();
-  return (await Tenant.findOne({ slug: wanted, status: 'active' }))
-    || (await Tenant.findOne({ slug: 'feasy-main', status: 'active' }));
-}
-
-async function findMember(tenant, identifier) {
-  const id = String(identifier || '').trim();
-  if (!id || !tenant) return null;
-  const d = digits(id);
-  const or = [{ barcode: new RegExp(`^${esc(id)}$`, 'i') }];
-  if (d.length >= 10) or.push({ parentPhone: new RegExp(`${esc(d.slice(-10))}$`) });
-  if (/^[a-f0-9]{4,24}$/i.test(id)) {
-    or.push({ $expr: { $regexMatch: { input: { $toString: '$_id' }, regex: `${esc(id)}$`, options: 'i' } } });
+  if (slug !== undefined && slug !== null && slug !== '') {
+    if (typeof slug !== 'string') throw new ApiError(400, 'Invalid workspace');
+    const tenant = await Tenant.findOne({
+      slug: slug.toLowerCase().trim(),
+      status: { $in: ['active', 'trial'] },
+    });
+    if (!tenant) throw new ApiError(404, 'Workspace not found');
+    return tenant;
   }
-  return Student.findOne({ tenantId: tenant._id, $or: or }).select('+memberPinHash');
+  const tenant = await Tenant.findOne({
+    slug: DEFAULT_SLUG,
+    status: { $in: ['active', 'trial'] },
+  });
+  if (!tenant) throw new ApiError(404, 'Workspace not found');
+  return tenant;
 }
 
 function memberView(student, tenant) {
-  const end = student.subscriptionEnd ? new Date(student.subscriptionEnd) : null;
-  const daysLeft = end ? Math.ceil((end - Date.now()) / 86400000) : null;
+  const daysLeft = remainingDays(student.subscriptionEnd);
+  const diet = student.dietPlan ? { ...(student.dietPlan.toObject?.() || student.dietPlan) } : student.dietPlan;
+  if (diet) diet.pdfUrl = safePdfUrl(diet.pdfUrl);
   return {
     id: student._id,
     name: student.name,
@@ -70,29 +92,42 @@ function memberView(student, tenant) {
     gender: student.gender,
     bloodGroup: student.bloodGroup,
     classPlan: student.classPlan?.name || null,
-    dietPlan: student.dietPlan,
+    dietPlan: diet,
     rememberedDevices: (student.memberDevices || []).filter((d) => d.expiresAt > new Date()).length,
     workspace: {
       name: tenant.name,
       slug: tenant.slug,
       businessType: tenant.businessType,
       contactPhone: tenant.branding?.contactPhone || '',
+      contactEmail: tenant.branding?.contactEmail || '',
       address: tenant.branding?.address || '',
     },
   };
 }
 
-function todayString() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function signMemberToken(student, tenant, deviceId, expiresInSec) {
+  return jwt.sign(
+    {
+      type: 'member',
+      studentId: student._id,
+      tenantId: tenant._id,
+      sv: student.memberSessionVersion || 0,
+      sid: String(deviceId),
+    },
+    env.memberJwtSecret,
+    { expiresIn: expiresInSec }
+  );
+}
+
+function setDeviceCookie(req, res, deviceToken, maxAgeSec) {
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.setHeader(
+    'Set-Cookie',
+    `${MEMBER_COOKIE}=${deviceToken}; Path=/api/member; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure ? '; Secure' : ''}`
+  );
 }
 
 async function issueSession(req, res, student, tenant) {
-  const token = jwt.sign(
-    { type: 'member', studentId: student._id, tenantId: tenant._id },
-    env.jwtSecret,
-    { expiresIn: SESSION_SECONDS }
-  );
   // Remembered device: random token in HttpOnly cookie, hash stored server-side.
   const deviceToken = crypto.randomBytes(32).toString('hex');
   const now = new Date();
@@ -107,52 +142,93 @@ async function issueSession(req, res, student, tenant) {
     userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
   });
   await student.save();
-  const secure = req.headers['x-forwarded-proto'] === 'https' || req.secure;
-  res.setHeader('Set-Cookie',
-    `${MEMBER_COOKIE}=${deviceToken}; Path=/api/member; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}${secure ? '; Secure' : ''}`);
-  return { token, sessionExpiresAt: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString(), member: memberView(student, tenant) };
+  const device = student.memberDevices[student.memberDevices.length - 1];
+  const token = signMemberToken(student, tenant, device._id, SESSION_SECONDS);
+  setDeviceCookie(req, res, deviceToken, SESSION_SECONDS);
+  noStore(res);
+  return {
+    token,
+    sessionExpiresAt: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString(),
+    member: memberView(student, tenant),
+  };
 }
 
-function validPin(pin) { return /^\d{4}$/.test(String(pin || '')); }
+function requireIdentifier(identifier) {
+  if (typeof identifier !== 'string' || !identifier.trim()) {
+    throw new ApiError(400, 'Enter your mobile number or member ID');
+  }
+  return identifier.trim();
+}
+
+function requirePinFormat(pin) {
+  // Format is validated before any lookup/limiter accounting, so malformed
+  // PINs neither leak account state nor burn the lockout budget.
+  if (!validPinFormat(pin)) throw new ApiError(400, 'PIN must be 4 digits');
+}
+
+function requireNonTrivialPin(pin) {
+  if (isTrivialPin(pin)) {
+    throw new ApiError(400, 'That PIN is too easy to guess. Please choose a different 4-digit PIN.');
+  }
+}
 
 // POST /api/member/login {identifier, pin, slug}
 export const memberLogin = asyncHandler(async (req, res) => {
   const { identifier, pin, slug } = req.body || {};
-  const key = `${req.ip}:${String(identifier || '').toLowerCase()}`;
-  checkRate(key);
+  requirePinFormat(pin);
+  const id = requireIdentifier(identifier);
   const tenant = await resolveTenant(slug);
-  const student = await findMember(tenant, identifier);
-  if (!student || !student.memberPinHash) {
-    recordFail(key);
-    if (student && !student.memberPinHash) {
-      // Lets UI offer first-time PIN setup (dev MVP; see report risk note).
-      return res.status(409).json({ code: 'PIN_NOT_SET', message: 'No PIN set yet. Create your PIN to continue.' });
-    }
+  const { student } = await findMemberByIdentifier(tenant, id);
+  const key = pinLimiterKey(tenant, student, id);
+  pinLimiter.check(key);
+
+  if (!student) {
+    await dummyPinCompare(pin);
+    pinLimiter.recordFail(key);
     throw new ApiError(401, 'Invalid mobile / member ID or PIN');
   }
-  if (!validPin(pin)) { recordFail(key); throw new ApiError(400, 'PIN must be 4 digits'); }
-  if (!(await bcrypt.compare(String(pin || ''), student.memberPinHash))) {
-    recordFail(key);
+  if (!student.memberPinHash) {
+    // First-time setup UX: PIN_NOT_SET is only revealed after the account
+    // rate-limit check above, and probing counts toward lockout. (Residual
+    // existence oracle is the owner-accepted first-time-claim tradeoff.)
+    await dummyPinCompare(pin);
+    pinLimiter.recordFail(key);
+    return res
+      .status(409)
+      .json({ code: 'PIN_NOT_SET', message: 'No PIN set yet. Create your PIN to continue.' });
+  }
+  if (!(await verifyMemberPin(student, pin))) {
+    pinLimiter.recordFail(key);
     throw new ApiError(401, 'Invalid mobile / member ID or PIN');
   }
-  attempts.delete(key);
+  pinLimiter.clear(key);
   res.json(await issueSession(req, res, student, tenant));
 });
 
 // POST /api/member/pin/setup {identifier, pin, slug} — first-time only, no PIN exists yet.
 export const memberPinSetup = asyncHandler(async (req, res) => {
   const { identifier, pin, slug } = req.body || {};
-  if (!validPin(pin)) throw new ApiError(400, 'PIN must be 4 digits');
-  const key = `${req.ip}:setup:${String(identifier || '').toLowerCase()}`;
-  checkRate(key);
+  requirePinFormat(pin);
+  requireNonTrivialPin(pin);
+  const id = requireIdentifier(identifier);
   const tenant = await resolveTenant(slug);
-  const student = await findMember(tenant, identifier);
-  if (!student) { recordFail(key); throw new ApiError(401, 'Invalid mobile / member ID'); }
-  if (student.memberPinHash) throw new ApiError(409, 'PIN already set. Please login with your PIN.');
+  const { student } = await findMemberByIdentifier(tenant, id);
+  const key = pinLimiterKey(tenant, student, id);
+  pinLimiter.check(key);
+  if (!student) {
+    await dummyPinCompare(pin);
+    pinLimiter.recordFail(key);
+    throw new ApiError(401, 'Invalid mobile / member ID');
+  }
+  if (student.memberPinHash) {
+    await dummyPinCompare(pin);
+    pinLimiter.recordFail(key);
+    throw new ApiError(409, 'PIN already set. Please login with your PIN.');
+  }
   student.memberPinHash = await bcrypt.hash(String(pin), 10);
   student.memberPinSetAt = new Date();
   await student.save();
-  attempts.delete(key);
+  pinLimiter.clear(key);
   res.json(await issueSession(req, res, student, tenant));
 });
 
@@ -164,144 +240,276 @@ export const memberRememberedSession = asyncHandler(async (req, res) => {
   if (!student) throw new ApiError(401, 'Remembered device expired');
   const device = student.memberDevices.find((d) => d.tokenHash === sha(token));
   if (!device || device.expiresAt <= new Date()) throw new ApiError(401, 'Remembered device expired');
-  device.lastUsedAt = new Date();
   const tenant = await Tenant.findById(student.tenantId);
-  if (!tenant || tenant.status !== 'active') throw new ApiError(403, 'Workspace inactive');
-  const remainingSeconds = Math.max(1, Math.floor((new Date(device.expiresAt) - Date.now()) / 1000));
-  const jwtToken = jwt.sign(
-    { type: 'member', studentId: student._id, tenantId: tenant._id },
-    env.jwtSecret, { expiresIn: Math.min(SESSION_SECONDS, remainingSeconds) }
-  );
+  if (!tenant || !['active', 'trial'].includes(tenant.status)) {
+    throw new ApiError(403, 'Workspace inactive');
+  }
+  device.lastUsedAt = new Date();
   await student.save();
-  res.json({ token: jwtToken, sessionExpiresAt: new Date(device.expiresAt).toISOString(), member: memberView(student, tenant) });
+  const remainingSeconds = Math.max(1, Math.floor((new Date(device.expiresAt) - Date.now()) / 1000));
+  const jwtToken = signMemberToken(student, tenant, device._id, Math.min(SESSION_SECONDS, remainingSeconds));
+  noStore(res);
+  res.json({
+    token: jwtToken,
+    sessionExpiresAt: new Date(device.expiresAt).toISOString(),
+    member: memberView(student, tenant),
+  });
 });
 
-// POST /api/member/logout — revoke this device.
+// POST /api/member/logout — revoke this device (cookie and/or bearer JWT),
+// which immediately revokes its outstanding member JWT via requireMember.
 export const memberLogout = asyncHandler(async (req, res) => {
-  const token = parseCookies(req)[MEMBER_COOKIE];
-  if (token) {
+  const cookieToken = parseCookies(req)[MEMBER_COOKIE];
+  if (cookieToken) {
     await Student.updateOne(
-      { 'memberDevices.tokenHash': sha(token) },
-      { $pull: { memberDevices: { tokenHash: sha(token) } } }
+      { 'memberDevices.tokenHash': sha(cookieToken) },
+      { $pull: { memberDevices: { tokenHash: sha(cookieToken) } } }
     );
   }
-  res.setHeader('Set-Cookie', `${MEMBER_COOKIE}=; Path=/api/member; HttpOnly; SameSite=Lax; Max-Age=0`);
+  const auth = req.headers.authorization;
+  if (auth?.startsWith('Bearer ')) {
+    try {
+      const decoded = jwt.verify(auth.split(' ')[1], env.memberJwtSecret);
+      if (decoded.type === 'member' && decoded.studentId && decoded.sid) {
+        const student = await Student.findById(decoded.studentId);
+        if (student) {
+          student.memberDevices = (student.memberDevices || []).filter(
+            (d) => String(d._id) !== String(decoded.sid)
+          );
+          await student.save();
+        }
+      }
+    } catch {
+      /* already-invalid token: logout still succeeds */
+    }
+  }
+  setDeviceCookie(req, res, '', 0);
+  noStore(res);
   res.json({ ok: true });
 });
+
+function monthLabel(key) {
+  const [y, m] = String(key).split('-').map(Number);
+  if (!y || !m) return key;
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-IN', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/**
+ * Dues: partial payments count toward the fee for their forMonth.
+ * Monthly plan: due = max(0, monthlyFee - paid for current IST month).
+ * Multi-month plans: due = max(0, monthlyFee*months - paid for months in
+ * the current subscription period). Expired: renewal fee minus any advance
+ * payments recorded for future months.
+ */
+function computeDues(student, payments) {
+  const currentMonth = monthKey();
+  const months = planToMonths(student.plan);
+  const periodFee = (student.monthlyFee || 0) * months;
+  const forMonthOf = (p) =>
+    /^\d{4}-\d{2}$/.test(p.forMonth || '') ? p.forMonth : monthKey(p.paidAt || p.createdAt);
+  const sumWhere = (fn) =>
+    payments.reduce((sum, p) => (fn(forMonthOf(p)) ? sum + (p.amount || 0) : sum), 0);
+
+  const paidThisMonth = sumWhere((fm) => fm === currentMonth);
+  const daysLeft = remainingDays(student.subscriptionEnd);
+  const expired = daysLeft !== null && daysLeft < 0;
+
+  let amountDue;
+  let dueLabel;
+  if (expired) {
+    const endMonth = monthKey(student.subscriptionEnd);
+    const advancePaid = sumWhere((fm) => fm > endMonth);
+    amountDue = Math.max(0, periodFee - advancePaid);
+    dueLabel = `Renewal fee (${PLAN_LABELS[student.plan] || 'Monthly'} plan)`;
+  } else if (months === 1) {
+    amountDue = Math.max(0, (student.monthlyFee || 0) - paidThisMonth);
+    dueLabel = `Fee for ${monthLabel(currentMonth)}`;
+  } else {
+    const startMonth = student.subscriptionStart ? monthKey(student.subscriptionStart) : currentMonth;
+    const endMonth = student.subscriptionEnd ? monthKey(student.subscriptionEnd) : currentMonth;
+    const paidForPeriod = sumWhere((fm) => fm >= startMonth && fm <= endMonth);
+    amountDue = Math.max(0, periodFee - paidForPeriod);
+    dueLabel = `${PLAN_LABELS[student.plan] || 'Plan'} fee (${monthLabel(startMonth)} – ${monthLabel(endMonth)})`;
+  }
+  return { amountDue, dueLabel, paidThisMonth, periodFee, forMonth: currentMonth };
+}
 
 export const memberMe = asyncHandler(async (req, res) => {
   const student = await Student.findById(req.member._id).populate('classPlan', 'name');
   const today = todayString();
   const monthPrefix = today.slice(0, 7);
-  const [todayAttendance, monthVisits, payments] = await Promise.all([
-    Attendance.findOne({ tenantId: req.tenantId, studentId: student._id, date: today })
-      .sort({ createdAt: -1 }).lean(),
-    Attendance.countDocuments({
-      tenantId: req.tenantId, studentId: student._id,
-      date: { $regex: `^${monthPrefix}` }, status: { $in: ['present', 'late', 'half_day'] },
+  const [todayAttendance, visitDays, payments] = await Promise.all([
+    Attendance.findOne({ tenantId: req.tenantId, studentId: student._id, date: today }).lean(),
+    Attendance.distinct('date', {
+      tenantId: req.tenantId,
+      studentId: student._id,
+      date: { $regex: `^${monthPrefix}` },
+      status: { $in: ['present', 'late', 'half_day'] },
     }),
     Payment.find({ tenantId: req.tenantId, student: student._id }).lean(),
   ]);
   const totalPaid = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
-  // Simple dues signal: monthly-plan members with no payment recorded for the
-  // current month owe their monthly fee. Other plans: no computed due.
-  const paidThisMonth = payments.some((p) => p.forMonth === monthPrefix);
-  const amountDue = student.plan === 'monthly' && !paidThisMonth ? (student.monthlyFee || 0) : 0;
+  const dues = computeDues(student, payments);
   res.json({
     member: memberView(student, req.tenant),
-    summary: { todayAttendance, monthVisits, totalPaid, amountDue },
+    summary: {
+      todayAttendance: stripRow(todayAttendance),
+      monthVisits: visitDays.length, // distinct IST days, not rows
+      totalPaid,
+      totalPaidLabel: 'Total paid since joining',
+      amountDue: dues.amountDue,
+      dueLabel: dues.dueLabel,
+      paidThisMonth: dues.paidThisMonth,
+      periodFee: dues.periodFee,
+      dueForMonth: dues.forMonth,
+    },
   });
 });
 
-// POST /api/member/checkin — logged-in member checks self in/out.
-// Identity comes from the member token only; expired/paused members are denied.
+// POST /api/member/checkin {deskToken?} — logged-in member checks self in/out.
+// Identity comes from the member token only; expired/paused members are
+// denied. A scanned desk QR payload, when present, must be a valid rotating
+// token for this workspace; without one it is an honest manual check-in.
 export const memberCheckIn = asyncHandler(async (req, res) => {
+  const { deskToken } = req.body || {};
+  const hasDeskToken = deskToken !== undefined && deskToken !== null && deskToken !== '';
+  if (hasDeskToken && !verifyDeskToken(deskToken, req.tenant.slug)) {
+    throw new ApiError(400, 'Invalid or expired desk QR code. Please scan the current code at reception.');
+  }
   const student = req.member;
-  const view = memberView(student, req.tenant);
-  if (student.status !== 'active') {
-    throw new ApiError(403, `Membership is ${student.status}. Please see reception.`);
-  }
-  if (view.expired) {
-    throw new ApiError(403, 'Membership expired. Please renew at reception to check in.');
-  }
-  const today = todayString();
-  let attendance = await Attendance.findOne({
-    tenantId: req.tenantId, studentId: student._id, date: today,
-  }).sort({ createdAt: -1 });
-
-  if (!attendance || attendance.checkOut) {
-    attendance = await Attendance.create({
-      tenantId: req.tenantId, studentId: student._id, date: today,
-      checkIn: new Date(), method: 'qr', status: 'present',
-    });
-    return res.json({ action: 'checked_in', message: 'Checked in. Have a great workout!', attendance });
-  }
-  const diffMinutes = Math.max(0, Math.round((Date.now() - new Date(attendance.checkIn).getTime()) / 60000));
-  if (diffMinutes < 1) {
-    return res.json({ action: 'already_checked_in', message: 'You are already checked in!', attendance });
-  }
-  attendance.checkOut = new Date();
-  attendance.durationMinutes = diffMinutes;
-  await attendance.save();
-  res.json({ action: 'checked_out', message: `Checked out after ${diffMinutes} min. See you soon!`, attendance });
+  assertCanCheckIn(student);
+  const { action, attendance, checkedAt } = await toggleCheckIn({
+    tenantId: req.tenantId,
+    studentId: student._id,
+    method: hasDeskToken ? 'qr' : 'manual',
+  });
+  const messages = {
+    in: 'Checked in. Have a great workout!',
+    out: `Checked out after ${attendance.durationMinutes || 0} min. See you soon!`,
+    already: 'You are already checked in!',
+  };
+  const actions = { in: 'checked_in', out: 'checked_out', already: 'already_checked_in' };
+  res.json({
+    action: actions[action],
+    message: messages[action],
+    checkedAt,
+    attendance: stripRow(attendance),
+  });
 });
 
 // POST /api/member/pin/change {currentPin, newPin} — verify current, revoke other devices.
 export const memberChangePin = asyncHandler(async (req, res) => {
   const { currentPin, newPin } = req.body || {};
-  if (!validPin(currentPin) || !validPin(newPin)) throw new ApiError(400, 'PIN must be 4 digits');
-  const key = `${req.ip}:change:${req.member._id}`;
-  checkRate(key);
+  requirePinFormat(currentPin);
+  requirePinFormat(newPin);
+  requireNonTrivialPin(newPin);
+  if (currentPin === newPin) throw new ApiError(400, 'New PIN must be different from your current PIN');
+  const key = pinLimiterKey(req.tenant, req.member, '');
+  pinLimiter.check(key);
   const student = await Student.findById(req.member._id).select('+memberPinHash');
-  if (!student.memberPinHash || !(await bcrypt.compare(String(currentPin || ''), student.memberPinHash))) {
-    recordFail(key);
+  if (!(await verifyMemberPin(student, currentPin))) {
+    pinLimiter.recordFail(key);
     throw new ApiError(401, 'Current PIN is incorrect');
   }
   student.memberPinHash = await bcrypt.hash(String(newPin), 10);
   student.memberPinSetAt = new Date();
-  const cookieToken = parseCookies(req)[MEMBER_COOKIE];
-  student.memberDevices = cookieToken
-    ? (student.memberDevices || []).filter((d) => d.tokenHash === sha(cookieToken))
-    : [];
+  // Keep only this device; removing the others revokes their JWTs at once.
+  const currentDeviceId = String(req.memberDevice?._id || '');
+  student.memberDevices = (student.memberDevices || []).filter(
+    (d) => String(d._id) === currentDeviceId
+  );
   await student.save();
-  attempts.delete(key);
-  res.json({ ok: true, message: 'PIN changed. Other phones were signed out.' });
+  pinLimiter.clear(key);
+  const body = { ok: true, message: 'PIN changed. Other phones were signed out.' };
+  if (student.memberDevices.length === 1) {
+    const device = student.memberDevices[0];
+    const remaining = Math.max(1, Math.floor((new Date(device.expiresAt) - Date.now()) / 1000));
+    body.token = signMemberToken(student, req.tenant, device._id, Math.min(SESSION_SECONDS, remaining));
+    body.sessionExpiresAt = new Date(device.expiresAt).toISOString();
+  }
+  res.json(body);
 });
 
-// GET /api/member/support — gym contact from tenant branding; notices when available.
+// GET /api/member/support — gym contact from tenant branding; notices are
+// derived from real subscription state (never fabricated).
 export const memberSupport = asyncHandler(async (req, res) => {
+  const student = req.member;
+  const notices = [];
+  const daysLeft = remainingDays(student.subscriptionEnd);
+  if (student.status === 'paused') {
+    notices.push({
+      id: 'paused',
+      title: 'Membership paused',
+      message: 'Your membership is currently paused. Please contact reception to resume.',
+      date: todayString(),
+    });
+  } else if (daysLeft !== null && daysLeft < 0) {
+    notices.push({
+      id: 'renewal',
+      title: 'Membership expired',
+      message: 'Your membership has expired. Please renew at reception to continue.',
+      date: todayString(),
+    });
+  } else if (daysLeft !== null && daysLeft <= 7) {
+    notices.push({
+      id: 'renewal',
+      title: 'Renewal due soon',
+      message:
+        daysLeft === 0
+          ? 'Your membership expires today. Please renew at reception.'
+          : `Your membership expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. Please renew at reception.`,
+      date: todayString(),
+    });
+  }
   res.json({
     workspace: {
       name: req.tenant.name,
       slug: req.tenant.slug,
       contactPhone: req.tenant.branding?.contactPhone || '',
+      contactEmail: req.tenant.branding?.contactEmail || '',
       address: req.tenant.branding?.address || '',
     },
-    notices: [],
+    notices,
   });
 });
 
 export const memberAttendance = asyncHandler(async (req, res) => {
   const rows = await Attendance.find({ tenantId: req.tenantId, studentId: req.member._id })
-    .sort({ date: -1 }).limit(60).lean();
-  res.json({ attendance: rows });
+    .sort({ date: -1 })
+    .limit(60)
+    .lean();
+  res.json({ attendance: rows.map(stripRow) });
 });
 
 export const memberPayments = asyncHandler(async (req, res) => {
   const rows = await Payment.find({ tenantId: req.tenantId, student: req.member._id })
-    .sort({ paidAt: -1 }).limit(60).lean();
-  res.json({ payments: rows });
+    .sort({ paidAt: -1 })
+    .limit(60)
+    .lean();
+  res.json({
+    payments: rows.map((p) => ({
+      ...stripRow(p),
+      forMonthLabel: /^\d{4}-\d{2}$/.test(p.forMonth || '') ? monthLabel(p.forMonth) : null,
+    })),
+  });
 });
 
-// PUT /api/students/:id/member-pin (staff) {pin} — set/reset, revokes devices.
+// PUT /api/students/:id/member-pin (staff owner/admin) {pin} — set/reset,
+// revokes all member devices + outstanding JWTs.
 export const staffSetMemberPin = asyncHandler(async (req, res) => {
   const { pin } = req.body || {};
-  if (!validPin(pin)) throw new ApiError(400, 'PIN must be 4 digits');
+  requirePinFormat(pin);
+  requireNonTrivialPin(pin);
   const student = await Student.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('+memberPinHash');
   if (!student) throw new ApiError(404, 'Member not found');
   student.memberPinHash = await bcrypt.hash(String(pin), 10);
   student.memberPinSetAt = new Date();
   student.memberDevices = [];
+  student.memberSessionVersion = (student.memberSessionVersion || 0) + 1;
   await student.save();
   res.json({ ok: true, message: 'Member PIN set. Member can now login with mobile / member ID + PIN.' });
 });

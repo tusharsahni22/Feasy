@@ -410,3 +410,60 @@
 .mapp .eye-toggle svg.ic{width:19px;height:19px}
 .mapp .eye-toggle:active{transform:scale(.94)}
 .mapp .stat-card .lab{display:flex;align-items:center;gap:6px}
+
+/* ---------- QA fixes 2026-12-31 (appended overrides) ---------- */
+/* Eye toggle: real button, 44px target, never nested in another button */
+.mapp .eye-toggle{width:44px;height:44px;min-height:44px;border-radius:12px}
+.mapp .stat-card-link{display:block;width:100%;text-align:left;padding:0;min-height:44px}
+.mapp .receipt-btn{min-height:44px}
+.mapp .switch{min-height:44px;height:44px}
+.mapp .switch::after{top:10px}
+.mapp .switch[aria-checked="true"]::after{left:23px}
+/* Real Code39 barcode (digital ID + scan fallback) */
+.mapp .barcode-real{height:52px;margin-top:16px;border-radius:10px;overflow:hidden;background:#f4f6fc;padding:6px 8px}
+.mapp .profile-screen .barcode-real{height:46px;margin-top:12px}
+.mapp .id-fallback .mini-barcode{width:96px;height:52px;background:#f4f6fc;border-radius:10px;padding:5px 6px;flex:none;overflow:hidden}
+.mapp .id-fallback .mini-barcode svg{width:100%;height:100%}
+/* Real camera scan */
+.mapp .scan-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mapp .manual-code{margin-top:14px;text-align:left}
+.mapp .manual-code label{display:block;font-size:13px;font-weight:600;color:var(--dim);margin-bottom:8px}
+.mapp .manual-code-row{display:flex;gap:10px}
+.mapp .manual-code-row input{flex:1;min-width:0;min-height:48px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:0 14px;font-size:16px}
+.mapp .manual-code-row .btn-primary{flex:none;padding:0 20px;min-height:48px}
+/* Remember-ID opt-out */
+.mapp .remember-opt{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13.5px;color:var(--dim);cursor:pointer;min-height:44px}
+.mapp .remember-opt input{width:20px;height:20px;accent-color:var(--saffron);flex:none}
+/* Calendar month navigation + today-and-present both visible */
+.mapp .cal-head{display:flex;align-items:center;gap:8px}
+.mapp .cal-head h3{flex:1;min-width:0}
+.mapp .cal-nav{width:44px;height:44px;min-height:44px;border-radius:12px;background:var(--surface-3);color:var(--text);font-size:22px;line-height:1;flex:none}
+.mapp .cal-nav:disabled{opacity:.35}
+.mapp .cal-day.today.present{background:rgba(52,211,154,.22);color:var(--emerald);box-shadow:inset 0 0 0 2px var(--saffron)}
+.mapp .cal-day.today.absent{box-shadow:inset 0 0 0 2px var(--coral)}
+/* Overflow guards (320-360px) */
+.mapp .member-card .dates{flex-wrap:wrap;gap:12px}
+.mapp .member-card .dates>div{min-width:0}
+.mapp .att-summary .lab,.mapp .att-summary .sub{overflow-wrap:anywhere}
+.mapp .list-row{min-width:0}
+.mapp .list-row .grow{min-width:0;overflow-wrap:anywhere}
+.mapp .offer-card .grow{min-width:0}
+.mapp .pay-hero .amount{overflow-wrap:anywhere}
+@media (max-width:360px){
+  .mapp .att-summary{gap:8px}
+  .mapp .id-fallback .mini-barcode{width:76px}
+  .mapp .manual-code-row{flex-direction:column}
+  .mapp .manual-code-row .btn-primary{width:100%}
+}
+/* Receipt print: only the receipt sheet content */
+@media print{
+  body *{visibility:hidden}
+  .mapp .sheet,.mapp .sheet *{visibility:visible}
+  .mapp .sheet{position:absolute;left:0;right:0;bottom:auto;top:0;transform:none;max-width:none;box-shadow:none}
+  .mapp .sheet .sheet-actions,.mapp .sheet .grab,.mapp .sheet-backdrop{display:none}
+}
+
+/* Member PWA: no text selection / callout / double-tap zoom (inputs stay selectable) */
+.mapp,.mapp *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.mapp input,.mapp textarea,.mapp [contenteditable="true"]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.mapp img{-webkit-user-drag:none}

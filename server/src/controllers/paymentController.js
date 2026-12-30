@@ -3,7 +3,8 @@ import Student from '../models/Student.js';
 import DiscountCode from '../models/DiscountCode.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
-import { addMonths, planToMonths } from '../utils/subscription.js';
+import { addMonths, planToMonths, isExpired } from '../utils/subscription.js';
+import { istParts } from '../utils/dates.js';
 import { monthKey } from '../utils/dates.js';
 import { logAudit } from '../services/auditService.js';
 
@@ -65,12 +66,16 @@ export const createPayment = asyncHandler(async (req, res) => {
   // If a discount code was redeemed, bump its usage
   if (discountCode) {
     await DiscountCode.findOneAndUpdate(
-      { tenantId: req.tenantId, code: discountCode.trim().toUpperCase() },
+      { tenantId: req.tenantId, code: String(discountCode).trim().toUpperCase() },
       { $inc: { usageCount: 1 } }
     );
   }
 
   const when = paidAt ? new Date(paidAt) : new Date();
+  if (Number.isNaN(when.getTime())) throw new ApiError(400, 'Invalid payment date');
+  if (forMonth !== undefined && forMonth !== '' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(forMonth))) {
+    throw new ApiError(400, 'forMonth must be YYYY-MM');
+  }
 
   const payment = await Payment.create({
     tenantId: req.tenantId,
@@ -81,7 +86,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     note,
     paidAt: when,
     renewed: Boolean(renew),
-    discountCode: discountCode ? discountCode.trim().toUpperCase() : '',
+    discountCode: typeof discountCode === 'string' ? discountCode.trim().toUpperCase() : '',
     discountAmount: Number(discountAmount) || 0,
     originalAmount: originalAmount !== undefined ? Number(originalAmount) : Number(amount),
   });
@@ -94,17 +99,20 @@ export const createPayment = asyncHandler(async (req, res) => {
     if (restartDate) {
       // User entered an explicit restart date: anchor to this new date
       const restart = new Date(restartDate);
+      if (Number.isNaN(restart.getTime())) throw new ApiError(400, 'Invalid restart date');
       student.subscriptionStart = restart;
-      student.subscriptionEnd = addMonths(restart, planMonths, restart.getDate());
+      student.subscriptionEnd = addMonths(restart, planMonths, istParts(restart).day);
     } else {
       // Standard renewal: extend from whichever is later — today or the current end date —
       // anchored to the student's joining day.
+      // IST calendar: renewing on the expiry day itself extends from the
+      // current end date, not from today.
       const base =
-        student.subscriptionEnd && new Date(student.subscriptionEnd) > new Date()
+        student.subscriptionEnd && !isExpired(student.subscriptionEnd)
           ? new Date(student.subscriptionEnd)
           : new Date();
       const anchorDay = student.subscriptionStart
-        ? new Date(student.subscriptionStart).getDate()
+        ? istParts(student.subscriptionStart).day
         : undefined;
       student.subscriptionEnd = addMonths(base, planMonths, anchorDay);
     }

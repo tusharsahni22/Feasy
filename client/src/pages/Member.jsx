@@ -6,7 +6,23 @@ import './Member.css';
    (feasy-member-ui.html): same CSS values (Member.css, scoped .mapp),
    same SVG icons, same screen structure. Real data in the same slots. */
 
-const TOKEN_KEY = 'feasy_member_token';
+const TOKEN_KEY = 'feasy_member_token'; // legacy key, cleared on sight
+const TOKEN_EXPIRY_KEY = 'feasy_member_token_expiry';
+const LOGGED_OUT_KEY = 'feasy_member_logged_out';
+const DEFAULT_SLUG = 'team-iron-champs';
+// Member JWT lives in memory only (never localStorage). On reload it is
+// re-exchanged from the HttpOnly session cookie via POST /session, so an
+// XSS payload cannot lift a persisted token. Only the expiry is stored.
+let memoryToken = '';
+function setMemberToken(token) {
+  memoryToken = token || '';
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    if (token) sessionStorage.setItem(TOKEN_EXPIRY_KEY, String(tokenExpiryMs(token)));
+    else sessionStorage.removeItem(TOKEN_EXPIRY_KEY);
+  } catch { /* private mode */ }
+}
+function clearMemberToken() { setMemberToken(''); }
 const REMEMBER_ID_KEY = 'feasy_member_remembered_id';
 const REMEMBER_NAME_KEY = 'feasy_member_remembered_name';
 const INSTALL_DISMISS_KEY = 'feasy_member_install_dismissed';
@@ -19,33 +35,94 @@ function tokenExpiryMs(token) {
   } catch { return 0; }
 }
 
-async function memberFetch(path, { method = 'GET', body, token } = {}) {
-  const res = await fetch(`/api/member${path}`, {
-    method,
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.message || 'Request failed');
-    err.code = data.code;
-    err.status = res.status;
+async function apiFetch(url, { method = 'GET', body, token } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.message || 'Request failed');
+      err.code = data.code;
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      const e = new Error('Request timed out — check your connection and try again.');
+      e.code = 'TIMEOUT'; e.status = 0; throw e;
+    }
+    if (err instanceof TypeError) {
+      const e = new Error('You appear to be offline — check your connection and try again.');
+      e.code = 'OFFLINE'; e.status = 0; throw e;
+    }
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  return data;
+}
+const memberFetch = (path, opts) => apiFetch(`/api/member${path}`, opts);
+const isAuthError = (err) => err?.status === 401;
+const isOfflineError = (err) => err?.status === 0;
+
+/* ---- Asia/Kolkata business dates (members are IST; server/host may be UTC) ---- */
+const IST = 'Asia/Kolkata';
+function istParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: IST, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
+  }).formatToParts(date);
+  const get = (t) => parts.find((x) => x.type === t)?.value;
+  return {
+    year: Number(get('year')), month: Number(get('month')), day: Number(get('day')),
+    weekday: get('weekday'),
+  };
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+const dateKey = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
+function istTodayKey() { const t = istParts(); return dateKey(t.year, t.month, t.day); }
+function shiftKey(key, days) {
+  const [y, m, d] = key.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days, 12));
+  return dateKey(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+function keyDow(key) { // 0=Sunday .. 6=Saturday, for a YYYY-MM-DD business date
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay();
+}
+function fmtKey(key, opts = { weekday: 'short', day: 'numeric', month: 'short' }) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-IN', { ...opts, timeZone: 'UTC' });
+}
+function normalizeWaPhone(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  if (digits.length === 10) digits = `91${digits}`; // India default country code
+  return digits;
+}
+function safeHttpUrl(url) {
+  try {
+    const u = new URL(String(url || ''));
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : '';
+  } catch { return ''; }
 }
 
 function fmtDate(d) {
   if (!d) return '—';
-  return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: IST });
 }
 function fmtTime(d) {
   if (!d) return '';
-  return new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  return new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: IST });
 }
 function initials(name) {
   return (name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
@@ -106,37 +183,52 @@ function Ic({ name, style }) {
 const money = (show, v) => (show ? `₹${(v || 0).toLocaleString('en-IN')}` : '₹••••');
 function EyeToggle({ show, onToggle, style }) {
   return (
-    <span
-      role="button" tabIndex={0} className="eye-toggle" style={style}
+    <button
+      type="button" className="eye-toggle" style={style}
       aria-label={show ? 'Hide amounts' : 'Show amounts'} aria-pressed={show}
       onClick={(e) => { e.stopPropagation(); onToggle(); }}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onToggle(); } }}
-    ><Ic name={show ? 'eyeOff' : 'eye'} /></span>
+    ><Ic name={show ? 'eyeOff' : 'eye'} /></button>
   );
 }
 
-/* Decorative QR pattern — same deterministic generator as the prototype */
-function QrArt({ seed = 1042 }) {
-  const cells = useMemo(() => {
-    const n = 25; const cell = 100 / n; const out = [];
-    let rnd = seed;
-    const next = () => { rnd = (rnd * 1103515245 + 12345) % 2147483648; return rnd / 2147483648; };
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const inFinder = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
-      if (!inFinder && next() > 0.52) {
-        out.push(<rect key={`${x}-${y}`} x={x * cell} y={y * cell} width={cell} height={cell} fill="#141a2c" />);
-      }
-    }
-    const finder = (x, y, k) => (
-      <g key={k}>
-        <rect x={x * cell} y={y * cell} width={7 * cell} height={7 * cell} rx="2" fill="#141a2c" />
-        <rect x={(x + 1) * cell} y={(y + 1) * cell} width={5 * cell} height={5 * cell} rx="1.5" fill="#f4f6fc" />
-        <rect x={(x + 2) * cell} y={(y + 2) * cell} width={3 * cell} height={3 * cell} rx="1" fill="#141a2c" />
-      </g>
-    );
-    return [...out, finder(0, 0, 'a'), finder(n - 7, 0, 'b'), finder(0, n - 7, 'c')];
-  }, [seed]);
-  return <svg viewBox="0 0 100 100" aria-hidden="true">{cells}</svg>;
+/* Real Code 39 barcode encoding the member ID (start/stop *, each char
+   9 bar/space elements, wide:narrow = 3:1). Scannable by reception
+   barcode readers; the ID text is printed under it. No decorative QR. */
+const CODE39 = {
+  '0': 'nnnwwnwnn', '1': 'wnnwnnnnw', '2': 'nnwwnnnnw', '3': 'wnwwnnnnn',
+  '4': 'nnnwwnnnw', '5': 'wnnwwnnnn', '6': 'nnwwwnnnn', '7': 'nnnwnnwnw',
+  '8': 'wnnwnnwnn', '9': 'nnwwnnwnn', A: 'wnnnnwnnw', B: 'nnwnnwnnw',
+  C: 'wnwnnwnnn', D: 'nnnnwwnnw', E: 'wnnnwwnnn', F: 'nnwnwwnnn',
+  G: 'nnnnnwwnw', H: 'wnnnnwwnn', I: 'nnwnnwwnn', J: 'nnnnwwwnn',
+  K: 'wnnnnnnww', L: 'nnwnnnnww', M: 'wnwnnnnwn', N: 'nnnnwnnww',
+  O: 'wnnnwnnwn', P: 'nnwnwnnwn', Q: 'nnnnnnwww', R: 'wnnnnnwwn',
+  S: 'nnwnnnwwn', T: 'nnnnwnwwn', U: 'wwnnnnnnw', V: 'nwwnnnnnw',
+  W: 'wwwnnnnnn', X: 'nwnnwnnnw', Y: 'wwnnwnnnn', Z: 'nwwnwnnnn',
+  '-': 'nwnnnnwnw', '.': 'wwnnnnwnn', ' ': 'nwwnnnwnn', '*': 'nwnnwnwnn',
+  $: 'nwnwnwnnn', '/': 'nwnwnnnwn', '+': 'nwnnnwnwn', '%': 'nnnwnwnwn',
+};
+function Barcode({ value, height = 44, dark = '#141a2c' }) {
+  const text = String(value || '').toUpperCase().split('')
+    .filter((c) => CODE39[c]).join('') || 'MEMBER';
+  const encoded = `*${text}*`;
+  const rects = [];
+  let x = 10; // quiet zone
+  encoded.split('').forEach((ch, ci) => {
+    CODE39[ch].split('').forEach((el, ei) => {
+      const w = el === 'w' ? 3 : 1;
+      if (ei % 2 === 0) rects.push(<rect key={`${ci}-${ei}`} x={x} y={0} width={w} height={height} fill={dark} />);
+      x += w;
+    });
+    x += 1; // inter-character gap
+  });
+  const width = x + 9;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Member ID barcode ${text}`}
+      style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="none">
+      <rect x={0} y={0} width={width} height={height} fill="#f4f6fc" />
+      {rects}
+    </svg>
+  );
 }
 
 /* ---------------- PWA: service worker + install prompt ---------------- */
@@ -144,13 +236,15 @@ let swRegistered = false;
 function registerMemberSW() {
   if (swRegistered || !('serviceWorker' in navigator)) return;
   swRegistered = true;
-  navigator.serviceWorker.register('/member-sw.js', { scope: '/' }).then((reg) => {
+  // Scope '/member' keeps the SW off landing/staff/admin pages while
+  // still controlling the manifest start_url (/member).
+  navigator.serviceWorker.register('/member-sw.js', { scope: '/member' }).then((reg) => {
     reg.addEventListener('updatefound', () => {
       const worker = reg.installing;
       if (!worker) return;
       worker.addEventListener('statechange', () => {
         if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-          worker.postMessage('SKIP_WAITING');
+          window.dispatchEvent(new CustomEvent('feasy-sw-update', { detail: { worker } }));
         }
       });
     });
@@ -195,7 +289,7 @@ function InstallHint() {
         <span className="t">Install Feasy on your home screen</span>
         <span className="s" style={{ display: 'block' }}>
           {promptEvent
-            ? 'Opens like an app, scans the door QR in one tap. No app store needed.'
+            ? 'Opens like an app for one-tap check-in. No app store needed.'
             : 'On iPhone: tap Share, then "Add to Home Screen". Opens like an app, no app store needed.'}
         </span>
       </span>
@@ -223,10 +317,37 @@ function useToast() {
 
 function Sheet({ sheet, close }) {
   const open = !!sheet;
+  const sheetRef = useRef(null);
+  const returnFocusRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    returnFocusRef.current = document.activeElement;
+    const node = sheetRef.current;
+    const focusables = () => Array.from(
+      node?.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled)') || []
+    );
+    const t = setTimeout(() => focusables()[0]?.focus(), 60);
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Tab') {
+        const els = focusables();
+        if (!els.length) return;
+        const first = els[0]; const last = els[els.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('keydown', onKey);
+      returnFocusRef.current?.focus?.();
+    };
+  }, [open, close]);
   return (
     <>
       <div className={`sheet-backdrop${open ? ' show' : ''}`} onClick={close} />
-      <div className={`sheet${open ? ' show' : ''}`} role="dialog" aria-modal="true" aria-hidden={!open}>
+      <div ref={sheetRef} className={`sheet${open ? ' show' : ''}`} role="dialog" aria-modal="true" aria-hidden={!open} aria-label={sheet?.title}>
         <div className="grab" />
         {sheet && (
           <>
@@ -251,7 +372,9 @@ function Sheet({ sheet, close }) {
 }
 
 function PinPad({ pin, setPin, max = 4, onSubmit, busy }) {
-  const press = (d) => { if (!busy && pin.length < max) setPin(pin + d); };
+  // Functional updates so rapid taps never lose/duplicate a digit.
+  // Owner decision: yellow tick instead of backspace + auto-login at 4.
+  const press = (d) => { if (!busy) setPin((prev) => (prev.length < max ? prev + d : prev)); };
   return (
     <div className="keypad" aria-label="PIN keypad">
       {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => (
@@ -279,9 +402,34 @@ function PinDots({ pin, total = 4, shake }) {
 }
 
 /* ---------------- Login (prototype screen) ---------------- */
+
+// Member routes only: lock viewport zoom (restored on unmount so landing/admin keep a11y zoom).
+function useMemberViewportLock() {
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="viewport"]');
+    const prev = meta ? meta.getAttribute('content') : null;
+    if (meta) meta.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+    const prevent = (e) => e.preventDefault();
+    document.addEventListener('gesturestart', prevent);
+    document.addEventListener('gesturechange', prevent);
+    return () => {
+      if (meta && prev != null) meta.setAttribute('content', prev);
+      document.removeEventListener('gesturestart', prevent);
+      document.removeEventListener('gesturechange', prevent);
+    };
+  }, []);
+}
+
 export function MemberLogin() {
+  useMemberViewportLock();
   const navigate = useNavigate();
-  const { slug } = useParams();
+  const { slug: slugParam } = useParams();
+  const slug = (slugParam || DEFAULT_SLUG).toLowerCase();
+  const memberPath = slugParam ? `/w/${slug}/member` : '/member';
+  const [workspace, setWorkspace] = useState(null);
+  const [slugNotFound, setSlugNotFound] = useState(false);
+  const [rememberOptIn, setRememberOptIn] = useState(true); // owner: prefilled by default, opt-out available
+  const submitGuard = useRef(false);
   const rememberedId = (() => { try { return localStorage.getItem(REMEMBER_ID_KEY) || ''; } catch { return ''; } })();
   const rememberedName = (() => { try { return localStorage.getItem(REMEMBER_NAME_KEY) || ''; } catch { return ''; } })();
   const [identifier, setIdentifier] = useState(rememberedId);
@@ -302,19 +450,39 @@ export function MemberLogin() {
   const [checking, setChecking] = useState(true);
   const [shake, setShake] = useState(false);
   const [sheet, setSheet] = useState(null);
-  const [toast, toastNode] = useToast();
+  const [, toastNode] = useToast();
 
   useEffect(() => {
     registerMemberSW();
-    memberFetch('/session', { method: 'POST' })
-      .then((d) => {
-        localStorage.setItem(TOKEN_KEY, d.token);
-        if (d.member?.memberId) rememberId(rememberedId || d.member.memberId, d.member.name);
-        navigate('/member', { replace: true });
-      })
-      .catch(() => setChecking(false));
+    let cancelled = false;
+    (async () => {
+      // Workspace lookup first: unknown slug is a real not-found, and the
+      // gym name comes from the API, never hardcoded.
+      try {
+        const info = await apiFetch(`/api/attendance/public/info/${encodeURIComponent(slug)}`);
+        if (!cancelled) setWorkspace(info.workspace || info.tenant || info);
+      } catch (err) {
+        if (!cancelled && err.status === 404) { setSlugNotFound(true); setChecking(false); return; }
+        // Offline/other: still allow PIN entry; login itself will surface errors.
+      }
+      // Skip cookie auto-exchange right after an explicit logout, even if
+      // the server logout call failed and the cookie survived.
+      try {
+        if (sessionStorage.getItem(LOGGED_OUT_KEY)) { setChecking(false); return; }
+      } catch { /* ignore */ }
+      try {
+        const d = await memberFetch('/session', { method: 'POST' });
+        if (cancelled) return;
+        setMemberToken(d.token);
+        if (d.member?.memberId && rememberOptIn) rememberId(rememberedId || d.member.memberId, d.member.name);
+        navigate(memberPath, { replace: true });
+      } catch {
+        if (!cancelled) setChecking(false);
+      }
+    })();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigate]);
+  }, [navigate, slug]);
 
   function useDifferentId() {
     try {
@@ -326,7 +494,7 @@ export function MemberLogin() {
   }
 
   async function submit(activePin) {
-    if (busy) return;
+    if (busy || submitGuard.current) return;
     if (!identifier.trim()) { setError('Enter your mobile number or Member ID first, then tap the tick.'); return; }
     if (String(activePin || '').length !== 4) { setError('PIN must be 4 digits.'); return; }
     if (setupMode && !confirmStage) {
@@ -339,26 +507,33 @@ export function MemberLogin() {
       setShake(true); setTimeout(() => setShake(false), 450);
       return;
     }
-    setError(''); setBusy(true);
+    setError(''); setBusy(true); submitGuard.current = true;
     try {
       const d = await memberFetch(setupMode ? '/pin/setup' : '/login', {
         method: 'POST',
-        body: { identifier: identifier.trim(), pin, slug: slug || 'team-iron-champs' },
+        body: { identifier: identifier.trim(), pin, slug },
       });
-      localStorage.setItem(TOKEN_KEY, d.token);
-      rememberId(identifier.trim(), d.member?.name);
-      navigate('/member', { replace: true });
+      setMemberToken(d.token);
+      try { sessionStorage.removeItem(LOGGED_OUT_KEY); } catch { /* ignore */ }
+      if (rememberOptIn) rememberId(identifier.trim(), d.member?.name);
+      else {
+        try {
+          localStorage.removeItem(REMEMBER_ID_KEY);
+          localStorage.removeItem(REMEMBER_NAME_KEY);
+        } catch { /* ignore */ }
+      }
+      navigate(memberPath, { replace: true });
     } catch (err) {
       if (err.code === 'PIN_NOT_SET') {
         setSetupMode(true); setConfirmStage(false);
         setPin(''); setConfirmPin('');
         setError('First time here — create a 4-digit PIN for your account.');
       } else {
-        setError(err.message);
+        setError(isOfflineError(err) ? err.message : (err.message || 'Login failed. Try again.'));
         setPin(''); setConfirmPin(''); setConfirmStage(false);
         setShake(true); setTimeout(() => setShake(false), 450);
       }
-    } finally { setBusy(false); }
+    } finally { setBusy(false); submitGuard.current = false; }
   }
 
   const activePin = setupMode && confirmStage ? confirmPin : pin;
@@ -375,14 +550,31 @@ export function MemberLogin() {
     }
     const t = setTimeout(() => submit(activePin), 300);
     return () => clearTimeout(t);
+    // identifier included: typing/fixing the ID after the PIN is complete
+    // retriggers auto-login.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePin, setupMode, confirmStage]);
+  }, [activePin, setupMode, confirmStage, identifier]);
 
 
   const pinLabel = setupMode
     ? (confirmStage ? 'Re-enter your new PIN' : 'Create your 4-digit PIN')
     : busy ? 'Logging in…' : 'Enter your 4-digit PIN';
 
+  if (slugNotFound) {
+    return (
+      <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
+        <div className="mapp"><div className="screens">
+          <section className="screen no-nav active" aria-label="Gym not found">
+            <div className="login-hero">
+              <div className="logo-mark" aria-hidden="true">F</div>
+              <h2>Gym not found</h2>
+              <p>We could not find a gym at this link. Check the link from your gym, or ask reception for the correct one.</p>
+            </div>
+          </section>
+        </div></div>
+      </div>
+    );
+  }
   if (checking) {
     return (
       <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
@@ -398,6 +590,7 @@ export function MemberLogin() {
       </div>
     );
   }
+  const gymName = workspace?.name || 'your gym';
 
   return (
     <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
@@ -407,22 +600,48 @@ export function MemberLogin() {
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
               <h2>{setupMode ? 'Create your PIN' : rememberedId && identifier === rememberedId && rememberedName ? `Welcome back, ${rememberedName}` : 'Welcome to Feasy'}</h2>
-              <p>Team Iron Champs member app.<br />Your ID is remembered — just enter your PIN. Session lasts 10 minutes.</p>
+              <p>{gymName} member app.<br />{rememberOptIn ? 'Your ID is remembered on this phone — just enter your PIN.' : 'Enter your ID and PIN.'} Session lasts 10 minutes.</p>
             </div>
 
             <form onSubmit={(e) => { e.preventDefault(); submit(activePin); }}>
               <div className="field">
                 <label htmlFor="login-id">Mobile number or Member ID</label>
                 <input
-                  id="login-id" type="tel" inputMode="tel" autoComplete="username"
+                  id="login-id" type="text" inputMode="text" autoComplete="username"
+                  autoCapitalize="characters" autoCorrect="off" spellCheck={false}
                   value={identifier} onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="+91 98765 43210"
+                  placeholder="Mobile number or Member ID (e.g. TIC57)"
+                  readOnly={setupMode} aria-readonly={setupMode}
                 />
               </div>
               {rememberedId && identifier === rememberedId && !setupMode && (
                 <div className="login-links" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
                   <button type="button" onClick={useDifferentId}>Use a different ID</button>
                 </div>
+              )}
+              {setupMode ? (
+                <div className="login-links" style={{ justifyContent: 'flex-start', marginTop: 4 }}>
+                  <button type="button" onClick={() => {
+                    setSetupMode(false); setConfirmStage(false);
+                    setPin(''); setConfirmPin(''); setError('');
+                  }}>← Back to login</button>
+                </div>
+              ) : (
+                <label className="remember-opt" htmlFor="remember-id">
+                  <input
+                    id="remember-id" type="checkbox" checked={rememberOptIn}
+                    onChange={(e) => {
+                      setRememberOptIn(e.target.checked);
+                      if (!e.target.checked) {
+                        try {
+                          localStorage.removeItem(REMEMBER_ID_KEY);
+                          localStorage.removeItem(REMEMBER_NAME_KEY);
+                        } catch { /* ignore */ }
+                      }
+                    }}
+                  />
+                  <span>Remember my ID on this phone (PIN is never stored)</span>
+                </label>
               )}
 
               <p className="pin-label">{pinLabel}</p>
@@ -435,7 +654,7 @@ export function MemberLogin() {
               </div>
 
               {error && (
-                <div className="form-error" style={{ marginBottom: 16 }}>
+                <div className="form-error" style={{ marginBottom: 16 }} role="alert" aria-live="assertive">
                   <Ic name="alert" /><p>{error}</p>
                 </div>
               )}
@@ -469,17 +688,37 @@ export function MemberLogin() {
 const NAV = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'attendance', label: 'Attendance', icon: 'cal' },
-  { id: 'scan', label: 'Scan QR', icon: 'scan', center: true },
+  { id: 'scan', label: 'Scan', icon: 'scan', center: true },
   { id: 'payments', label: 'Payments', icon: 'card' },
   { id: 'profile', label: 'Profile', icon: 'user' },
 ];
 const NAV_FOR = { home: 'home', attendance: 'attendance', scan: 'scan', payments: 'payments', profile: 'profile', diet: 'home', notices: 'home' };
 
+const TAB_IDS = ['home', 'attendance', 'scan', 'payments', 'profile', 'diet', 'notices'];
 export function MemberHome() {
+  useMemberViewportLock();
   const navigate = useNavigate();
+  const { slug: slugParam } = useParams();
+  const loginPath = slugParam ? `/w/${slugParam.toLowerCase()}/member/login` : '/member/login';
   const [member, setMember] = useState(null);
   const [summary, setSummary] = useState({});
-  const [tab, setTab] = useState('home');
+  const [loadError, setLoadError] = useState('');
+  const [tab, setTabState] = useState(() => {
+    const h = window.location.hash.replace('#', '');
+    return TAB_IDS.includes(h) ? h : 'home';
+  });
+  const setTab = useCallback((next) => {
+    setTabState(next);
+    try { window.history.replaceState(null, '', `#${next}`); } catch { /* ignore */ }
+  }, []);
+  useEffect(() => {
+    const onHash = () => {
+      const h = window.location.hash.replace('#', '');
+      if (TAB_IDS.includes(h)) setTabState(h);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const [showAmounts, setShowAmounts] = useState(false);
   // Every page opens at the top when switching tabs.
   useEffect(() => { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); }, [tab]);
@@ -488,28 +727,37 @@ export function MemberHome() {
   const [support, setSupport] = useState(null);
   const [sheet, setSheet] = useState(null);
   const [toast, toastNode] = useToast();
-  const tokenRef = useRef(localStorage.getItem(TOKEN_KEY) || '');
+  const tokenRef = useRef(memoryToken);
+  const lastLoadRef = useRef(0);
 
+  // Partial data: a failing attendance/payments/support call never
+  // discards a good /me. Only /me failure rejects (401 vs offline is
+  // distinguished by the caller).
   const load = useCallback(async (t) => {
     const me = await memberFetch('/me', { token: t });
     setMember(me.member);
     setSummary(me.summary || {});
-    const [a, p, s] = await Promise.all([
+    lastLoadRef.current = Date.now();
+    const [a, p, sup] = await Promise.allSettled([
       memberFetch('/attendance', { token: t }),
       memberFetch('/payments', { token: t }),
-      memberFetch('/support', { token: t }).catch(() => null),
+      memberFetch('/support', { token: t }),
     ]);
-    setAttendance(a.attendance || []);
-    setPayments(p.payments || []);
-    setSupport(s);
-  }, []);
+    if (a.status === 'fulfilled') setAttendance(a.value.attendance || []);
+    if (p.status === 'fulfilled') setPayments(p.value.payments || []);
+    if (sup.status === 'fulfilled') setSupport(sup.value);
+    if ([a, p, sup].some((r) => r.status === 'rejected' && !isAuthError(r.reason))) {
+      toast('Some details could not load — pull back later or reopen the app.');
+    }
+  }, [toast]);
 
   // Auto-logout when the 10-minute session expires while the app is open.
   useEffect(() => {
     const expire = () => {
-      localStorage.removeItem(TOKEN_KEY);
+      clearMemberToken();
+      tokenRef.current = '';
       try { sessionStorage.setItem(SESSION_EXPIRED_KEY, '1'); } catch { /* ignore */ }
-      navigate('/member/login', { replace: true });
+      navigate(loginPath, { replace: true });
     };
     const check = () => {
       const exp = tokenExpiryMs(tokenRef.current);
@@ -518,39 +766,91 @@ export function MemberHome() {
     check();
     const id = setInterval(check, 5000);
     return () => clearInterval(id);
-  }, [navigate]);
+  }, [navigate, loginPath]);
 
   useEffect(() => {
     registerMemberSW();
-    const goLogin = () => {
-      // 401 after having a token = session expired; ID stays prefilled.
-      if (tokenRef.current) {
-        try { sessionStorage.setItem(SESSION_EXPIRED_KEY, '1'); } catch { /* ignore */ }
-      }
-      localStorage.removeItem(TOKEN_KEY);
-      navigate('/member/login', { replace: true });
-    };
-    const viaCookie = () => memberFetch('/session', { method: 'POST' })
-      .then((d) => {
-        tokenRef.current = d.token;
-        localStorage.setItem(TOKEN_KEY, d.token);
-        return load(d.token);
-      })
-      .catch(goLogin);
-    if (tokenRef.current) {
-      load(tokenRef.current).catch(() => {
-        localStorage.removeItem(TOKEN_KEY);
-        viaCookie();
+    const onUpdate = (e) => {
+      setSheet({
+        icon: 'spark', tone: 'amber', title: 'Update available',
+        body: <>A new version of the member app is ready.</>,
+        actions: [
+          {
+            label: 'Update now', primary: true,
+            onClick: () => {
+              e.detail?.worker?.postMessage('SKIP_WAITING');
+              setTimeout(() => window.location.reload(), 300);
+            },
+          },
+          { label: 'Later' },
+        ],
       });
-    } else viaCookie();
-  }, [load, navigate]);
+    };
+    window.addEventListener('feasy-sw-update', onUpdate);
+    return () => window.removeEventListener('feasy-sw-update', onUpdate);
+  }, []);
+
+  const boot = useCallback(async () => {
+    setLoadError('');
+    const goLoginExpired = () => {
+      clearMemberToken();
+      tokenRef.current = '';
+      try { sessionStorage.setItem(SESSION_EXPIRED_KEY, '1'); } catch { /* ignore */ }
+      navigate(loginPath, { replace: true });
+    };
+    const viaCookie = async () => {
+      const d = await memberFetch('/session', { method: 'POST' });
+      tokenRef.current = d.token;
+      setMemberToken(d.token);
+      await load(d.token);
+    };
+    try {
+      if (tokenRef.current) {
+        try {
+          await load(tokenRef.current);
+        } catch (err) {
+          if (!isAuthError(err)) throw err; // offline != session expired
+          clearMemberToken(); tokenRef.current = '';
+          await viaCookie();
+        }
+      } else {
+        await viaCookie();
+      }
+    } catch (err) {
+      if (isAuthError(err)) goLoginExpired();
+      else setLoadError(err.message || 'Could not load your membership.');
+    }
+  }, [load, navigate, loginPath]);
+
+  useEffect(() => { boot(); }, [boot]);
+
+  // Refetch when returning to the app (throttled to once per 30s).
+  useEffect(() => {
+    const maybeRefetch = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (!tokenRef.current || Date.now() - lastLoadRef.current < 30000) return;
+      load(tokenRef.current).catch((err) => {
+        if (isAuthError(err)) boot();
+      });
+    };
+    document.addEventListener('visibilitychange', maybeRefetch);
+    window.addEventListener('focus', maybeRefetch);
+    return () => {
+      document.removeEventListener('visibilitychange', maybeRefetch);
+      window.removeEventListener('focus', maybeRefetch);
+    };
+  }, [load, boot]);
 
   const ctx = { member, summary, attendance, payments, support, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
 
   async function logout() {
-    await memberFetch('/logout', { method: 'POST' }).catch(() => {});
-    localStorage.removeItem(TOKEN_KEY);
-    navigate('/member/login', { replace: true });
+    // Always clear local state and go to login, even if the server call
+    // fails; the logged-out flag stops cookie auto-exchange bouncing back.
+    try { sessionStorage.setItem(LOGGED_OUT_KEY, '1'); } catch { /* ignore */ }
+    await memberFetch('/logout', { method: 'POST', token: tokenRef.current }).catch(() => {});
+    clearMemberToken();
+    tokenRef.current = '';
+    navigate(loginPath, { replace: true });
   }
   ctx.logout = logout;
 
@@ -562,8 +862,14 @@ export function MemberHome() {
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
               <h2>Welcome to Feasy</h2>
-              <p>Loading your membership…</p>
+              <p>{loadError || 'Loading your membership…'}</p>
             </div>
+            {loadError && (
+              <div style={{ display: 'grid', gap: 11, marginTop: 18 }}>
+                <button type="button" className="btn-primary" onClick={boot}>Try again</button>
+                <button type="button" className="btn-ghost" onClick={() => navigate(loginPath, { replace: true })}>Go to login</button>
+              </div>
+            )}
           </section>
         </div></div>
       </div>
@@ -585,11 +891,11 @@ export function MemberHome() {
         <nav className="bottom-nav" aria-label="Member app navigation">
           <div className="nav-bar">
             {NAV.map((t) => t.center ? (
-              <button key={t.id} type="button" className={`nav-scan${NAV_FOR[tab] === t.id ? ' active' : ''}`} aria-label="Scan QR to check in" onClick={() => setTab(t.id)}>
+              <button key={t.id} type="button" className={`nav-scan${NAV_FOR[tab] === t.id ? ' active' : ''}`} aria-label="Scan desk code to check in" aria-current={NAV_FOR[tab] === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
                 <span className="scan-fab"><Ic name={t.icon} /></span>{t.label}
               </button>
             ) : (
-              <button key={t.id} type="button" className={`nav-item${NAV_FOR[tab] === t.id ? ' active' : ''}`} onClick={() => setTab(t.id)}>
+              <button key={t.id} type="button" className={`nav-item${NAV_FOR[tab] === t.id ? ' active' : ''}`} aria-current={NAV_FOR[tab] === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
                 <Ic name={t.icon} />{t.label}
               </button>
             ))}
@@ -608,14 +914,40 @@ function statusOf(member) {
   if (member.status === 'active') return { label: 'Active', pill: 'green', card: 'Active membership' };
   return { label: planLabel(member.status), pill: 'amber', card: `${planLabel(member.status)} membership` };
 }
+function presentKeySet(attendance) {
+  return new Set(attendance.filter((a) => a.status !== 'absent' && a.date).map((a) => a.date));
+}
 function streakOf(attendance) {
-  const present = new Set(attendance.filter((a) => a.status !== 'absent').map((a) => a.date));
-  const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const present = presentKeySet(attendance);
+  let cursor = istTodayKey();
+  // Today not yet visited doesn't break the streak; Sundays are closed
+  // and are skipped rather than counted as missed days.
+  if (keyDow(cursor) === 0 || !present.has(cursor)) {
+    do { cursor = shiftKey(cursor, -1); } while (keyDow(cursor) === 0);
+  }
   let count = 0;
-  const cursor = new Date();
-  if (!present.has(key(cursor))) cursor.setDate(cursor.getDate() - 1);
-  while (present.has(key(cursor))) { count += 1; cursor.setDate(cursor.getDate() - 1); }
+  while (present.has(cursor)) {
+    count += 1;
+    do { cursor = shiftKey(cursor, -1); } while (keyDow(cursor) === 0);
+  }
   return count;
+}
+function openDaysBetween(fromKey, toKey) {
+  // Inclusive count of non-Sunday (open) days.
+  if (!fromKey || !toKey || fromKey > toKey) return 0;
+  let n = 0; let k = fromKey;
+  while (k <= toKey) { if (keyDow(k) !== 0) n += 1; k = shiftKey(k, 1); }
+  return n;
+}
+function joinKeyOf(member) {
+  const raw = member?.joinedAt || member?.createdAt || member?.subscriptionStart;
+  if (!raw) return null;
+  const t = istParts(new Date(raw));
+  return dateKey(t.year, t.month, t.day);
+}
+function isStaleOpenVisit(a) {
+  return a && !a.checkOut && a.checkIn
+    && (Date.now() - new Date(a.checkIn).getTime() > 12 * 60 * 60 * 1000);
 }
 
 function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggleAmounts }) {
@@ -626,9 +958,15 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
     ? Math.min(100, Math.max(0, Math.round(((Date.now() - start) / (end - start)) * 100)))
     : null;
   const today = summary.todayAttendance;
+  const todayStale = isStaleOpenVisit(today);
   const streak = streakOf(attendance);
-  const monthName = new Date().toLocaleDateString('en-IN', { month: 'long' });
-  const goal = 26;
+  const istNow = istParts();
+  const monthName = fmtKey(dateKey(istNow.year, istNow.month, 1), { month: 'long' });
+  const openThisMonth = openDaysBetween(
+    dateKey(istNow.year, istNow.month, 1),
+    dateKey(istNow.year, istNow.month, new Date(Date.UTC(istNow.year, istNow.month, 0)).getUTCDate())
+  );
+  const goal = Math.min(20, openThisMonth); // realistic monthly target, capped by open days
   const visits = summary.monthVisits ?? 0;
   const ringOffset = 150.8 - (150.8 * Math.min(1, visits / goal));
   const diet = member.dietPlan;
@@ -652,7 +990,7 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
           <span className="pill amber">{member.expired ? 'Renew to continue' : member.daysLeft !== null ? `${member.daysLeft} days left` : ''}</span>
         </div>
         <p className="plan">{planLabel(member.plan)}{member.plan && !/plan/i.test(member.plan) ? '' : ''}</p>
-        <p className="mid">Member ID · {member.memberId}{member.classPlan ? `  ·  ${member.classPlan}` : ''}</p>
+        <p className="mid">Member ID · {member.memberId}{member.classPlan ? `  ·  ${member.classPlan}` : ''}</p>
         <div className="dates">
           <div><p className="lab">Started</p><p className="val">{fmtDate(member.subscriptionStart)}</p></div>
           <div><p className="lab">Expires</p><p className="val">{fmtDate(member.subscriptionEnd)}</p></div>
@@ -669,9 +1007,9 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
       <div className="stat-grid">
         <button type="button" className="stat-card" onClick={() => go('scan')}>
           <span className="lab" style={{ color: 'var(--sky)' }}><Ic name="clock" />TODAY</span>
-          <span className="big" style={{ display: 'block' }}>{today ? (today.checkOut ? 'Checked out' : 'Checked in') : 'Not in yet'}</span>
+          <span className="big" style={{ display: 'block' }}>{today ? (today.checkOut ? 'Checked out' : todayStale ? 'No check-out' : 'Checked in') : 'Not in yet'}</span>
           <span className="sub" style={{ display: 'block' }}>
-            {today ? `In ${fmtTime(today.checkIn)}${today.checkOut ? ` · Out ${fmtTime(today.checkOut)}` : ' · have a great workout'}` : 'Tap Scan at the door to check in'}
+            {today ? `In ${fmtTime(today.checkIn)}${today.checkOut ? ` · Out ${fmtTime(today.checkOut)}` : todayStale ? ' · no check-out recorded' : ' · have a great workout'}` : 'Tap Scan at the desk to check in'}
           </span>
         </button>
         <button type="button" className="stat-card" onClick={() => go('attendance')}>
@@ -679,11 +1017,13 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
           <span className="big" style={{ display: 'block' }}>{streak} days</span>
           <span className="sub" style={{ display: 'block' }}>{visits} visits in {monthName}</span>
         </button>
-        <button type="button" className="stat-card" onClick={() => go('payments')}>
+        <div className="stat-card">
           <span className="lab" style={{ color: 'var(--coral)' }}><Ic name="rupee" />AMOUNT DUE<EyeToggle show={showAmounts} onToggle={toggleAmounts} style={{ marginLeft: 'auto' }} /></span>
-          <span className="big" style={{ display: 'block' }}>{money(showAmounts, summary.amountDue)}</span>
-          <span className="sub" style={{ display: 'block' }}>{summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
-        </button>
+          <button type="button" className="stat-card-link" onClick={() => go('payments')} aria-label="Open payments">
+            <span className="big" style={{ display: 'block' }}>{money(showAmounts, summary.amountDue)}</span>
+            <span className="sub" style={{ display: 'block' }}>{summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
+          </button>
+        </div>
         <button type="button" className="stat-card" onClick={() => go('diet')}>
           <span className="lab" style={{ color: 'var(--emerald)' }}><Ic name="food" />DIET PLAN</span>
           <span className="big" style={{ display: 'block' }}>
@@ -695,7 +1035,7 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
 
       <div className="section-head"><h3>Quick actions</h3></div>
       <div className="quick-grid">
-        <button type="button" className="quick" onClick={() => go('scan')}><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span>Scan QR</button>
+        <button type="button" className="quick" onClick={() => go('scan')}><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span>Scan desk code</button>
         <button type="button" className="quick" onClick={() => go('diet')}><span className="tile" style={{ color: 'var(--emerald)' }}><Ic name="food" /></span>Diet plan</button>
         <button type="button" className="quick" onClick={() => go('profile')}><span className="tile" style={{ color: 'var(--sky)' }}><Ic name="qr" /></span>My ID card</button>
         <button type="button" className="quick" onClick={() => go('notices')}><span className="tile" style={{ color: 'var(--violet)' }}><Ic name="chat" /></span>Contact gym</button>
@@ -705,8 +1045,10 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
       <button
         type="button" className="offer-card"
         onClick={() => setSheet({
-          icon: 'spark', tone: 'amber', title: member.expired ? 'Renew your membership' : 'Renew early, keep your days',
-          body: <>Renew at reception before <b>{fmtDate(member.subscriptionEnd)}</b> — your new plan starts only after the current one ends, so no days are lost.</>,
+          icon: 'spark', tone: 'amber', title: member.expired ? 'Renew now' : 'Renew your membership',
+          body: member.expired
+            ? <>Your plan expired on <b>{fmtDate(member.subscriptionEnd)}</b>. Visit reception to renew and start training again.</>
+            : <>Your plan runs till <b>{fmtDate(member.subscriptionEnd)}</b>. Renew at reception — ask them how the new plan dates will be set.</>,
           actions: [{ label: 'Got it', primary: true }],
         })}
       >
@@ -714,7 +1056,7 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
         <span className="grow">
           <b style={{ fontSize: 15.5 }}>{member.expired ? 'Membership expired — renew to continue' : `Renew ${planLabel(member.plan)} early`}</b>
           <span className="small muted" style={{ display: 'block', marginTop: 4, lineHeight: 1.5 }}>
-            {member.expired ? 'Visit reception to renew and start training again.' : `Your plan runs till ${fmtDate(member.subscriptionEnd)}. Renew early at reception — new days are added after.`}
+            {member.expired ? 'Renew now at reception to start training again.' : `Your plan runs till ${fmtDate(member.subscriptionEnd)}. Renew at reception.`}
           </span>
         </span>
         <span className="chev"><Ic name="chev" /></span>
@@ -738,54 +1080,66 @@ function HomeTab({ member, summary, attendance, go, setSheet, showAmounts, toggl
   );
 }
 
-function AttendanceTab({ member, summary, attendance }) {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  // Monday-first, like the prototype calendar
-  const firstDow = (new Date(year, month, 1).getDay() + 6) % 7;
-  const presentDays = useMemo(() => {
-    const set = new Set();
+function AttendanceTab({ member, attendance }) {
+  const istNow = istParts();
+  const todayKey = dateKey(istNow.year, istNow.month, istNow.day);
+  const [view, setView] = useState({ year: istNow.year, month: istNow.month });
+  const isCurrentMonth = view.year === istNow.year && view.month === istNow.month;
+  const daysInMonth = new Date(Date.UTC(view.year, view.month, 0)).getUTCDate();
+  const firstKey = dateKey(view.year, view.month, 1);
+  const lastKey = dateKey(view.year, view.month, daysInMonth);
+  // Monday-first calendar (Mon=0 .. Sun=6)
+  const firstDow = (keyDow(firstKey) + 6) % 7;
+
+  const { presentDays, absentDays } = useMemo(() => {
+    const present = new Set(); const absent = new Set();
     attendance.forEach((a) => {
-      if (a.date && a.status !== 'absent') {
-        const [y, m, d] = a.date.split('-').map(Number);
-        if (y === year && m === month + 1) set.add(d);
-      }
+      if (!a.date || a.date < firstKey || a.date > lastKey) return;
+      const d = Number(a.date.split('-')[2]);
+      if (a.status === 'absent') absent.add(d); else present.add(d);
     });
-    return set;
-  }, [attendance, year, month]);
-  const absentDays = useMemo(() => {
-    const set = new Set();
-    attendance.forEach((a) => {
-      if (a.date && a.status === 'absent') {
-        const [y, m, d] = a.date.split('-').map(Number);
-        if (y === year && m === month + 1) set.add(d);
-      }
-    });
-    return set;
-  }, [attendance, year, month]);
+    return { presentDays: present, absentDays: absent };
+  }, [attendance, firstKey, lastKey]);
+
   const streak = streakOf(attendance);
-  const monthLabel = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-  const openDays = Math.max(1, now.getDate());
-  const pct = Math.min(100, Math.round(((summary.monthVisits ?? presentDays.size) / openDays) * 100));
+  const monthLabel = fmtKey(firstKey, { month: 'long', year: 'numeric' });
+  // % denominator: open days (excl. closed Sundays) from the later of
+  // month-start / join date, up to today (or month end for past months).
+  const joinKey = joinKeyOf(member);
+  const denomFrom = joinKey && joinKey > firstKey ? joinKey : firstKey;
+  const denomTo = isCurrentMonth ? todayKey : lastKey;
+  const openDays = openDaysBetween(denomFrom, denomTo);
+  const pct = openDays > 0 ? Math.min(100, Math.round((presentDays.size / openDays) * 100)) : 0;
 
   const weeks = useMemo(() => {
+    const present = presentKeySet(attendance);
+    // Monday of the current IST week (Sunday belongs to the week that
+    // started the previous Monday, not tomorrow).
+    const mondayOffset = (keyDow(todayKey) + 6) % 7;
+    const thisMonday = shiftKey(todayKey, -mondayOffset);
     const out = [];
-    const present = attendance.filter((a) => a.status !== 'absent' && a.date);
     for (let w = 5; w >= 0; w--) {
-      const start = new Date(); start.setDate(start.getDate() - start.getDay() - w * 7 + 1);
-      const end = new Date(start); end.setDate(end.getDate() + 7);
-      const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const n = present.filter((a) => a.date >= key(start) && a.date < key(end)).length;
+      const start = shiftKey(thisMonday, -w * 7);
+      const end = shiftKey(start, 7);
+      let n = 0;
+      present.forEach((k) => { if (k >= start && k < end) n += 1; });
       out.push({
         n, hot: w === 0,
-        label: w === 0 ? 'This week' : start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+        label: w === 0 ? 'This week' : fmtKey(start, { day: 'numeric', month: 'short' }),
       });
     }
     return out;
-  }, [attendance]);
+  }, [attendance, todayKey]);
   const maxWeek = Math.max(2, ...weeks.map((w) => w.n));
+
+  const moveMonth = (delta) => {
+    setView((v) => {
+      const dt = new Date(Date.UTC(v.year, v.month - 1 + delta, 1));
+      const next = { year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1 };
+      if (next.year > istNow.year || (next.year === istNow.year && next.month > istNow.month)) return v;
+      return next;
+    });
+  };
 
   return (
     <section className="screen active" aria-label="Attendance">
@@ -795,33 +1149,41 @@ function AttendanceTab({ member, summary, attendance }) {
       </div>
 
       <div className="att-summary">
-        <div className="stat-card"><span className="lab" style={{ color: 'var(--emerald)' }}>VISITS</span><span className="big" style={{ display: 'block' }}>{summary.monthVisits ?? presentDays.size}</span><span className="sub" style={{ display: 'block' }}>this month</span></div>
-        <div className="stat-card"><span className="lab" style={{ color: 'var(--sky)' }}>ATTENDANCE</span><span className="big" style={{ display: 'block' }}>{pct}%</span><span className="sub" style={{ display: 'block' }}>of days so far</span></div>
-        <div className="stat-card"><span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span><span className="big" style={{ display: 'block' }}>{streak}<span style={{ fontSize: 15, color: 'var(--dim)' }}> days</span></span><span className="sub" style={{ display: 'block' }}>keep going</span></div>
+        <div className="stat-card"><span className="lab" style={{ color: 'var(--emerald)' }}>VISITS</span><span className="big" style={{ display: 'block' }}>{presentDays.size}</span><span className="sub" style={{ display: 'block' }}>{isCurrentMonth ? 'this month' : 'that month'}</span></div>
+        <div className="stat-card"><span className="lab" style={{ color: 'var(--sky)' }}>ATTENDANCE</span><span className="big" style={{ display: 'block' }}>{pct}%</span><span className="sub" style={{ display: 'block' }}>of {openDays} open days</span></div>
+        <div className="stat-card"><span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span><span className="big" style={{ display: 'block' }}>{streak}<span style={{ fontSize: 15, color: 'var(--dim)' }}> days</span></span><span className="sub" style={{ display: 'block' }}>Sundays skipped</span></div>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="cal-head">
+          <button type="button" className="cal-nav" aria-label="Previous month" onClick={() => moveMonth(-1)}>‹</button>
           <h3>{monthLabel}</h3>
-          <span className="pill green">{summary.monthVisits ?? presentDays.size} present</span>
+          <button type="button" className="cal-nav" aria-label="Next month" disabled={isCurrentMonth} onClick={() => moveMonth(1)}>›</button>
+          <span className="pill green">{presentDays.size} present</span>
         </div>
         <div className="cal-grid">
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d} className="dow">{d}</span>)}
           {Array.from({ length: firstDow }).map((_, i) => <span key={`x${i}`} className="cal-day" />)}
           {Array.from({ length: daysInMonth }).map((_, i) => {
             const day = i + 1;
+            const key = dateKey(view.year, view.month, day);
+            const isToday = key === todayKey;
+            const isSunday = keyDow(key) === 0;
+            const beforeJoin = joinKey && key < joinKey;
             let cls = 'cal-day';
-            if (day === now.getDate()) cls += ' today';
-            else if (day > now.getDate()) cls += ' future';
-            else if (presentDays.has(day)) cls += ' present';
-            else if (absentDays.has(day)) cls += ' absent';
-            else if (new Date(year, month, day).getDay() === 0) cls += ' rest';
-            return <span key={day} className={cls}>{day}</span>;
+            let label = `${fmtKey(key, { day: 'numeric', month: 'long' })}`;
+            if (presentDays.has(day)) { cls += ' present'; label += ', present'; }
+            else if (key > todayKey) { cls += ' future'; }
+            else if (isSunday) { cls += ' rest'; label += ', closed (Sunday)'; }
+            else if (beforeJoin) { cls += ' future'; label += ', before joining'; }
+            else if (absentDays.has(day) || key < todayKey) { cls += ' absent'; label += ', missed'; }
+            if (isToday) { cls += ' today'; label += ', today'; }
+            return <span key={day} className={cls} role="img" aria-label={label}>{day}</span>;
           })}
         </div>
         <div className="cal-legend">
           <span><i style={{ background: 'rgba(52,211,154,.5)' }} />Present</span>
-          <span><i style={{ background: 'rgba(255,107,107,.45)' }} />Absent</span>
+          <span><i style={{ background: 'rgba(255,107,107,.45)' }} />Missed</span>
           <span><i style={{ background: 'var(--surface-3)' }} />Closed / rest</span>
           <span><i style={{ background: 'var(--saffron)' }} />Today</span>
         </div>
@@ -832,7 +1194,7 @@ function AttendanceTab({ member, summary, attendance }) {
         <div className="bars">
           {weeks.map((w, i) => (
             <div key={i} className="bar-col">
-              <div className={`bar${w.hot ? ' hot' : ''}`} style={{ height: `${Math.max(10, (w.n / maxWeek) * 72)}%` }}><span className="n">{w.n}</span></div>
+              <div className={`bar${w.hot ? ' hot' : ''}`} style={{ height: `${Math.max(10, (w.n / maxWeek) * 72)}%` }} role="img" aria-label={`${w.label}: ${w.n} visits`}><span className="n">{w.n}</span></div>
               <span className="blab">{w.label}</span>
             </div>
           ))}
@@ -841,24 +1203,29 @@ function AttendanceTab({ member, summary, attendance }) {
 
       <div className="section-head"><h3>Recent visits</h3></div>
       <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
-        {attendance.length === 0 && <p className="empty-note">No attendance yet. Scan at the gym door to check in.</p>}
+        {attendance.length === 0 && <p className="empty-note">No attendance yet. Scan the desk code at the gym to check in.</p>}
         {attendance.slice(0, 10).map((a) => {
           const absent = a.status === 'absent';
-          const isToday = a.date === `${year}-${String(month + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+          const isToday = a.date === todayKey;
+          const stale = isStaleOpenVisit(a);
           return (
-            <div key={a._id} className="list-row">
+            <div key={a._id || a.date} className="list-row">
               <span className={`tile ${absent ? 'red' : 'green'}`}><Ic name={absent ? 'x' : 'check'} /></span>
               <span className="grow">
-                <b style={{ fontSize: 14.5 }}>{isToday ? 'Today · ' : ''}{new Date(`${a.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</b>
+                <b style={{ fontSize: 14.5 }}>{isToday ? 'Today · ' : ''}{a.date ? fmtKey(a.date) : ''}</b>
                 <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
-                  {absent ? 'Marked absent' : a.checkIn ? `In ${fmtTime(a.checkIn)}${a.checkOut ? ` · Out ${fmtTime(a.checkOut)}` : ' · workout in progress'}` : planLabel(a.status)}
+                  {absent ? 'Marked absent'
+                    : a.checkIn ? `In ${fmtTime(a.checkIn)}${a.checkOut ? ` · Out ${fmtTime(a.checkOut)}` : stale ? ' · no check-out recorded' : ' · workout in progress'}`
+                    : planLabel(a.status)}
                 </span>
               </span>
               {absent
                 ? <span className="pill red">Absent</span>
-                : isToday && !a.checkOut
-                  ? <span className="pill green">In gym</span>
-                  : <b className="small">{a.durationMinutes ? `${Math.floor(a.durationMinutes / 60)}h ${a.durationMinutes % 60}m` : ''}</b>}
+                : stale
+                  ? <span className="pill amber">No check-out</span>
+                  : isToday && !a.checkOut
+                    ? <span className="pill green">In gym</span>
+                    : <b className="small">{a.durationMinutes ? `${Math.floor(a.durationMinutes / 60)}h ${a.durationMinutes % 60}m` : ''}</b>}
             </div>
           );
         })}
@@ -869,95 +1236,189 @@ function AttendanceTab({ member, summary, attendance }) {
 
 function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }) {
   const [busy, setBusy] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [manualCode, setManualCode] = useState('');
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const scanTimerRef = useRef(null);
+  const submittedRef = useRef(false);
   const today = summary.todayAttendance;
+  const todayStale = isStaleOpenVisit(today);
   const denied = member.expired || member.status !== 'active';
+  const detectorSupported = typeof window !== 'undefined' && 'BarcodeDetector' in window;
 
-  async function checkIn() {
+  const stopCamera = useCallback(() => {
+    clearInterval(scanTimerRef.current);
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setCameraOn(false);
+  }, []);
+  useEffect(() => stopCamera, [stopCamera]);
+
+  async function submitDeskToken(payload) {
+    const deskToken = String(payload || '').trim();
+    if (!deskToken || submittedRef.current) return;
+    submittedRef.current = true;
+    stopCamera();
     setBusy(true);
     try {
-      const d = await memberFetch('/checkin', { method: 'POST', token: tokenRef.current });
+      const d = await memberFetch('/checkin', {
+        method: 'POST', token: tokenRef.current, body: { deskToken },
+      });
       reload();
       if (d.action === 'checked_in') {
         setSheet({
-          icon: 'unlock', tone: 'green', title: 'Checked in',
+          icon: 'check', tone: 'green', title: 'Checked in',
           body: <>Welcome, <b>{member.name?.split(' ')[0]}</b>. Membership active till {fmtDate(member.subscriptionEnd)}.<br />Have a great workout!</>,
           actions: [{ label: 'Done', primary: true, onClick: () => { setSheet(null); go('home'); } }],
         });
       } else if (d.action === 'already_checked_in') {
         setSheet({
           icon: 'clock', tone: 'amber', title: 'Already checked in',
-          body: <>You are already inside{today?.checkIn ? <> since <b>{fmtTime(today.checkIn)}</b></> : ''}. Tap Check out when you leave.</>,
+          body: <>You are already checked in{today?.checkIn ? <> since <b>{fmtTime(today.checkIn)}</b></> : ''}. Scan again when you leave to check out.</>,
           actions: [{ label: 'Got it', primary: true }],
         });
       } else {
         setSheet({
           icon: 'check', tone: 'green', title: 'Checked out',
-          body: <>{d.message}</>,
+          body: <>{d.message || 'Check-out recorded. See you next time!'}</>,
           actions: [{ label: 'Done', primary: true, onClick: () => { setSheet(null); go('home'); } }],
         });
       }
     } catch (err) {
       setSheet({
-        icon: 'x', tone: 'red', title: 'Entry denied',
+        icon: 'x', tone: 'red', title: 'Check-in failed',
         body: <>{err.message}</>,
-        actions: [{ label: 'View payments', primary: true, onClick: () => { setSheet(null); go('payments'); } }, { label: 'Close' }],
+        actions: [
+          { label: 'Try again', primary: true, onClick: () => { setSheet(null); submittedRef.current = false; } },
+          { label: 'View payments', onClick: () => { setSheet(null); go('payments'); } },
+          { label: 'Close' },
+        ],
       });
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+      // Allow a fresh scan for check-out after a successful action.
+      setTimeout(() => { submittedRef.current = false; }, 1500);
+    }
+  }
+
+  async function startCamera() {
+    setCameraError('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Camera is not available in this browser. Type the desk code below instead.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' }, audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOn(true);
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      });
+      if (!detectorSupported) {
+        setCameraError('This browser cannot read QR codes automatically. Type the desk code shown at reception below.');
+        return;
+      }
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      scanTimerRef.current = setInterval(async () => {
+        if (!videoRef.current || videoRef.current.readyState < 2) return;
+        try {
+          const codes = await detector.detect(videoRef.current);
+          const raw = codes?.[0]?.rawValue;
+          if (raw) submitDeskToken(raw);
+        } catch { /* keep scanning */ }
+      }, 350);
+    } catch (err) {
+      setCameraOn(false);
+      setCameraError(err?.name === 'NotAllowedError'
+        ? 'Camera permission was denied. Allow camera access, or type the desk code below.'
+        : 'Could not start the camera. Type the desk code below instead.');
+    }
   }
 
   return (
-    <section className="screen active" aria-label="Scan QR to check in">
+    <section className="screen active" aria-label="Scan desk code to check in">
       <div className="scan-wrap">
         <div className="screen-title">
-          <h2>Scan to enter</h2>
-          <p>Point your camera at the QR fixed beside the gym door.</p>
+          <h2>Scan to check in</h2>
+          <p>Scan the rotating code at the gym desk, or type it below. This records your attendance — it does not unlock the door.</p>
         </div>
 
         <div className="door-status">
           <span className="pulse" aria-hidden="true" style={denied ? { background: 'var(--coral)', boxShadow: 'none', animation: 'none' } : undefined} />
-          <span className="grow"><b>Main door</b> <span className="muted">· {member.workspace?.name}</span></span>
-          <span className={`pill ${denied ? 'red' : 'green'}`}>{denied ? 'Denied' : 'Ready'}</span>
+          <span className="grow"><b>Desk check-in</b> <span className="muted">· {member.workspace?.name}</span></span>
+          <span className={`pill ${denied ? 'red' : 'green'}`}>{denied ? (member.expired ? 'Expired' : planLabel(member.status)) : today && !today.checkOut && !todayStale ? 'Checked in' : 'Active'}</span>
         </div>
 
-        <div className="viewfinder" role="img" aria-label="Camera viewfinder showing the gym door QR code">
-          <div className="grid-bg" />
-          <div className="vf-qr"><QrArt seed={987654} /></div>
+        <div className="viewfinder" aria-label="Camera viewfinder for the desk code">
+          {cameraOn ? (
+            <video ref={videoRef} className="scan-video" playsInline muted aria-label="Camera preview" />
+          ) : (
+            <>
+              <div className="grid-bg" />
+              <p className="vf-label" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, textAlign: 'center' }}>
+                Camera is off.<br />Tap “Start camera” and point it at the desk code.
+              </p>
+            </>
+          )}
           <span className="corner tl" /><span className="corner tr" />
           <span className="corner bl" /><span className="corner br" />
-          <span className="scan-line" />
-          <p className="vf-label">{member.workspace?.name} · Main Entrance</p>
+          {cameraOn && <span className="scan-line" />}
         </div>
 
+        {cameraError && (
+          <div className="form-error" role="alert" aria-live="assertive" style={{ marginTop: 14 }}>
+            <Ic name="alert" /><p>{cameraError}</p>
+          </div>
+        )}
+
         <div className="scan-actions">
-          {denied ? (
-            <button
-              type="button" className="btn-primary"
-              onClick={() => setSheet({
-                icon: 'x', tone: 'red', title: 'Entry denied',
-                body: <>{member.expired ? <>Your plan has <b>expired</b> on {fmtDate(member.subscriptionEnd)}.</> : <>Your membership is <b>{member.status}</b>.</>} Please renew at reception to check in.</>,
-                actions: [{ label: 'View payments', primary: true, onClick: () => { setSheet(null); go('payments'); } }, { label: 'Close' }],
-              })}
-            >
-              <span className="row" style={{ justifyContent: 'center', gap: 9 }}><Ic name="scan" />Check in</span>
-            </button>
+          {cameraOn ? (
+            <button type="button" className="btn-ghost" onClick={stopCamera}>Stop camera</button>
           ) : (
-            <button type="button" className="btn-primary" disabled={busy} onClick={checkIn}>
+            <button type="button" className="btn-primary" disabled={busy} onClick={startCamera}>
               <span className="row" style={{ justifyContent: 'center', gap: 9 }}>
-                <Ic name="scan" />{busy ? 'Please wait…' : today && !today.checkOut ? 'Check out' : 'Check in now'}
+                <Ic name="scan" />{busy ? 'Please wait…' : 'Start camera'}
               </span>
             </button>
           )}
-          <a className="btn-ghost" href={`/checkin/${member.workspace?.slug || 'team-iron-champs'}`}>Open desk QR check-in page</a>
+          <form
+            className="manual-code"
+            onSubmit={(e) => { e.preventDefault(); submitDeskToken(manualCode); }}
+          >
+            <label htmlFor="manual-desk-code">No camera? Type the desk code</label>
+            <div className="manual-code-row">
+              <input
+                id="manual-desk-code" type="text" inputMode="text" autoCapitalize="characters"
+                autoComplete="off" spellCheck={false}
+                placeholder="FEASY-DESK:…"
+                value={manualCode} onChange={(e) => setManualCode(e.target.value)}
+              />
+              <button type="submit" className="btn-primary" disabled={busy || !manualCode.trim()}>
+                {today && !today.checkOut && !todayStale ? 'Check out' : 'Check in'}
+              </button>
+            </div>
+            <p className="small muted" style={{ marginTop: 8, lineHeight: 1.5 }}>
+              The code is shown on the desk screen at reception and changes regularly, so an old screenshot will not work.
+            </p>
+          </form>
+          <a className="btn-ghost" href={`/checkin/${member.workspace?.slug || DEFAULT_SLUG}`}>Open desk check-in page</a>
         </div>
 
         <div className="denied-note" style={{ marginTop: 16 }}>
           <Ic name="alert" />
-          <p><b>If entry is denied</b> — expired plan, paused membership, or already checked in — you will see the reason here, with a one-tap option to contact reception.</p>
+          <p><b>If check-in is denied</b> — expired plan, paused membership, or an expired desk code — you will see the reason here. Reception can always check you in with your member ID.</p>
         </div>
 
-        <div className="section-head"><h3>No camera? Use your ID</h3></div>
+        <div className="section-head"><h3>No code? Use your ID</h3></div>
         <button type="button" className="card id-fallback" onClick={() => go('profile')}>
-          <span className="mini-qr"><QrArt seed={1042} /></span>
+          <span className="mini-barcode"><Barcode value={member.memberId} height={40} /></span>
           <span className="grow">
             <b style={{ fontSize: 15.5 }}>Digital member ID</b>
             <span className="small muted" style={{ display: 'block', marginTop: 3, lineHeight: 1.5 }}>Show {member.memberId} at reception — staff can check you in.</span>
@@ -968,25 +1429,28 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
         <div className="section-head"><h3>Recent entries</h3></div>
         <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
           {attendance.filter((a) => a.status !== 'absent').length === 0 && <p className="empty-note">No entries yet.</p>}
-          {attendance.filter((a) => a.status !== 'absent').slice(0, 3).map((a) => (
-            <div key={a._id} className="list-row">
-              <span className={`tile ${a.checkOut ? 'sky' : 'green'}`}><Ic name={a.checkOut ? 'clock' : 'unlock'} /></span>
-              <span className="grow">
-                <b style={{ fontSize: 14.5 }}>{new Date(`${a.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}{a.checkIn ? ` · ${fmtTime(a.checkIn)}` : ''}</b>
-                <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
-                  {a.checkOut ? `Checked out ${fmtTime(a.checkOut)}` : 'Checked in'}
+          {attendance.filter((a) => a.status !== 'absent').slice(0, 3).map((a) => {
+            const stale = isStaleOpenVisit(a);
+            return (
+              <div key={a._id || a.date} className="list-row">
+                <span className={`tile ${a.checkOut ? 'sky' : stale ? 'amber' : 'green'}`}><Ic name={a.checkOut || stale ? 'clock' : 'check'} /></span>
+                <span className="grow">
+                  <b style={{ fontSize: 14.5 }}>{a.date ? fmtKey(a.date) : ''}{a.checkIn ? ` · ${fmtTime(a.checkIn)}` : ''}</b>
+                  <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
+                    {a.checkOut ? `Checked out ${fmtTime(a.checkOut)}` : stale ? 'No check-out recorded' : 'Checked in'}
+                  </span>
                 </span>
-              </span>
-              <span className={`pill ${a.checkOut ? 'sky' : 'green'}`}>{a.checkOut ? 'Out' : 'In'}</span>
-            </div>
-          ))}
+                <span className={`pill ${a.checkOut ? 'sky' : stale ? 'amber' : 'green'}`}>{a.checkOut ? 'Out' : stale ? 'No out' : 'In'}</span>
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
   );
 }
 
-function PaymentsTab({ member, summary, payments, toast, setSheet, showAmounts, toggleAmounts }) {
+function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleAmounts }) {
   const due = summary.amountDue || 0;
   return (
     <section className="screen active" aria-label="Payments">
@@ -1023,16 +1487,20 @@ function PaymentsTab({ member, summary, payments, toast, setSheet, showAmounts, 
       <button
         type="button" className="offer-card" style={{ marginTop: 14 }}
         onClick={() => setSheet({
-          icon: 'spark', tone: 'amber', title: 'Renew early, keep your days',
-          body: <>Renew at reception before <b>{fmtDate(member.subscriptionEnd)}</b> — your new plan starts only after the current one ends, so no days are lost.</>,
+          icon: 'spark', tone: 'amber', title: member.expired ? 'Renew now' : 'Renew your membership',
+          body: member.expired
+            ? <>Your plan expired on <b>{fmtDate(member.subscriptionEnd)}</b>. Visit reception to renew.</>
+            : <>Your plan runs till <b>{fmtDate(member.subscriptionEnd)}</b>. Renew at reception — ask them how the new plan dates will be set.</>,
           actions: [{ label: 'Got it', primary: true }],
         })}
       >
         <span className="pct">{member.daysLeft !== null && !member.expired ? member.daysLeft : '—'}<br /><span style={{ fontSize: 13 }}>DAYS</span></span>
         <span className="grow">
-          <b style={{ fontSize: 15.5 }}>Early renewal: {planLabel(member.plan)}</b>
+          <b style={{ fontSize: 15.5 }}>{member.expired ? `Renew now: ${planLabel(member.plan)}` : `Renewal: ${planLabel(member.plan)}`}</b>
           <span className="small muted" style={{ display: 'block', marginTop: 4, lineHeight: 1.5 }}>
-            Renew before {fmtDate(member.subscriptionEnd)} at reception. New plan starts after your current plan ends.
+            {member.expired
+              ? `Expired on ${fmtDate(member.subscriptionEnd)}. Renew at reception to continue.`
+              : `Runs till ${fmtDate(member.subscriptionEnd)}. Renew at reception.`}
           </span>
         </span>
         <span className="chev"><Ic name="chev" /></span>
@@ -1051,7 +1519,28 @@ function PaymentsTab({ member, summary, payments, toast, setSheet, showAmounts, 
               </span>
               {p.discountAmount > 0 && <span className="pill green" style={{ marginTop: 7 }}>{money(showAmounts, p.discountAmount)} discount applied</span>}
             </span>
-            <button type="button" className="receipt-btn" onClick={() => toast('Receipt available at reception')}><Ic name="download" />Receipt</button>
+            <button
+              type="button" className="receipt-btn"
+              onClick={() => setSheet({
+                icon: 'doc', tone: 'green', title: 'Payment receipt',
+                body: (
+                  <span className="receipt-print" style={{ display: 'block', textAlign: 'left' }}>
+                    <b>{member.workspace?.name || 'Feasy'}</b><br />
+                    Member: {member.name} ({member.memberId})<br />
+                    Amount: <b>₹{(p.amount || 0).toLocaleString('en-IN')}</b>
+                    {p.discountAmount > 0 ? <> · Discount ₹{p.discountAmount.toLocaleString('en-IN')}</> : null}<br />
+                    Paid: {fmtDate(p.paidAt)} · {planLabel(p.method)}
+                    {p.forMonth ? <><br />Covers: {p.forMonth}</> : null}
+                    {p.note ? <><br />Note: {p.note}</> : null}
+                    {p.receiptNo || p._id ? <><br />Ref: {p.receiptNo || p._id}</> : null}
+                  </span>
+                ),
+                actions: [
+                  { label: 'Print / save PDF', primary: true, onClick: () => window.print() },
+                  { label: 'Close' },
+                ],
+              })}
+            ><Ic name="download" />Receipt</button>
           </div>
         ))}
       </div>
@@ -1066,7 +1555,8 @@ function PaymentsTab({ member, summary, payments, toast, setSheet, showAmounts, 
 
 function DietTab({ member, go, toast }) {
   const diet = member.dietPlan;
-  const has = diet?.details || diet?.title;
+  const pdfUrl = safeHttpUrl(diet?.pdfUrl);
+  const has = diet?.details || diet?.title || pdfUrl || diet?.caloriesTarget > 0;
   return (
     <section className="screen active" aria-label="Diet plan">
       <div className="screen-title">
@@ -1089,15 +1579,11 @@ function DietTab({ member, go, toast }) {
 
           {diet.caloriesTarget > 0 && (
             <div className="card" style={{ marginTop: 14 }}>
-              <h3 style={{ fontSize: 16 }}>Daily targets</h3>
+              <h3 style={{ fontSize: 16 }}>Daily target</h3>
               <div className="macro-row">
-                <div className="row"><span className="muted">Calories</span><b>{diet.caloriesTarget.toLocaleString('en-IN')} kcal</b></div>
-                <div className="progress green"><i style={{ width: '82%' }} /></div>
+                <div className="row"><span className="muted">Calories (set by your trainer)</span><b>{diet.caloriesTarget.toLocaleString('en-IN')} kcal</b></div>
               </div>
-              <div className="macro-row">
-                <div className="row"><span className="muted" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Ic name="drop" style={{ width: 16, height: 16, color: 'var(--sky)' }} />Water</span><b>3.5 litres</b></div>
-                <div className="progress"><i style={{ width: '70%', background: 'linear-gradient(90deg,#1d9be0,var(--sky))' }} /></div>
-              </div>
+              <p className="small muted" style={{ lineHeight: 1.55 }}>This is the target your trainer set — the app does not track what you eat or drink.</p>
             </div>
           )}
 
@@ -1108,15 +1594,15 @@ function DietTab({ member, go, toast }) {
               <div className="rail"><i /></div>
               <div className="grow">
                 <h4>{diet.title || 'Diet plan'}</h4>
-                <p style={{ whiteSpace: 'pre-wrap' }}>{diet.details || 'Details are in the full plan PDF.'}</p>
+                <p style={{ whiteSpace: 'pre-wrap' }}>{diet.details || (pdfUrl ? 'Details are in the full plan PDF below.' : 'Ask your trainer for the plan details.')}</p>
                 {diet.caloriesTarget > 0 && <p className="kcal">{diet.caloriesTarget.toLocaleString('en-IN')} kcal daily target</p>}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'grid', gap: 11, marginTop: 18 }}>
-            {diet.pdfUrl ? (
-              <a className="btn-primary" href={diet.pdfUrl} target="_blank" rel="noreferrer">
+            {pdfUrl ? (
+              <a className="btn-primary" href={pdfUrl} target="_blank" rel="noreferrer">
                 <span className="row" style={{ justifyContent: 'center', gap: 9 }}><Ic name="doc" />View full plan PDF</span>
               </a>
             ) : (
@@ -1146,15 +1632,23 @@ function DietTab({ member, go, toast }) {
   );
 }
 
-function NoticesTab({ member, support, setSheet, toast, go }) {
+function NoticesTab({ member, support, setSheet, go }) {
   const ws = support?.workspace || member.workspace || {};
-  const phone = (ws.contactPhone || '').replace(/[^\d+]/g, '');
+  // Real gym contact from tenant branding (set by the gym) — never a
+  // placeholder. Owner's number arrives via branding contactPhone.
+  const rawPhone = ws.contactPhone || ws.phone || member.workspace?.contactPhone || '';
+  const waPhone = normalizeWaPhone(rawPhone);
+  const telPhone = waPhone ? `+${waPhone}` : '';
+  const notices = Array.isArray(support?.notices) ? support.notices
+    : Array.isArray(member.notices) ? member.notices : [];
   const supportSheet = (title) => setSheet({
     icon: 'chat', tone: 'amber', title,
-    body: <>Please contact <b>{ws.name || member.workspace?.name}</b> reception{phone ? <> on <b>{ws.contactPhone}</b></> : ''} — they can help with this right away.</>,
-    actions: phone
-      ? [{ label: 'Call reception', primary: true, onClick: () => { window.location.href = `tel:${phone}`; } }, { label: 'Close' }]
-      : [{ label: 'Got it', primary: true }],
+    body: <>Message or call <b>{ws.name || member.workspace?.name}</b> reception on <b>{rawPhone}</b> — mention your member ID <b>{member.memberId}</b> and they can help right away.</>,
+    actions: [
+      { label: 'WhatsApp gym', primary: true, onClick: () => { window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(`Hi, I am ${member.name} (${member.memberId}). ${title}: `)}`, '_blank', 'noreferrer'); } },
+      { label: 'Call reception', onClick: () => { window.location.href = `tel:${telPhone}`; } },
+      { label: 'Close' },
+    ],
   });
   return (
     <section className="screen active" aria-label="Notices and support">
@@ -1164,67 +1658,80 @@ function NoticesTab({ member, support, setSheet, toast, go }) {
       </div>
 
       <div className="stack">
-        <div className="card notice-card">
-          <span className="tile sky" style={{ width: 46, height: 46, borderRadius: 14, display: 'grid', placeItems: 'center' }}><Ic name="bell" /></span>
-          <span className="grow">
-            <h4>No new notices</h4>
-            <p>Announcements from your gym will appear here.</p>
-            <p className="tiny" style={{ color: 'var(--faint)', marginTop: 7 }}>{ws.name || member.workspace?.name}</p>
-          </span>
-        </div>
+        {notices.length === 0 ? (
+          <div className="card notice-card">
+            <span className="tile sky" style={{ width: 46, height: 46, borderRadius: 14, display: 'grid', placeItems: 'center' }}><Ic name="bell" /></span>
+            <span className="grow">
+              <h4>No new notices</h4>
+              <p>Announcements from your gym will appear here.</p>
+              <p className="tiny" style={{ color: 'var(--faint)', marginTop: 7 }}>{ws.name || member.workspace?.name}</p>
+            </span>
+          </div>
+        ) : notices.map((n, i) => (
+          <div key={n._id || n.id || i} className="card notice-card">
+            <span className="tile sky" style={{ width: 46, height: 46, borderRadius: 14, display: 'grid', placeItems: 'center' }}><Ic name="bell" /></span>
+            <span className="grow">
+              <h4>{n.title || 'Notice'}</h4>
+              <p>{n.body || n.message || n.text || ''}</p>
+              {(n.createdAt || n.date) && (
+                <p className="tiny" style={{ color: 'var(--faint)', marginTop: 7 }}>{fmtDate(n.createdAt || n.date)}</p>
+              )}
+            </span>
+          </div>
+        ))}
         {member.daysLeft !== null && member.daysLeft <= 30 && (
           <button type="button" className="card notice-card" onClick={() => go('payments')}>
             <span className="tile amber" style={{ width: 46, height: 46, borderRadius: 14, display: 'grid', placeItems: 'center' }}><Ic name="spark" /></span>
             <span className="grow">
               <span className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-                <h4>{member.expired ? 'Membership expired' : `Renewal due in ${member.daysLeft} days`}</h4>
+                <h4>{member.expired ? 'Membership expired — renew now' : `Renewal due in ${member.daysLeft} days`}</h4>
                 <span className={`pill ${member.expired ? 'red' : 'amber'}`}>{member.expired ? 'Expired' : 'Renewal'}</span>
               </span>
-              <p>Your {planLabel(member.plan)} plan {member.expired ? 'expired on' : 'runs till'} {fmtDate(member.subscriptionEnd)}. Renew at reception — no days are lost when you renew early.</p>
+              <p>Your {planLabel(member.plan)} plan {member.expired ? 'expired on' : 'runs till'} {fmtDate(member.subscriptionEnd)}. Renew at reception.</p>
             </span>
           </button>
         )}
       </div>
 
       <div className="section-head"><h3>Talk to the gym</h3></div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        {phone ? (
-          <>
-            <a className="btn-ghost" href={`https://wa.me/${phone.replace('+', '')}`} target="_blank" rel="noreferrer">
+      {waPhone ? (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <a className="btn-ghost" href={`https://wa.me/${waPhone}`} target="_blank" rel="noreferrer">
               <span className="row" style={{ justifyContent: 'center', gap: 8 }}><Ic name="chat" style={{ color: 'var(--emerald)' }} />WhatsApp</span>
             </a>
-            <a className="btn-ghost" href={`tel:${phone}`}>
+            <a className="btn-ghost" href={`tel:${telPhone}`}>
               <span className="row" style={{ justifyContent: 'center', gap: 8 }}><Ic name="phone" style={{ color: 'var(--sky)' }} />Call gym</span>
             </a>
-          </>
-        ) : (
-          <>
-            <button type="button" className="btn-ghost" onClick={() => toast('Gym contact number is not added yet')}>
-              <span className="row" style={{ justifyContent: 'center', gap: 8 }}><Ic name="chat" style={{ color: 'var(--emerald)' }} />WhatsApp</span>
-            </button>
-            <button type="button" className="btn-ghost" onClick={() => toast('Gym contact number is not added yet')}>
-              <span className="row" style={{ justifyContent: 'center', gap: 8 }}><Ic name="phone" style={{ color: 'var(--sky)' }} />Call gym</span>
-            </button>
-          </>
-        )}
-      </div>
+          </div>
+          <p className="small muted" style={{ marginTop: 10 }}>{rawPhone}</p>
+        </>
+      ) : (
+        <div className="card">
+          <p className="empty-note">Gym contact number has not been added yet. Please ask at reception in person — they can update it so it appears here.</p>
+        </div>
+      )}
       {ws.address && <p className="small muted" style={{ marginTop: 14, lineHeight: 1.55 }}>{ws.address}</p>}
 
-      <div className="section-head"><h3>Raise a request</h3></div>
-      <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
-        {[
-          ['amber', 'rupee', 'Payment issue', 'Wrong amount, missing receipt…'],
-          ['sky', 'user', 'Correct my details', 'Name, mobile, emergency contact…'],
-          ['violet', 'clock', 'Pause membership', 'Travel or injury freeze request'],
-          ['red', 'lock', 'Reset my PIN', 'Reception verifies you in person'],
-        ].map(([tone, icon, title, sub]) => (
-          <button key={title} type="button" className="list-row" onClick={() => supportSheet(title)}>
-            <span className={`tile ${tone}`}><Ic name={icon} /></span>
-            <span className="grow"><b style={{ fontSize: 15 }}>{title}</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>{sub}</span></span>
-            <span className="chev"><Ic name="chev" /></span>
-          </button>
-        ))}
-      </div>
+      {waPhone && (
+        <>
+          <div className="section-head"><h3>Raise a request</h3></div>
+          <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
+            {[
+              ['amber', 'rupee', 'Payment issue', 'Wrong amount, missing receipt…'],
+              ['sky', 'user', 'Correct my details', 'Name, mobile, emergency contact…'],
+              ['violet', 'clock', 'Pause membership', 'Travel or injury freeze request'],
+              ['red', 'lock', 'Reset my PIN', 'Reception verifies you in person'],
+            ].map(([tone, icon, title, sub]) => (
+              <button key={title} type="button" className="list-row" onClick={() => supportSheet(title)}>
+                <span className={`tile ${tone}`}><Ic name={icon} /></span>
+                <span className="grow"><b style={{ fontSize: 15 }}>{title}</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>{sub}</span></span>
+                <span className="chev"><Ic name="chev" /></span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -1232,16 +1739,27 @@ function NoticesTab({ member, support, setSheet, toast, go }) {
 function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, reload }) {
   const st = statusOf(member);
   const ws = support?.workspace || member.workspace || {};
-  const [reminders, setReminders] = useState(true);
-  const [offers, setOffers] = useState(false);
+  const pref = (key, fallback) => {
+    try { const v = localStorage.getItem(key); return v === null ? fallback : v === '1'; }
+    catch { return fallback; }
+  };
+  const [reminders, setReminders] = useState(() => pref('feasy_member_notify_reminders', true));
+  const [offers, setOffers] = useState(() => pref('feasy_member_notify_offers', false));
+  const savePref = (key, value, setter) => {
+    setter(value);
+    try { localStorage.setItem(key, value ? '1' : '0'); } catch { /* ignore */ }
+    toast(value
+      ? 'Preference saved on this phone. Push notifications are not enabled yet.'
+      : 'Preference saved on this phone.');
+  };
   const rememberedId = (() => { try { return localStorage.getItem(REMEMBER_ID_KEY) || ''; } catch { return ''; } })();
 
   function changePinSheet() {
     setSheet({
       icon: 'lock', tone: 'amber', title: 'Change PIN',
-      body: <>Enter your current PIN, then choose a new 4-digit PIN. Changing it <b>signs out all other phones</b> — this phone stays logged in.</>,
+      body: <>Enter your current PIN, then choose and confirm a new 4-digit PIN.</>,
       extra: <ChangePinForm tokenRef={tokenRef} setSheet={setSheet} toast={toast} reload={reload} />,
-      actions: [{ label: 'Cancel' }],
+      actions: [],
     });
   }
 
@@ -1250,7 +1768,9 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
       <div className="profile-head">
         <div className="avatar" aria-hidden="true">{initials(member.name)}</div>
         <h2>{member.name}</h2>
-        <p>Member since {fmtDate(member.subscriptionStart)} · {planLabel(member.plan)}</p>
+        <p>{member.joinedAt || member.createdAt
+          ? `Member since ${fmtDate(member.joinedAt || member.createdAt)}`
+          : `Current plan since ${fmtDate(member.subscriptionStart)}`} · {planLabel(member.plan)}</p>
         <span className={`pill ${st.pill}`} style={{ marginTop: 12 }}>
           <span className="dot" />{st.label} · expires {fmtDate(member.subscriptionEnd)}
         </span>
@@ -1262,13 +1782,14 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
             <p className="tiny" style={{ color: 'var(--faint)', fontWeight: 700, letterSpacing: '.12em' }}>{(member.workspace?.name || '').toUpperCase()}</p>
             <p style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, marginTop: 6 }}>{member.name}</p>
             <p className="small muted" style={{ marginTop: 3, letterSpacing: '.06em' }}>{member.memberId}{member.shiftTiming ? ` · ${member.shiftTiming}` : ''}</p>
-            <span className={`pill ${st.pill}`} style={{ marginTop: 13 }}>{member.expired ? 'Expired member' : 'Valid member'}</span>
+            <span className={`pill ${st.pill}`} style={{ marginTop: 13 }}>
+              {member.expired ? 'Expired member' : member.status === 'active' ? 'Valid member' : `${planLabel(member.status)} member`}
+            </span>
           </div>
-          <div className="qr-box"><QrArt seed={1042} /></div>
         </div>
-        <div className="barcode" role="img" aria-label={`Member barcode ${member.memberId}`} />
+        <div className="barcode-real"><Barcode value={member.memberId} height={48} /></div>
         <p className="tiny muted" style={{ textAlign: 'center', marginTop: 8, letterSpacing: '.3em' }}>
-          {String(member.memberId || '').split('').join(' ')}
+          Member ID · {String(member.memberId || '').split('').join(' ')}
         </p>
       </div>
 
@@ -1281,7 +1802,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
         <div className="kv"><span className="k">Member ID</span><span className="v">{member.memberId}</span></div>
         <div className="kv"><span className="k">Plan / class</span><span className="v">{planLabel(member.plan)}{member.classPlan ? ` · ${member.classPlan}` : ''}</span></div>
         <div className="kv"><span className="k">Shift timing</span><span className="v">{member.shiftTiming || '—'}</span></div>
-        <div className="kv"><span className="k">Joined</span><span className="v">{fmtDate(member.subscriptionStart)}</span></div>
+        <div className="kv"><span className="k">{member.joinedAt || member.createdAt ? 'Joined' : 'Plan started'}</span><span className="v">{fmtDate(member.joinedAt || member.createdAt || member.subscriptionStart)}</span></div>
         {member.bloodGroup && <div className="kv"><span className="k">Blood group</span><span className="v">{member.bloodGroup}</span></div>}
       </div>
 
@@ -1315,7 +1836,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
           type="button" className="list-row"
           onClick={() => setSheet({
             icon: 'device', tone: 'amber', title: 'Session & remembered ID',
-            body: <><b>Session auto-logs out in 10 minutes</b> after PIN login (max 2 phones).<br /><br />Lost your phone? Log out here or ask reception — the session stops working instantly. This phone remembers your ID{rememberedId ? <> (<b>{rememberedId}</b>)</> : ''} for faster login; your PIN is never stored.</>,
+            body: <><b>Session auto-logs out in 10 minutes</b> after PIN login (max 2 phones).<br /><br />Lost your phone? Log out here and ask reception to reset your PIN — any already-issued session can last up to its 10-minute expiry. This phone remembers your ID{rememberedId ? <> (<b>{rememberedId}</b>)</> : ''} for faster login; your PIN is never stored.</>,
             actions: [
               {
                 label: 'Forget remembered ID', onClick: () => {
@@ -1336,15 +1857,15 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
         </button>
         <div className="list-row">
           <span className="tile green"><Ic name="bell" /></span>
-          <span className="grow"><b style={{ fontSize: 15 }}>Expiry &amp; due reminders</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>Renewal, payment due, gym closures</span></span>
-          <button type="button" className="switch" role="switch" aria-checked={reminders} aria-label="Expiry and due reminders"
-            onClick={() => { setReminders(!reminders); toast(!reminders ? 'Notifications turned on' : 'Notifications turned off'); }} />
+          <span className="grow"><b style={{ fontSize: 15 }}>Expiry &amp; due reminders</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>Preference on this phone only — push not enabled yet</span></span>
+          <button type="button" className="switch" role="switch" aria-checked={reminders} aria-label="Expiry and due reminders preference on this phone"
+            onClick={() => savePref('feasy_member_notify_reminders', !reminders, setReminders)} />
         </div>
         <div className="list-row">
           <span className="tile violet"><Ic name="spark" /></span>
-          <span className="grow"><b style={{ fontSize: 15 }}>Offers &amp; events</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>Discounts, workshops, challenges</span></span>
-          <button type="button" className="switch" role="switch" aria-checked={offers} aria-label="Offers and events notifications"
-            onClick={() => { setOffers(!offers); toast(!offers ? 'Notifications turned on' : 'Notifications turned off'); }} />
+          <span className="grow"><b style={{ fontSize: 15 }}>Offers &amp; events</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>Preference on this phone only — push not enabled yet</span></span>
+          <button type="button" className="switch" role="switch" aria-checked={offers} aria-label="Offers and events preference on this phone"
+            onClick={() => savePref('feasy_member_notify_offers', !offers, setOffers)} />
         </div>
       </div>
 
@@ -1352,7 +1873,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
         type="button" className="logout-btn"
         onClick={() => setSheet({
           icon: 'logout', tone: 'red', title: 'Log out of Feasy?',
-          body: <>This phone will forget your login. Next time you will need your <b>mobile number + PIN</b> again — your membership and attendance stay safe.</>,
+          body: <>You will need your <b>PIN</b> again next time{rememberedId ? <> (your ID stays prefilled on this phone)</> : ''} — your membership and attendance stay safe.</>,
           actions: [
             { label: 'Log out', primary: true, onClick: () => { setSheet(null); logout(); } },
             { label: 'Stay logged in' },
@@ -1367,33 +1888,50 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
 }
 
 function ChangePinForm({ tokenRef, setSheet, toast, reload }) {
-  const [stage, setStage] = useState('current'); // current -> new
+  const [stage, setStage] = useState('current'); // current -> new -> confirm
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [shake, setShake] = useState(false);
-  const pin = stage === 'current' ? currentPin : newPin;
-  const setPin = stage === 'current' ? setCurrentPin : setNewPin;
+  const cancelledRef = useRef(false);
+  const pins = { current: [currentPin, setCurrentPin], new: [newPin, setNewPin], confirm: [confirmPin, setConfirmPin] };
+  const [pin, setPin] = pins[stage];
+
+  const fail = (msg, resetTo = 'current') => {
+    setError(msg);
+    setStage(resetTo);
+    if (resetTo === 'current') { setCurrentPin(''); setNewPin(''); }
+    setConfirmPin('');
+    setShake(true); setTimeout(() => setShake(false), 450);
+  };
 
   async function submit() {
+    if (busy) return;
     if (stage === 'current') { setStage('new'); setError(''); return; }
+    if (stage === 'new') {
+      if (newPin === currentPin) { fail('New PIN must be different from your current PIN.', 'new'); setNewPin(''); return; }
+      setStage('confirm'); setConfirmPin(''); setError(''); return;
+    }
+    if (confirmPin !== newPin) { fail('New PINs do not match. Choose your new PIN again.', 'new'); setNewPin(''); return; }
     setBusy(true); setError('');
     try {
       const d = await memberFetch('/pin/change', {
         method: 'POST', token: tokenRef.current, body: { currentPin, newPin },
       });
-      setSheet(null);
-      toast(d.message || 'PIN changed — other devices signed out');
+      if (d.token) { tokenRef.current = d.token; setMemberToken(d.token); }
+      // Even if the sheet was cancelled mid-submit, report the real result.
+      if (!cancelledRef.current) setSheet(null);
+      toast(d.message || 'PIN changed. Use your new PIN next login.');
       reload();
     } catch (err) {
-      setError(err.message);
-      setStage('current'); setCurrentPin(''); setNewPin('');
-      setShake(true); setTimeout(() => setShake(false), 450);
+      if (!cancelledRef.current) fail(err.message || 'Could not change PIN.');
+      else toast(err.message || 'PIN change failed — your PIN is unchanged.');
     } finally { setBusy(false); }
   }
 
-  // 4th digit auto-advances (current -> new) and auto-submits the new PIN.
+  // 4th digit auto-advances each stage and auto-submits after confirm.
   useEffect(() => {
     if (busy || pin.length !== 4) return undefined;
     const t = setTimeout(() => submit(), 300);
@@ -1401,12 +1939,28 @@ function ChangePinForm({ tokenRef, setSheet, toast, reload }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin, stage]);
 
+  const label = stage === 'current' ? 'Enter your current PIN'
+    : stage === 'new' ? 'Choose a new 4-digit PIN' : 'Re-enter your new PIN';
+
   return (
     <div>
-      <p className="pin-label" style={{ marginTop: 6 }}>{stage === 'current' ? 'Enter your current PIN' : 'Choose a new 4-digit PIN'}</p>
+      <p className="pin-label" style={{ marginTop: 6 }}>{label}</p>
       <PinDots pin={pin} shake={shake} />
       <PinPad pin={pin} setPin={setPin} busy={busy} onSubmit={submit} />
-      {error && <div className="form-error"><Ic name="alert" /><p>{error}</p></div>}
+      {error && <div className="form-error" role="alert" aria-live="assertive"><Ic name="alert" /><p>{error}</p></div>}
+      <div className="sheet-actions" style={{ marginTop: 14 }}>
+        <button
+          type="button" className="btn-ghost"
+          onClick={() => {
+            // Cancel never orphans a request: if one is in flight it still
+            // completes and its real result is toasted.
+            cancelledRef.current = true;
+            setCurrentPin(''); setNewPin(''); setConfirmPin('');
+            setSheet(null);
+            if (busy) toast('PIN change already sent — we will confirm the result.');
+          }}
+        >Cancel</button>
+      </div>
     </div>
   );
 }

@@ -30,10 +30,11 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
     throw new ApiError(401, 'User account not found or deactivated');
   }
 
-  if (!user.tenantId || user.tenantId.status !== 'active') {
+  if (!user.tenantId || !['active', 'trial'].includes(user.tenantId.status)) {
     throw new ApiError(403, 'Workspace suspended or inactive');
   }
 
+  res.setHeader('Cache-Control', 'no-store');
   req.user = user;
   req.tenant = user.tenantId;
   req.tenantId = user.tenantId._id;
@@ -53,7 +54,7 @@ export const optionalAuth = asyncHandler(async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, env.jwtSecret);
     const user = await User.findById(decoded.userId).populate('tenantId');
-    if (user && user.status === 'active') {
+    if (user && user.status === 'active' && ['active', 'trial'].includes(user.tenantId?.status)) {
       req.user = user;
       req.tenant = user.tenantId;
       req.tenantId = user.tenantId?._id;
@@ -73,7 +74,7 @@ export const requireRoles = (roles = []) => {
     if (!req.user) {
       throw new ApiError(401, 'Authentication required');
     }
-    if (!roles.includes(req.user.role)) {
+    if (!req.user.isSuperAdmin && !roles.includes(req.user.role)) {
       throw new ApiError(403, `Access denied: requires ${roles.join(' or ')} role`);
     }
     next();

@@ -4,121 +4,79 @@ import Attendance from '../models/Attendance.js';
 import Student from '../models/Student.js';
 import Tenant from '../models/Tenant.js';
 import { recordAudit } from '../services/auditService.js';
+import { todayString, parseDateString } from '../utils/dates.js';
+import { remainingDays } from '../utils/subscription.js';
+import { assertCanCheckIn, toggleCheckIn } from '../utils/checkin.js';
+import { makeDeskToken } from '../utils/deskToken.js';
+import {
+  esc,
+  pinLimiter,
+  pinLimiterKey,
+  findMemberByIdentifier,
+  validPinFormat,
+  verifyMemberPin,
+  dummyPinCompare,
+} from '../utils/memberSecurity.js';
 
-// Helper to get local YYYY-MM-DD
-function getTodayDateString() {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Exact but case-insensitive member ID (barcode) match, e.g. mbr-123456 == MBR-123456
-const barcodeFilter = (code) => ({ barcode: new RegExp(`^${escapeRegex(code)}$`, 'i') });
-// Also accept the short ID shown in rosters (last chars of the Mongo ID)
+const barcodeFilter = (code) => ({ barcode: new RegExp(`^${esc(code)}$`, 'i') });
+// Staff-only convenience: short ID shown in rosters (last chars of Mongo ID).
+// Never used by member login or public check-in.
 const shortIdFilter = (code) => ({
   $expr: {
     $regexMatch: {
       input: { $toString: '$_id' },
-      regex: new RegExp(`${escapeRegex(code)}$`, 'i'),
+      regex: new RegExp(`${esc(code)}$`, 'i'),
     },
   },
 });
 
+function requireDateString(value, field = 'date') {
+  if (!parseDateString(value)) throw new ApiError(400, `Invalid ${field}; expected YYYY-MM-DD`);
+  return value;
+}
+
 /**
- * Scan barcode/RFID or member ID code for check-in / check-out.
+ * Scan barcode/RFID or member ID code for check-in / check-out (staff).
  * POST /api/attendance/scan
  */
 export const scanAttendance = asyncHandler(async (req, res) => {
-  const { code, method = 'barcode' } = req.body;
-
-  if (!code || !code.trim()) {
+  const { code, method = 'barcode' } = req.body || {};
+  if (typeof code !== 'string' || !code.trim()) {
     throw new ApiError(400, 'Barcode or Member Code is required');
   }
-
   const queryCode = code.trim();
   const tenantId = req.tenantId;
-
-  // Search by barcode, parentPhone (exact or stripped), or Mongo ID
-  const cleanDigits = queryCode.replace(/\D/g, "");
+  const cleanDigits = queryCode.replace(/\D/g, '');
   const phoneVariants = [
     queryCode,
     cleanDigits,
-    queryCode.startsWith("+91") ? queryCode.slice(3) : null,
-    cleanDigits.length === 10 ? "+91" + cleanDigits : null,
+    queryCode.startsWith('+91') ? queryCode.slice(3) : null,
+    cleanDigits.length === 10 ? '+91' + cleanDigits : null,
   ].filter(Boolean);
 
   const filter = {
     tenantId,
-    $or: [
-      barcodeFilter(queryCode),
-      shortIdFilter(queryCode),
-      { parentPhone: { $in: phoneVariants } },
-    ],
+    $or: [barcodeFilter(queryCode), shortIdFilter(queryCode), { parentPhone: { $in: phoneVariants } }],
   };
+  if (/^[0-9a-fA-F]{24}$/.test(queryCode)) filter.$or.push({ _id: queryCode });
 
-  if (queryCode.match(/^[0-9a-fA-F]{24}$/)) {
-    filter.$or.push({ _id: queryCode });
-  }
-
-  let student = await Student.findOne(filter).populate("classPlan", "name");
-
-  if (!student) {
+  const matches = await Student.find(filter).populate('classPlan', 'name').limit(2);
+  if (matches.length === 0) {
     throw new ApiError(404, `No member found with phone / barcode: "${queryCode}"`);
   }
+  if (matches.length > 1) {
+    throw new ApiError(409, 'Multiple members match that code. Please use the full member ID.');
+  }
+  const student = matches[0];
 
-  const today = getTodayDateString();
-
-  // Find attendance record for today
-  let attendance = await Attendance.findOne({
+  const { action: toggleAction, attendance } = await toggleCheckIn({
     tenantId,
     studentId: student._id,
-    date: today,
-  }).sort({ createdAt: -1 });
+    method: ['barcode', 'qr', 'manual'].includes(method) ? method : 'barcode',
+  });
+  const action =
+    toggleAction === 'in' ? 'checked_in' : toggleAction === 'out' ? 'checked_out' : 'already_checked_in';
 
-  let action = 'checked_in';
-
-  if (!attendance) {
-    // Fresh check-in for today
-    attendance = await Attendance.create({
-      tenantId,
-      studentId: student._id,
-      date: today,
-      checkIn: new Date(),
-      method,
-    });
-    action = 'checked_in';
-  } else if (!attendance.checkOut) {
-    // If already checked in and no check-out, record check-out (or if checked in within 2 minutes, inform already in)
-    const diffMinutes = Math.max(0, Math.round((Date.now() - new Date(attendance.checkIn).getTime()) / 60000));
-    if (diffMinutes < 1) {
-      return res.json({
-        message: `${student.name} is already checked in just now.`,
-        action: 'already_checked_in',
-        student,
-        attendance,
-      });
-    }
-
-    attendance.checkOut = new Date();
-    attendance.durationMinutes = diffMinutes;
-    await attendance.save();
-    action = 'checked_out';
-  } else {
-    // Checked out earlier, create a 2nd visit check-in for today
-    attendance = await Attendance.create({
-      tenantId,
-      studentId: student._id,
-      date: today,
-      checkIn: new Date(),
-      method,
-    });
-    action = 'checked_in';
-  }
-
-  // Audit
   await recordAudit({
     tenantId,
     userId: req.user?._id,
@@ -129,18 +87,20 @@ export const scanAttendance = asyncHandler(async (req, res) => {
     ipAddress: req.ip,
   });
 
-  // Calculate subscription status alert and remaining days
-  const now = new Date();
-  const subEnd = student.subscriptionEnd ? new Date(student.subscriptionEnd) : null;
-  const isExpired = subEnd ? subEnd < now : false;
-  const diffDays = subEnd ? Math.ceil((subEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : 0;
-  const remainingDays = isExpired ? 0 : Math.max(0, diffDays);
+  const daysLeft = remainingDays(student.subscriptionEnd);
+  const isExpired = daysLeft !== null && daysLeft < 0;
+  const remaining = Math.max(0, daysLeft ?? 0);
 
   res.json({
-    message: action === 'checked_in' ? `Welcome ${student.name}!` : `Goodbye ${student.name}!`,
+    message:
+      action === 'checked_in'
+        ? `Welcome ${student.name}!`
+        : action === 'checked_out'
+          ? `Goodbye ${student.name}!`
+          : `${student.name} is already checked in just now.`,
     action,
     isExpired,
-    remainingDays,
+    remainingDays: remaining,
     student: {
       _id: student._id,
       name: student.name,
@@ -149,7 +109,7 @@ export const scanAttendance = asyncHandler(async (req, res) => {
       shiftTiming: student.shiftTiming,
       classPlan: student.classPlan,
       subscriptionEnd: student.subscriptionEnd,
-      remainingDays,
+      remainingDays: remaining,
       status: student.status,
     },
     attendance,
@@ -161,11 +121,13 @@ export const scanAttendance = asyncHandler(async (req, res) => {
  * GET /api/attendance
  */
 export const getAttendance = asyncHandler(async (req, res) => {
-  const { date = getTodayDateString(), studentId, page = 1, limit = 50 } = req.query;
+  const { date = todayString(), studentId } = req.query;
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
   const tenantId = req.tenantId;
 
   const filter = { tenantId };
-  if (date) filter.date = date;
+  if (date) filter.date = requireDateString(date);
   if (studentId) filter.studentId = studentId;
 
   const total = await Attendance.countDocuments(filter);
@@ -173,90 +135,102 @@ export const getAttendance = asyncHandler(async (req, res) => {
     .populate('studentId', 'name parentPhone barcode bloodGroup shiftTiming')
     .sort({ checkIn: -1 })
     .skip((page - 1) * limit)
-    .limit(Number(limit));
+    .limit(limit);
 
-  res.json({
-    records,
-    total,
-    page: Number(page),
-    date,
-  });
+  res.json({ records, total, page, date });
 });
 
 /**
- * Manual check-in / check-out entry.
+ * Manual check-in / check-out entry (staff). Upserts the single row for
+ * that member + IST day instead of creating duplicates.
  * POST /api/attendance/manual
  */
 export const manualAttendance = asyncHandler(async (req, res) => {
-  const { studentId, date = getTodayDateString(), checkIn, checkOut, notes } = req.body;
+  const { studentId, date = todayString(), checkIn, checkOut, notes, status } = req.body || {};
   const tenantId = req.tenantId;
-
-  if (!studentId) {
-    throw new ApiError(400, 'Student ID is required');
+  if (!studentId) throw new ApiError(400, 'Student ID is required');
+  requireDateString(date);
+  if (status && !['present', 'absent', 'late', 'half_day'].includes(status)) {
+    throw new ApiError(400, 'Invalid attendance status');
   }
+  const student = await Student.findOne({ _id: studentId, tenantId }).select('_id');
+  if (!student) throw new ApiError(404, 'Member not found in your workspace');
 
-  let duration = 0;
-  if (checkIn && checkOut) {
-    duration = Math.max(0, Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 60000));
+  const inTime = checkIn ? new Date(checkIn) : new Date();
+  const outTime = checkOut ? new Date(checkOut) : undefined;
+  if (Number.isNaN(inTime.getTime()) || (outTime && Number.isNaN(outTime.getTime()))) {
+    throw new ApiError(400, 'Invalid check-in/out time');
   }
+  const duration =
+    outTime ? Math.max(0, Math.round((outTime.getTime() - inTime.getTime()) / 60000)) : 0;
 
-  const attendance = await Attendance.create({
-    tenantId,
-    studentId,
-    date,
-    checkIn: checkIn ? new Date(checkIn) : new Date(),
-    checkOut: checkOut ? new Date(checkOut) : undefined,
+  const set = {
+    status: status || 'present',
+    checkIn: inTime,
     durationMinutes: duration,
-    status: req.body.status || 'present',
     method: 'manual',
     notes: notes || '',
-  });
+  };
+  const update = { $set: set };
+  if (outTime) set.checkOut = outTime;
+  else update.$unset = { checkOut: '' };
 
+  const attendance = await Attendance.findOneAndUpdate(
+    { tenantId, studentId, date },
+    update,
+    { upsert: true, new: true, runValidators: true }
+  );
   res.status(201).json(attendance);
 });
 
 /**
- * Bulk mark attendance for all or selected students on a given date with specific in/out time.
+ * Bulk mark attendance for selected students on a given date.
  * POST /api/attendance/bulk
  */
 export const bulkAttendance = asyncHandler(async (req, res) => {
-  const { entries, date = getTodayDateString() } = req.body;
-  // entries: [{ studentId, status: 'present'|'absent'|'late', checkIn, checkOut }]
+  const { entries, date = todayString() } = req.body || {};
   const tenantId = req.tenantId;
-
   if (!Array.isArray(entries) || entries.length === 0) {
     throw new ApiError(400, 'Expected non-empty entries array');
   }
+  if (entries.length > 500) throw new ApiError(400, 'Too many entries (max 500)');
+  requireDateString(date);
+
+  const ids = entries.map((e) => e?.studentId).filter(Boolean);
+  const ownStudents = await Student.find({ _id: { $in: ids }, tenantId }).select('_id').lean();
+  const ownIds = new Set(ownStudents.map((s) => String(s._id)));
 
   const results = [];
   for (const item of entries) {
-    if (!item.studentId) continue;
+    if (!item?.studentId || !ownIds.has(String(item.studentId))) continue;
+    const status = ['present', 'absent', 'late', 'half_day'].includes(item.status)
+      ? item.status
+      : 'present';
+    const inTime = item.checkIn ? new Date(item.checkIn) : new Date();
+    const outTime = item.checkOut ? new Date(item.checkOut) : undefined;
+    const duration =
+      inTime && outTime
+        ? Math.max(0, Math.round((outTime.getTime() - inTime.getTime()) / 60000))
+        : 0;
 
-    let inTime = item.checkIn ? new Date(item.checkIn) : new Date();
-    let outTime = item.checkOut ? new Date(item.checkOut) : undefined;
-    let duration = 0;
-    if (inTime && outTime) {
-      duration = Math.max(0, Math.round((outTime.getTime() - inTime.getTime()) / 60000));
+    const set = { status, method: 'bulk', notes: item.notes || '' };
+    const update = { $set: set };
+    if (status === 'absent') {
+      set.durationMinutes = 0;
+      update.$unset = { checkIn: '', checkOut: '' };
+    } else {
+      set.checkIn = inTime;
+      set.durationMinutes = duration;
+      if (outTime) set.checkOut = outTime;
+      else update.$unset = { checkOut: '' };
     }
-
-    // Upsert attendance for student for this date
     const record = await Attendance.findOneAndUpdate(
       { tenantId, studentId: item.studentId, date },
-      {
-        $set: {
-          status: item.status || 'present',
-          checkIn: item.status === 'absent' ? undefined : inTime,
-          checkOut: item.status === 'absent' ? undefined : outTime,
-          durationMinutes: item.status === 'absent' ? 0 : duration,
-          method: 'bulk',
-          notes: item.notes || '',
-        },
-      },
-      { upsert: true, new: true }
+      update,
+      { upsert: true, new: true, runValidators: true }
     );
     results.push(record);
   }
-
   res.json({ message: `Attendance saved for ${results.length} students`, records: results });
 });
 
@@ -266,170 +240,99 @@ export const bulkAttendance = asyncHandler(async (req, res) => {
  */
 export const updateCheckOut = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const { checkOut = new Date() } = req.body;
   const tenantId = req.tenantId;
-
   const attendance = await Attendance.findOne({ _id: id, tenantId });
-  if (!attendance) {
-    throw new ApiError(404, 'Attendance entry not found');
-  }
+  if (!attendance) throw new ApiError(404, 'Attendance entry not found');
 
-  const outTime = new Date(checkOut);
-  const diffMinutes = Math.max(0, Math.round((outTime.getTime() - new Date(attendance.checkIn).getTime()) / 60000));
-
+  const outTime = req.body?.checkOut ? new Date(req.body.checkOut) : new Date();
+  if (Number.isNaN(outTime.getTime())) throw new ApiError(400, 'Invalid check-out time');
+  const diffMinutes = attendance.checkIn
+    ? Math.max(0, Math.round((outTime.getTime() - new Date(attendance.checkIn).getTime()) / 60000))
+    : 0;
   attendance.checkOut = outTime;
   attendance.durationMinutes = diffMinutes;
   await attendance.save();
-
   res.json(attendance);
 });
+
+/**
+ * Rotating desk-QR payload for staff to display at reception.
+ * GET /api/attendance/desk-token (staff auth)
+ */
+export const getDeskToken = asyncHandler(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(makeDeskToken(req.tenant.slug));
+});
+
+async function resolvePublicTenant(slug) {
+  const tenant = await Tenant.findOne({
+    slug: String(slug || '').toLowerCase().trim(),
+    status: { $in: ['active', 'trial'] },
+  });
+  if (!tenant) throw new ApiError(404, 'Institute/Gym not found');
+  return tenant;
+}
 
 /**
  * Public Info endpoint for Desk QR code self check-in landing page.
  * GET /api/attendance/public/info/:slug
  */
 export const getTenantCheckInInfo = asyncHandler(async (req, res) => {
-  const { slug } = req.params;
-  const tenant = await Tenant.findOne({ slug: slug.toLowerCase() }).select('name slug businessType branding');
-  if (!tenant) {
-    throw new ApiError(404, 'Institute/Gym not found for this QR code');
-  }
-
+  const tenant = await resolvePublicTenant(req.params.slug);
   res.json({
     name: tenant.name,
     slug: tenant.slug,
     businessType: tenant.businessType,
-    branding: tenant.branding,
+    branding: {
+      contactPhone: tenant.branding?.contactPhone || '',
+      contactEmail: tenant.branding?.contactEmail || '',
+      address: tenant.branding?.address || '',
+      logoUrl: tenant.branding?.logoUrl || '',
+      primaryColor: tenant.branding?.primaryColor || '',
+    },
   });
 });
 
 /**
- * Public Self Check-In endpoint when student scans Desk QR with their own phone.
- * POST /api/attendance/public/checkin/:slug
+ * Public desk self check-in. Requires the member's PIN (same account-level
+ * limiter as member login), enforces the active/not-expired/not-paused
+ * gate, and returns a minimal response — no phone/blood/diet/subscription
+ * data ever leaves this endpoint.
+ * POST /api/attendance/public/checkin/:slug {identifier, pin}
  */
 export const selfCheckIn = asyncHandler(async (req, res) => {
-  const { slug } = req.params;
-  const { identifier } = req.body; // Can be mobile number, barcode, or member ID
-
-  if (!identifier || !identifier.trim()) {
+  const { identifier, pin } = req.body || {};
+  if (!validPinFormat(pin)) throw new ApiError(400, 'PIN must be 4 digits');
+  if (typeof identifier !== 'string' || !identifier.trim()) {
     throw new ApiError(400, 'Enter your registered phone number or Member ID');
   }
+  const tenant = await resolvePublicTenant(req.params.slug);
+  const { student } = await findMemberByIdentifier(tenant, identifier.trim());
+  const key = pinLimiterKey(tenant, student, identifier);
+  pinLimiter.check(key);
 
-  const tenant = await Tenant.findOne({ slug: slug.toLowerCase() });
-  if (!tenant) {
-    throw new ApiError(404, 'Institute/Gym not found');
+  if (!student || !student.memberPinHash) {
+    await dummyPinCompare(pin);
+    pinLimiter.recordFail(key);
+    throw new ApiError(401, 'Invalid mobile / member ID or PIN');
   }
-
-  const cleanId = identifier.trim();
-  const cleanDigits = cleanId.replace(/\D/g, "");
-  const phoneVariants = [
-    cleanId,
-    cleanDigits,
-    cleanId.startsWith("+91") ? cleanId.slice(3) : null,
-    cleanDigits.length === 10 ? "+91" + cleanDigits : null,
-  ].filter(Boolean);
-
-  // Search by parentPhone, barcode, or ID
-  const filter = {
-    tenantId: tenant._id,
-    $or: [
-      { parentPhone: { $in: phoneVariants } },
-      barcodeFilter(cleanId),
-      shortIdFilter(cleanId),
-    ],
-  };
-
-  if (cleanId.match(/^[0-9a-fA-F]{24}$/)) {
-    filter.$or.push({ _id: cleanId });
+  if (!(await verifyMemberPin(student, pin))) {
+    pinLimiter.recordFail(key);
+    throw new ApiError(401, 'Invalid mobile / member ID or PIN');
   }
+  pinLimiter.clear(key);
 
-  const student = await Student.findOne(filter).populate('classPlan', 'name');
-  if (!student) {
-    throw new ApiError(404, `No member found with phone / ID "${cleanId}". Please check or see reception.`);
-  }
-
-  const today = getTodayDateString();
-
-  // Find attendance record for today
-  let attendance = await Attendance.findOne({
+  assertCanCheckIn(student);
+  const { action, checkedAt } = await toggleCheckIn({
     tenantId: tenant._id,
     studentId: student._id,
-    date: today,
-  }).sort({ createdAt: -1 });
-
-  let action = 'checked_in';
-
-  if (!attendance) {
-    // Fresh check-in for today
-    attendance = await Attendance.create({
-      tenantId: tenant._id,
-      studentId: student._id,
-      date: today,
-      checkIn: new Date(),
-      method: 'qr',
-      status: 'present',
-    });
-    action = 'checked_in';
-  } else if (!attendance.checkOut) {
-    // Check if scanned again within 1 minute
-    const diffMinutes = Math.max(0, Math.round((Date.now() - new Date(attendance.checkIn).getTime()) / 60000));
-    if (diffMinutes < 1) {
-      return res.json({
-        message: `You are already checked in!`,
-        action: 'already_checked_in',
-        student: {
-          name: student.name,
-          phone: student.parentPhone,
-          shiftTiming: student.shiftTiming,
-          dietPlan: student.dietPlan,
-        },
-        attendance,
-      });
-    }
-
-    attendance.checkOut = new Date();
-    attendance.durationMinutes = diffMinutes;
-    await attendance.save();
-    action = 'checked_out';
-  } else {
-    // 2nd visit check-in for today
-    attendance = await Attendance.create({
-      tenantId: tenant._id,
-      studentId: student._id,
-      date: today,
-      checkIn: new Date(),
-      method: 'qr',
-      status: 'present',
-    });
-    action = 'checked_in';
-  }
-
-  // Check subscription expiry and calculate remaining days
-  const now = new Date();
-  const subEnd = student.subscriptionEnd ? new Date(student.subscriptionEnd) : null;
-  const isExpired = subEnd ? subEnd < now : false;
-  const diffDays = subEnd ? Math.ceil((subEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : 0;
-  const remainingDays = isExpired ? 0 : Math.max(0, diffDays);
-
+    method: 'qr',
+  });
   res.json({
-    message: action === 'checked_in' ? `Welcome, ${student.name}!` : `Goodbye, ${student.name}!`,
-    action,
-    isExpired,
-    remainingDays,
-    student: {
-      _id: student._id,
-      name: student.name,
-      parentPhone: student.parentPhone,
-      bloodGroup: student.bloodGroup,
-      shiftTiming: student.shiftTiming,
-      classPlan: student.classPlan?.name || 'Standard',
-      subscriptionEnd: student.subscriptionEnd,
-      remainingDays,
-      status: student.status,
-      dietPlan: student.dietPlan,
-    },
-    attendance,
+    ok: true,
+    action: action === 'out' ? 'out' : 'in',
+    firstName: String(student.name || '').trim().split(/\s+/)[0] || '',
+    checkedAt,
+    ...(action === 'already' ? { alreadyCheckedIn: true } : {}),
   });
 });
-
-

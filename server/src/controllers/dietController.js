@@ -4,6 +4,16 @@ import Student from '../models/Student.js';
 import { dispatchMessage } from '../services/messaging/index.js';
 import { getSettingsForTenant } from '../services/settingsService.js';
 import { recordAudit } from '../services/auditService.js';
+import { esc } from '../utils/memberSecurity.js';
+
+/** Diet PDF links are rendered as anchors for members: https only. */
+function cleanPdfUrl(url) {
+  if (url === undefined || url === null || url === '') return '';
+  if (typeof url !== 'string' || !/^https:\/\/[^\s]+$/i.test(url.trim())) {
+    throw new ApiError(400, 'Diet PDF URL must be a valid https:// link');
+  }
+  return url.trim();
+}
 
 /**
  * Update diet plan for an individual student.
@@ -23,7 +33,7 @@ export const updateStudentDiet = asyncHandler(async (req, res) => {
     title: title || 'Personalized Diet & Nutrition Plan',
     caloriesTarget: Number(caloriesTarget) || 0,
     details: details || '',
-    pdfUrl: pdfUrl || '',
+    pdfUrl: cleanPdfUrl(pdfUrl),
     updatedAt: new Date(),
   };
 
@@ -79,7 +89,7 @@ export const bulkUploadDiet = asyncHandler(async (req, res) => {
         ].filter(Boolean);
         query.parentPhone = { $in: phoneVariants };
       } else if (item.name) {
-        query.name = new RegExp(`^${item.name.trim()}$`, 'i');
+        query.name = new RegExp(`^${esc(String(item.name).trim())}$`, 'i');
       } else {
         throw new Error('No identifier provided (need studentId, barcode, phone, or name)');
       }
@@ -93,7 +103,7 @@ export const bulkUploadDiet = asyncHandler(async (req, res) => {
         title: item.title || 'Personalized Diet Plan',
         caloriesTarget: Number(item.caloriesTarget) || 0,
         details: item.details || '',
-        pdfUrl: item.pdfUrl || '',
+        pdfUrl: cleanPdfUrl(item.pdfUrl),
         updatedAt: new Date(),
       };
 

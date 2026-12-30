@@ -12,6 +12,9 @@ import {
   startOfYear,
   endOfYear,
   lastMonths,
+  todayString,
+  addDaysToDateString,
+  monthKey,
 } from '../utils/dates.js';
 import { getSettings } from '../services/settingsService.js';
 
@@ -48,9 +51,19 @@ export const getSummary = asyncHandler(async (req, res) => {
   });
   const allTime = await sumPayments(tenantId, {});
 
-  // Per-student dues for the current month
+  // Per-student dues for the current IST month: a payment counts toward the
+  // month it is *for* (forMonth), falling back to paidAt month for legacy
+  // rows without forMonth. Partial payments reduce the due amount.
   const matchDues = {
-    paidAt: { $gte: startOfMonth(now), $lte: endOfMonth(now) },
+    $or: [
+      { forMonth: monthKey(now) },
+      {
+        $and: [
+          { $or: [{ forMonth: { $exists: false } }, { forMonth: null }, { forMonth: '' }] },
+          { paidAt: { $gte: startOfMonth(now), $lte: endOfMonth(now) } },
+        ],
+      },
+    ],
   };
   if (tenantId) {
     matchDues.tenantId = new mongoose.Types.ObjectId(String(tenantId));
@@ -85,14 +98,9 @@ export const getSummary = asyncHandler(async (req, res) => {
   }
 
   // Attendance Analytics (Daily, Weekly, Monthly)
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  
-  // 7 days ago string
-  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const sevenDaysAgoStr = `${sevenDaysAgo.getFullYear()}-${String(sevenDaysAgo.getMonth() + 1).padStart(2, '0')}-${String(sevenDaysAgo.getDate()).padStart(2, '0')}`;
-
-  // Start of this month string
-  const monthStartStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  const todayStr = todayString();
+  const sevenDaysAgoStr = addDaysToDateString(todayStr, -7);
+  const monthStartStr = `${monthKey(now)}-01`;
 
   const [dailyAtt, weeklyAtt, monthlyAtt, insideNow, uniqueTodayStudents] = await Promise.all([
     Attendance.countDocuments({ tenantId, date: todayStr }),
@@ -184,10 +192,16 @@ export const getCharts = asyncHandler(async (req, res) => {
 
   // Attendance Trend (Last 7 Days)
   const last7Days = [];
+  const todayStr = todayString();
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const dayLabel = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    const dateStr = addDaysToDateString(todayStr, -i);
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dayLabel = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
     last7Days.push({ date: dateStr, label: dayLabel });
   }
 

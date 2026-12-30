@@ -45,7 +45,24 @@ export const updateSettingsHandler = asyncHandler(async (req, res) => {
     if (currency !== undefined) tenant.currency = currency;
     if (reminderTemplate !== undefined) tenant.reminderTemplate = reminderTemplate;
     if (reminderLeadDays !== undefined) tenant.reminderLeadDays = reminderLeadDays;
-    if (branding !== undefined) tenant.branding = { ...tenant.branding, ...branding };
+    if (branding !== undefined) {
+      if (!branding || typeof branding !== 'object' || Array.isArray(branding)) {
+        throw new ApiError(400, 'Invalid branding');
+      }
+      const allowed = ['logoUrl', 'primaryColor', 'receiptHeader', 'contactPhone', 'contactEmail', 'address'];
+      for (const key of allowed) {
+        if (branding[key] !== undefined) {
+          if (typeof branding[key] !== 'string') throw new ApiError(400, `branding.${key} must be text`);
+          tenant.branding[key] = branding[key].trim();
+        }
+      }
+      if (tenant.branding.contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tenant.branding.contactEmail)) {
+        throw new ApiError(400, 'branding.contactEmail must be a valid email');
+      }
+      if (tenant.branding.logoUrl && !/^https:\/\//i.test(tenant.branding.logoUrl)) {
+        throw new ApiError(400, 'branding.logoUrl must be an https:// link');
+      }
+    }
     await tenant.save();
 
     return res.json({

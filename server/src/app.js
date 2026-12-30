@@ -18,6 +18,40 @@ export function createApp() {
   // Hide server fingerprint
   app.disable('x-powered-by');
 
+  // Behind the Cloudflare tunnel (one proxy hop): req.ip / req.secure must
+  // reflect the real client, otherwise every visitor shares one rate-limit
+  // bucket. Trust exactly one hop so clients cannot spoof X-Forwarded-For.
+  app.set('trust proxy', 1);
+
+  // Security headers on every response.
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https:",
+        "connect-src 'self' https: wss:",
+        "media-src 'self' blob:",
+        "worker-src 'self' blob:",
+        "manifest-src 'self'",
+        "frame-ancestors 'self'",
+        "base-uri 'self'",
+        "form-action 'self'",
+      ].join('; ')
+    );
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
   // Allowed CORS origins: clientUrl plus local development and internal container ports
   const allowedOrigins = [
     env.clientUrl,
@@ -39,12 +73,14 @@ export function createApp() {
         if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
           return callback(null, true);
         }
-        return callback(new Error(`CORS blocked for origin: ${origin}`));
+        // Disallowed origin: simply omit CORS headers (browser blocks the
+        // response) instead of erroring the request into a 500.
+        return callback(null, false);
       },
       credentials: true,
     })
   );
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
   if (env.nodeEnv !== 'test') app.use(morgan('dev'));
 
   // Standard crawler & search engine files (avoids returning SPA index.html)
@@ -71,7 +107,20 @@ export function createApp() {
   const hasClientBuild = fs.existsSync(path.join(clientDist, 'index.html'));
 
   // Serve the compiled front-end (and its hashed assets) when a build is present.
-  if (hasClientBuild) app.use(express.static(clientDist));
+  if (hasClientBuild) {
+    app.use(
+      express.static(clientDist, {
+        setHeaders: (res, filePath) => {
+          if (/\/assets\//.test(filePath)) {
+            // Hashed build assets are immutable.
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/(index\.html|sw\.js|service-worker\.js|manifest\.webmanifest)$/.test(filePath)) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+  }
 
   // REST API
   app.use('/api', routes);
@@ -81,7 +130,8 @@ export function createApp() {
     // SPA fallback: send index.html for any non-API GET so client-side routing
     // (React Router) works on refresh and deep links.
     app.use((req, res, next) => {
-      if (req.method !== 'GET' || req.path.startsWith('/api')) return next();
+      if (!['GET', 'HEAD'].includes(req.method) || req.path.startsWith('/api')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(clientDist, 'index.html'));
     });
   } else {

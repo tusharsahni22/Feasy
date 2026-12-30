@@ -57,6 +57,9 @@ const studentSchema = new mongoose.Schema(
 
     // Member login (PIN + remembered devices). PIN stored only as bcrypt hash.
     memberPinHash: { type: String, default: '', select: false },
+    // Bumped to revoke all member JWTs at once (e.g. staff PIN reset).
+    // Individual logout/PIN-change revocation works via the device check.
+    memberSessionVersion: { type: Number, default: 0 },
     memberPinSetAt: { type: Date },
     memberDevices: [
       {
@@ -84,5 +87,19 @@ const studentSchema = new mongoose.Schema(
 studentSchema.index({ name: 1 });
 studentSchema.index({ subscriptionEnd: 1 });
 studentSchema.index({ tenantId: 1, barcode: 1 });
+// Unique member ID per tenant, case-insensitive. Verified no duplicates in
+// dev DB before adding; partial so members without a barcode don't collide.
+// (Mobile cannot be unique: siblings legitimately share a parent phone —
+// duplicate mobiles are rejected on create/update and ambiguous phone
+// logins fail generically instead of picking the wrong member.)
+studentSchema.index(
+  { tenantId: 1, barcode: 1 },
+  {
+    name: 'tenant_barcode_unique_ci',
+    unique: true,
+    collation: { locale: 'en', strength: 2 },
+    partialFilterExpression: { barcode: { $type: 'string', $gt: '' } },
+  }
+);
 
 export default mongoose.model('Student', studentSchema);

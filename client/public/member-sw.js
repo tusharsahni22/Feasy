@@ -1,9 +1,11 @@
 /* Feasy member PWA service worker.
-   Scope: member area only (/member, /member/login).
-   - Caches the app shell + static assets for offline member UI.
-   - NEVER caches /api/* (auth/member data) or staff/admin pages.
-   - Versioned cache; old versions deleted on activate. */
-const VERSION = 'feasy-member-v1';
+   Registered with scope '/member' (see Member.jsx) so it controls only
+   the member area, never landing/staff/admin pages.
+   - Network-first for navigations; offline falls back to cached shell.
+   - NEVER caches /api/* (auth/member data) or error responses.
+   - Versioned cache; old versions deleted on activate.
+   - Posts/feeds an update prompt: page sends SKIP_WAITING, then reloads. */
+const VERSION = 'feasy-member-v2';
 const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 const SHELL_URLS = ['/member', '/member/login', '/manifest.webmanifest', '/icons/icon.svg', '/icons/maskable.svg'];
@@ -11,8 +13,12 @@ const SHELL_URLS = ['/member', '/member/login', '/manifest.webmanifest', '/icons
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_URLS).catch(() => {}))
-      .then(() => self.skipWaiting())
+      .then((cache) => Promise.all(SHELL_URLS.map((u) =>
+        fetch(u).then((r) => (r.ok ? cache.put(u, r) : undefined)).catch(() => {})
+      )))
+      // Do not skipWaiting automatically: the page prompts the member
+      // ("update available") and sends SKIP_WAITING when they accept,
+      // so a session is never swapped mid-PIN-entry.
   );
 });
 
@@ -31,7 +37,8 @@ self.addEventListener('message', (event) => {
 });
 
 function isMemberPath(pathname) {
-  return pathname === '/member' || pathname.startsWith('/member/');
+  return pathname === '/member' || pathname.startsWith('/member/')
+    || /^\/w\/[^/]+\/member(?:\/|$)/.test(pathname);
 }
 function isStaticAsset(pathname) {
   return pathname.startsWith('/assets/') || pathname.startsWith('/icons/')
@@ -51,11 +58,14 @@ self.addEventListener('fetch', (event) => {
 
   if (isNavigation) {
     // Network-first for member pages; offline falls back to cached shell.
+    // Error responses (404/500) are returned as-is, never cached as shell.
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put('/member', copy)).catch(() => {});
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put('/member', copy)).catch(() => {});
+          }
           return response;
         })
         .catch(async () => {
@@ -73,14 +83,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets: cache-first, then network (hashed filenames are immutable).
+  // Static assets: hashed /assets/* are immutable (cache-first);
+  // unhashed files (icons, manifest) revalidate in the background.
+  const immutable = url.pathname.startsWith('/assets/');
   event.respondWith(
-    caches.match(request).then((cached) => cached || fetch(request).then((response) => {
-      if (response.ok) {
-        const copy = response.clone();
-        caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+    caches.open(STATIC_CACHE).then(async (cache) => {
+      const cached = await cache.match(request);
+      const network = fetch(request).then((response) => {
+        if (response.ok) cache.put(request, response.clone()).catch(() => {});
+        return response;
+      });
+      if (cached) {
+        if (!immutable) network.catch(() => {});
+        return cached;
       }
-      return response;
-    }))
+      return network;
+    })
   );
 });
