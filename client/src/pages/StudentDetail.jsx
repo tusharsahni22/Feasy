@@ -204,14 +204,14 @@ export default function StudentDetail() {
             <div className="hstack" style={{ gap: 10 }}>
               <input
                 value={memberPin}
-                onChange={(e) => setMemberPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="4–6 digit PIN"
+                onChange={(e) => setMemberPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="4-digit PIN"
                 inputMode="numeric" className="input"
                 style={{ maxWidth: 180 }}
               />
               <Button
                 variant="primary"
-                disabled={settingPin || memberPin.length < 4}
+                disabled={settingPin || memberPin.length !== 4}
                 onClick={async () => {
                   setSettingPin(true);
                   try {

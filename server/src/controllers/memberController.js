@@ -113,7 +113,7 @@ async function issueSession(req, res, student, tenant) {
   return { token, sessionExpiresAt: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString(), member: memberView(student, tenant) };
 }
 
-function validPin(pin) { return /^\d{4,6}$/.test(String(pin || '')); }
+function validPin(pin) { return /^\d{4}$/.test(String(pin || '')); }
 
 // POST /api/member/login {identifier, pin, slug}
 export const memberLogin = asyncHandler(async (req, res) => {
@@ -130,6 +130,7 @@ export const memberLogin = asyncHandler(async (req, res) => {
     }
     throw new ApiError(401, 'Invalid mobile / member ID or PIN');
   }
+  if (!validPin(pin)) { recordFail(key); throw new ApiError(400, 'PIN must be 4 digits'); }
   if (!(await bcrypt.compare(String(pin || ''), student.memberPinHash))) {
     recordFail(key);
     throw new ApiError(401, 'Invalid mobile / member ID or PIN');
@@ -141,7 +142,7 @@ export const memberLogin = asyncHandler(async (req, res) => {
 // POST /api/member/pin/setup {identifier, pin, slug} — first-time only, no PIN exists yet.
 export const memberPinSetup = asyncHandler(async (req, res) => {
   const { identifier, pin, slug } = req.body || {};
-  if (!validPin(pin)) throw new ApiError(400, 'PIN must be 4-6 digits');
+  if (!validPin(pin)) throw new ApiError(400, 'PIN must be 4 digits');
   const key = `${req.ip}:setup:${String(identifier || '').toLowerCase()}`;
   checkRate(key);
   const tenant = await resolveTenant(slug);
@@ -248,7 +249,7 @@ export const memberCheckIn = asyncHandler(async (req, res) => {
 // POST /api/member/pin/change {currentPin, newPin} — verify current, revoke other devices.
 export const memberChangePin = asyncHandler(async (req, res) => {
   const { currentPin, newPin } = req.body || {};
-  if (!validPin(newPin)) throw new ApiError(400, 'New PIN must be 4-6 digits');
+  if (!validPin(currentPin) || !validPin(newPin)) throw new ApiError(400, 'PIN must be 4 digits');
   const key = `${req.ip}:change:${req.member._id}`;
   checkRate(key);
   const student = await Student.findById(req.member._id).select('+memberPinHash');
@@ -295,7 +296,7 @@ export const memberPayments = asyncHandler(async (req, res) => {
 // PUT /api/students/:id/member-pin (staff) {pin} — set/reset, revokes devices.
 export const staffSetMemberPin = asyncHandler(async (req, res) => {
   const { pin } = req.body || {};
-  if (!validPin(pin)) throw new ApiError(400, 'PIN must be 4-6 digits');
+  if (!validPin(pin)) throw new ApiError(400, 'PIN must be 4 digits');
   const student = await Student.findOne({ _id: req.params.id, tenantId: req.tenantId }).select('+memberPinHash');
   if (!student) throw new ApiError(404, 'Member not found');
   student.memberPinHash = await bcrypt.hash(String(pin), 10);

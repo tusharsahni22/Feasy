@@ -234,15 +234,20 @@ function Sheet({ sheet, close }) {
   );
 }
 
-function PinPad({ pin, setPin, max = 6 }) {
+function PinPad({ pin, setPin, max = 4, onSubmit, busy }) {
+  const press = (d) => { if (!busy && pin.length < max) setPin(pin + d); };
   return (
     <div className="keypad" aria-label="PIN keypad">
       {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => (
-        <button key={k} type="button" onClick={() => pin.length < max && setPin(pin + k)}>{k}</button>
+        <button key={k} type="button" disabled={busy} onClick={() => press(k)}>{k}</button>
       ))}
-      <button type="button" className="fn" aria-label="Clear PIN" onClick={() => setPin('')}><Ic name="x" /></button>
-      <button type="button" onClick={() => pin.length < max && setPin(`${pin}0`)}>0</button>
-      <button type="button" className="fn" aria-label="Delete last digit" onClick={() => setPin(pin.slice(0, -1))}><Ic name="back" /></button>
+      <button type="button" className="fn" aria-label="Clear PIN" disabled={busy} onClick={() => setPin('')}><Ic name="x" /></button>
+      <button type="button" disabled={busy} onClick={() => press('0')}>0</button>
+      <button
+        type="button" className="tick" aria-label="Confirm PIN"
+        disabled={busy || pin.length < max}
+        onClick={() => onSubmit && onSubmit()}
+      ><Ic name="check" /></button>
     </div>
   );
 }
@@ -306,7 +311,8 @@ export function MemberLogin() {
 
   async function submit(activePin) {
     if (busy) return;
-    if (!identifier.trim()) { setError('Enter your mobile number or Member ID first.'); return; }
+    if (!identifier.trim()) { setError('Enter your mobile number or Member ID first, then tap the tick.'); return; }
+    if (String(activePin || '').length !== 4) { setError('PIN must be 4 digits.'); return; }
     if (setupMode && !confirmStage) {
       setConfirmStage(true); setConfirmPin(''); setError('');
       return;
@@ -330,7 +336,7 @@ export function MemberLogin() {
       if (err.code === 'PIN_NOT_SET') {
         setSetupMode(true); setConfirmStage(false);
         setPin(''); setConfirmPin('');
-        setError('First time here — create a 4–6 digit PIN for your account.');
+        setError('First time here — create a 4-digit PIN for your account.');
       } else {
         setError(err.message);
         setPin(''); setConfirmPin(''); setConfirmStage(false);
@@ -342,19 +348,24 @@ export function MemberLogin() {
   const activePin = setupMode && confirmStage ? confirmPin : pin;
   const setActivePin = setupMode && confirmStage ? setConfirmPin : setPin;
 
-  // Prototype auto-submits at 4 digits; PINs may be 4–6, so auto-submit
-  // only in setup-confirm match or leave Log in button for 5–6 digit PINs.
+  // PIN is exactly 4 digits: 4th digit auto-logs in (setup: advances to
+  // confirm, then auto-submits). Brief delay so the 4th dot fills first.
   useEffect(() => {
-    if (setupMode && confirmStage && confirmPin.length >= 4 && confirmPin.length === pin.length) {
-      const t = setTimeout(() => submit(confirmPin), 320);
-      return () => clearTimeout(t);
+    if (busy || checking) return undefined;
+    if (activePin.length !== 4) return undefined;
+    if (!identifier.trim()) {
+      setError('Enter your mobile number or Member ID first, then tap the tick.');
+      return undefined;
     }
+    const t = setTimeout(() => submit(activePin), 300);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [confirmPin]);
+  }, [activePin, setupMode, confirmStage]);
+
 
   const pinLabel = setupMode
-    ? (confirmStage ? 'Re-enter your new PIN' : 'Create your 4–6 digit PIN')
-    : activePin.length >= 4 ? 'PIN entered — tap Log in' : 'Enter your PIN';
+    ? (confirmStage ? 'Re-enter your new PIN' : 'Create your 4-digit PIN')
+    : busy ? 'Logging in…' : 'Enter your 4-digit PIN';
 
   if (checking) {
     return (
@@ -400,7 +411,7 @@ export function MemberLogin() {
 
               <p className="pin-label">{pinLabel}</p>
               <PinDots pin={activePin} shake={shake} />
-              <PinPad pin={activePin} setPin={setActivePin} />
+              <PinPad pin={activePin} setPin={setActivePin} busy={busy} onSubmit={() => submit(activePin)} />
 
               <div className="remember-note">
                 <Ic name="shield" />
@@ -413,9 +424,6 @@ export function MemberLogin() {
                 </div>
               )}
 
-              <button type="submit" className="btn-primary" disabled={busy || activePin.length < 4 || !identifier.trim()}>
-                {busy ? 'Please wait…' : setupMode ? (confirmStage ? 'Set PIN & Log in' : 'Continue') : 'Log in'}
-              </button>
             </form>
 
             <div className="login-links">
@@ -1214,7 +1222,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
   function changePinSheet() {
     setSheet({
       icon: 'lock', tone: 'amber', title: 'Change PIN',
-      body: <>Enter your current PIN, then choose a new 4–6 digit PIN. Changing it <b>signs out all other phones</b> — this phone stays logged in.</>,
+      body: <>Enter your current PIN, then choose a new 4-digit PIN. Changing it <b>signs out all other phones</b> — this phone stays logged in.</>,
       extra: <ChangePinForm tokenRef={tokenRef} setSheet={setSheet} toast={toast} reload={reload} />,
       actions: [{ label: 'Cancel' }],
     });
@@ -1347,6 +1355,7 @@ function ChangePinForm({ tokenRef, setSheet, toast, reload }) {
   const [newPin, setNewPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [shake, setShake] = useState(false);
   const pin = stage === 'current' ? currentPin : newPin;
   const setPin = stage === 'current' ? setCurrentPin : setNewPin;
 
@@ -1363,20 +1372,24 @@ function ChangePinForm({ tokenRef, setSheet, toast, reload }) {
     } catch (err) {
       setError(err.message);
       setStage('current'); setCurrentPin(''); setNewPin('');
+      setShake(true); setTimeout(() => setShake(false), 450);
     } finally { setBusy(false); }
   }
 
+  // 4th digit auto-advances (current -> new) and auto-submits the new PIN.
+  useEffect(() => {
+    if (busy || pin.length !== 4) return undefined;
+    const t = setTimeout(() => submit(), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pin, stage]);
+
   return (
     <div>
-      <p className="pin-label" style={{ marginTop: 6 }}>{stage === 'current' ? 'Enter your current PIN' : 'Choose a new 4–6 digit PIN'}</p>
-      <PinDots pin={pin} />
-      <PinPad pin={pin} setPin={setPin} />
+      <p className="pin-label" style={{ marginTop: 6 }}>{stage === 'current' ? 'Enter your current PIN' : 'Choose a new 4-digit PIN'}</p>
+      <PinDots pin={pin} shake={shake} />
+      <PinPad pin={pin} setPin={setPin} busy={busy} onSubmit={submit} />
       {error && <div className="form-error"><Ic name="alert" /><p>{error}</p></div>}
-      <div style={{ display: 'grid', gap: 11, marginTop: 16 }}>
-        <button type="button" className="btn-primary" disabled={busy || pin.length < 4} onClick={submit}>
-          {busy ? 'Please wait…' : stage === 'current' ? 'Continue' : 'Change PIN'}
-        </button>
-      </div>
     </div>
   );
 }
