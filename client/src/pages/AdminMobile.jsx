@@ -74,6 +74,69 @@ async function downloadPosterPdf(qrSrc, name) {
   a.click(); setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+
+// Growth line graph: collection + new members, monthly/quarterly/half-yearly/annual (IST buckets)
+function GrowthChart({ payments, students, currency }) {
+  const [period, setPeriod] = useState('monthly');
+  const ist = (d) => new Date(new Date(d).toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const now = ist(new Date());
+  const buckets = [];
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  if (period === 'monthly') for (let i = 11; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    buckets.push({ label: MON[d.getMonth()], test: (x) => x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth() }); }
+  if (period === 'quarterly') for (let i = 7; i >= 0; i--) { const base = new Date(now.getFullYear(), Math.floor(now.getMonth()/3)*3 - i*3, 1);
+    buckets.push({ label: 'Q' + (Math.floor(base.getMonth()/3)+1) + ' ' + String(base.getFullYear()).slice(2),
+      test: (x) => x.getFullYear() === base.getFullYear() && Math.floor(x.getMonth()/3) === Math.floor(base.getMonth()/3) }); }
+  if (period === 'half') for (let i = 5; i >= 0; i--) { const base = new Date(now.getFullYear(), (now.getMonth() < 6 ? 0 : 6) - i*6, 1);
+    buckets.push({ label: (base.getMonth() < 6 ? 'Jan–Jun ' : 'Jul–Dec ') + String(base.getFullYear()).slice(2),
+      test: (x) => x.getFullYear() === base.getFullYear() && (x.getMonth() < 6) === (base.getMonth() < 6) }); }
+  if (period === 'annual') for (let i = 4; i >= 0; i--) { const y = now.getFullYear() - i;
+    buckets.push({ label: String(y), test: (x) => x.getFullYear() === y }); }
+  for (const b of buckets) {
+    b.collection = payments.filter(p => p.paidAt && b.test(ist(p.paidAt))).reduce((s,p) => s + (p.amount || 0), 0);
+    b.members = students.filter(s => (s.createdAt || s.startDate) && b.test(ist(s.createdAt || s.startDate))).length;
+  }
+  const W = 640, H = 240, PX = 34, PY = 26;
+  const line = (key) => { const max = Math.max(1, ...buckets.map(b => b[key]));
+    return buckets.map((b,i) => [PX + i*(W-2*PX)/Math.max(1,buckets.length-1), H-PY-(b[key]/max)*(H-2*PY-14)]); };
+  const coll = line('collection'), mem = line('members');
+  const path = (pts) => pts.map((p,i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const area = path(coll) + ' L' + coll[coll.length-1][0] + ' ' + (H-PY) + ' L' + coll[0][0] + ' ' + (H-PY) + ' Z';
+  const delta = (key) => { const a = buckets[buckets.length-2]?.[key] || 0, b = buckets[buckets.length-1]?.[key] || 0;
+    if (!a) return b ? '▲ new' : '—'; const pct = Math.round(((b-a)/a)*100); return (pct >= 0 ? '▲ ' : '▼ ') + Math.abs(pct) + '%'; };
+  const up = (key) => (buckets[buckets.length-1]?.[key] || 0) >= (buckets[buckets.length-2]?.[key] || 0);
+  return (
+    <div className="growth">
+      <div className="growth-head">
+        <div><b>Growth</b><span>Collection & new members</span></div>
+        <div className="growth-deltas">
+          <span className={up('collection') ? 'up' : 'down'}>{delta('collection')}</span>
+          <span className={up('members') ? 'up' : 'down'}>{delta('members')}</span>
+        </div>
+      </div>
+      <div className="chips growth-chips">
+        {[['monthly','Monthly'],['quarterly','Quarterly'],['half','Half-yearly'],['annual','Annual']].map(([k,l]) => (
+          <button key={k} type="button" className={`chip ${period === k ? 'on' : ''}`} onClick={() => setPeriod(k)}>{l}</button>
+        ))}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="growth-svg" role="img" aria-label="Growth line graph">
+        {[0.25,0.5,0.75,1].map(f => <line key={f} x1={PX} x2={W-PX} y1={H-PY-f*(H-2*PY-14)} y2={H-PY-f*(H-2*PY-14)} className="growth-grid" />)}
+        <path d={area} className="growth-area" />
+        <path d={path(coll)} className="growth-line coll" />
+        <path d={path(mem)} className="growth-line mem" />
+        {coll.map((p,i) => <circle key={'c'+i} cx={p[0]} cy={p[1]} r={i === coll.length-1 ? 6 : 4} className="growth-dot coll" />)}
+        {mem.map((p,i) => <circle key={'m'+i} cx={p[0]} cy={p[1]} r={i === mem.length-1 ? 6 : 4} className="growth-dot mem" />)}
+        {buckets.map((b,i) => (buckets.length <= 8 || i % 2 === 0 || i === buckets.length-1) &&
+          <text key={i} x={PX + i*(W-2*PX)/Math.max(1,buckets.length-1)} y={H-4} className="growth-x">{b.label}</text>)}
+      </svg>
+      <div className="growth-legend">
+        <span><i className="dot coll" />Collection {moneyShort(buckets[buckets.length-1]?.collection || 0, currency)}</span>
+        <span><i className="dot mem" />New members {buckets[buckets.length-1]?.members || 0}</span>
+      </div>
+    </div>
+  );
+}
+
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
@@ -1273,6 +1336,7 @@ export default function AdminMobile() {
             <em className="warn">{canRemind ? 'Send reminders →' : 'View dues →'}</em>
           </button>
         </div>
+        <GrowthChart payments={payments} students={students} currency={currency} />
         <div className="sec"><h3>Quick actions</h3></div>
         <div className="qa-grid">
           {canWriteMembers && (
