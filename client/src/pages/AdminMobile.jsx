@@ -427,6 +427,7 @@ export default function AdminMobile() {
   const [sheet, setSheet] = useState(null);
   const sheetLockedRef = useRef(false);
   const sheetRef = useRef(null);
+  const sheetDragRef = useRef(null);
   const [toastState, setToastState] = useState({ msg: '', type: 'ok' });
   const toastTimer = useRef(null);
   const toast = useCallback((msg, type = 'ok') => {
@@ -2915,7 +2916,18 @@ export default function AdminMobile() {
       <div className="sheetwrap on" onClick={(e) => { if (e.target === e.currentTarget) closeSheet(); }}>
         <div className="sheet" ref={sheetRef} role="dialog" aria-modal="true"
           aria-label={SHEET_TITLES[sheet.kind] || 'Dialog'} tabIndex={-1}>
-          <div className="grab" />
+          <div className="grabzone" aria-hidden="true"
+            onTouchStart={(e) => { sheetDragRef.current = { y: e.touches[0].clientY, dy: 0 }; }}
+            onTouchMove={(e) => { const d = sheetDragRef.current; if (!d) return;
+              d.dy = Math.max(0, e.touches[0].clientY - d.y);
+              if (sheetRef.current) { sheetRef.current.style.transition = 'none';
+                sheetRef.current.style.transform = `translateY(${d.dy}px)`; } }}
+            onTouchEnd={() => { const d = sheetDragRef.current; sheetDragRef.current = null;
+              if (sheetRef.current) { sheetRef.current.style.transition = 'transform .25s ease';
+                sheetRef.current.style.transform = ''; }
+              if (d && d.dy > 90) closeSheet(); }}>
+            <div className="grab" />
+          </div>
           <button type="button" className="sheet-close" aria-label="Close"
             disabled={sheetLockedRef.current} onClick={closeSheet}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
