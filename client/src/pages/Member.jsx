@@ -440,6 +440,8 @@ export function MemberHome() {
   const [member, setMember] = useState(null);
   const [summary, setSummary] = useState({});
   const [tab, setTab] = useState('home');
+  // Every page opens at the top when switching tabs.
+  useEffect(() => { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); }, [tab]);
   const [attendance, setAttendance] = useState([]);
   const [payments, setPayments] = useState([]);
   const [support, setSupport] = useState(null);
