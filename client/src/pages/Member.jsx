@@ -10,6 +10,14 @@ const TOKEN_KEY = 'feasy_member_token';
 const REMEMBER_ID_KEY = 'feasy_member_remembered_id';
 const REMEMBER_NAME_KEY = 'feasy_member_remembered_name';
 const INSTALL_DISMISS_KEY = 'feasy_member_install_dismissed';
+const SESSION_EXPIRED_KEY = 'feasy_member_session_expired';
+// Member session auto-logs out 10 minutes after PIN login; ID stays prefilled.
+function tokenExpiryMs(token) {
+  try {
+    const payload = JSON.parse(atob(String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return payload.exp ? payload.exp * 1000 : 0;
+  } catch { return 0; }
+}
 
 async function memberFetch(path, { method = 'GET', body, token } = {}) {
   const res = await fetch(`/api/member${path}`, {
@@ -260,7 +268,15 @@ export function MemberLogin() {
   const [confirmPin, setConfirmPin] = useState('');
   const [confirmStage, setConfirmStage] = useState(false);
   const [setupMode, setSetupMode] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    try {
+      if (sessionStorage.getItem(SESSION_EXPIRED_KEY)) {
+        sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+        return 'Session expired — enter your PIN to continue.';
+      }
+    } catch { /* ignore */ }
+    return '';
+  });
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
   const [shake, setShake] = useState(false);
@@ -364,7 +380,7 @@ export function MemberLogin() {
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
               <h2>{setupMode ? 'Create your PIN' : rememberedId && identifier === rememberedId && rememberedName ? `Welcome back, ${rememberedName}` : 'Welcome to Feasy'}</h2>
-              <p>Team Iron Champs member app.<br />Log in once — this phone stays remembered.</p>
+              <p>Team Iron Champs member app.<br />Your ID is remembered — just enter your PIN. Session lasts 10 minutes.</p>
             </div>
 
             <form onSubmit={(e) => { e.preventDefault(); submit(activePin); }}>
@@ -388,7 +404,7 @@ export function MemberLogin() {
 
               <div className="remember-note">
                 <Ic name="shield" />
-                <p><b>This phone will be remembered.</b> Your PIN is never stored on the phone — only a secure, revocable device token. New phone or cleared browser? Just enter your PIN once again.</p>
+                <p><b>Auto-logout in 10 minutes.</b> Your member ID stays prefilled on this phone, but your PIN is never stored — enter it again after 10 minutes to continue.</p>
               </div>
 
               {error && (
@@ -405,12 +421,12 @@ export function MemberLogin() {
             <div className="login-links">
               <button type="button" onClick={() => setSheet({
                 icon: 'lock', tone: 'amber', title: 'Forgot your PIN?',
-                body: <>For your security, PINs are reset in person. <b>Visit reception</b> with your member ID — staff verify you and set a new PIN in under a minute. Your remembered devices are signed out automatically.</>,
+                body: <>For your security, PINs are reset in person. <b>Visit reception</b> with your member ID — staff verify you and set a new PIN in under a minute. Your session is signed out automatically.</>,
                 actions: [{ label: 'Got it', primary: true }],
               })}>Forgot PIN?</button>
               <button type="button" onClick={() => setSheet({
                 icon: 'user', tone: 'amber', title: 'New member?',
-                body: <>Your login is created when you join. Reception sets your <b>mobile number + PIN</b> at admission — then just open this link on your phone and log in once. First time here with no PIN? Enter your mobile/ID and any PIN, and we will ask you to create one.</>,
+                body: <>Your login is created when you join. Reception sets your <b>mobile number + PIN</b> at admission — then open this link and log in with your PIN. First time here with no PIN? Enter your mobile/ID and any PIN, and we will ask you to create one.</>,
                 actions: [{ label: 'Got it', primary: true }],
               })}>New member? <b>Ask reception</b></button>
             </div>
@@ -463,9 +479,32 @@ export function MemberHome() {
     setSupport(s);
   }, []);
 
+  // Auto-logout when the 10-minute session expires while the app is open.
+  useEffect(() => {
+    const expire = () => {
+      localStorage.removeItem(TOKEN_KEY);
+      try { sessionStorage.setItem(SESSION_EXPIRED_KEY, '1'); } catch { /* ignore */ }
+      navigate('/member/login', { replace: true });
+    };
+    const check = () => {
+      const exp = tokenExpiryMs(tokenRef.current);
+      if (exp && Date.now() >= exp) expire();
+    };
+    check();
+    const id = setInterval(check, 5000);
+    return () => clearInterval(id);
+  }, [navigate]);
+
   useEffect(() => {
     registerMemberSW();
-    const goLogin = () => navigate('/member/login', { replace: true });
+    const goLogin = () => {
+      // 401 after having a token = session expired; ID stays prefilled.
+      if (tokenRef.current) {
+        try { sessionStorage.setItem(SESSION_EXPIRED_KEY, '1'); } catch { /* ignore */ }
+      }
+      localStorage.removeItem(TOKEN_KEY);
+      navigate('/member/login', { replace: true });
+    };
     const viaCookie = () => memberFetch('/session', { method: 'POST' })
       .then((d) => {
         tokenRef.current = d.token;
@@ -1175,7 +1214,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
   function changePinSheet() {
     setSheet({
       icon: 'lock', tone: 'amber', title: 'Change PIN',
-      body: <>Enter your current PIN, then choose a new 4–6 digit PIN. Changing it <b>signs out all other remembered phones</b> — this phone stays logged in.</>,
+      body: <>Enter your current PIN, then choose a new 4–6 digit PIN. Changing it <b>signs out all other phones</b> — this phone stays logged in.</>,
       extra: <ChangePinForm tokenRef={tokenRef} setSheet={setSheet} toast={toast} reload={reload} />,
       actions: [{ label: 'Cancel' }],
     });
@@ -1250,8 +1289,8 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
         <button
           type="button" className="list-row"
           onClick={() => setSheet({
-            icon: 'device', tone: 'amber', title: 'Remembered devices',
-            body: <><b>{member.rememberedDevices ?? 0} phone{(member.rememberedDevices ?? 0) === 1 ? '' : 's'} remembered</b> (max 2, expires in 90 days).<br /><br />Lost your phone? Log out here or ask reception — the device token stops working instantly. This phone remembers your ID{rememberedId ? <> (<b>{rememberedId}</b>)</> : ''} for faster login; your PIN is never stored.</>,
+            icon: 'device', tone: 'amber', title: 'Session & remembered ID',
+            body: <><b>Session auto-logs out in 10 minutes</b> after PIN login (max 2 phones).<br /><br />Lost your phone? Log out here or ask reception — the session stops working instantly. This phone remembers your ID{rememberedId ? <> (<b>{rememberedId}</b>)</> : ''} for faster login; your PIN is never stored.</>,
             actions: [
               {
                 label: 'Forget remembered ID', onClick: () => {
@@ -1267,7 +1306,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
           })}
         >
           <span className="tile sky"><Ic name="device" /></span>
-          <span className="grow"><b style={{ fontSize: 15 }}>Remembered devices</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>{member.rememberedDevices ?? '—'} phone{(member.rememberedDevices ?? 0) === 1 ? '' : 's'} · this device</span></span>
+          <span className="grow"><b style={{ fontSize: 15 }}>Session &amp; remembered ID</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>{member.rememberedDevices ?? '—'} phone{(member.rememberedDevices ?? 0) === 1 ? '' : 's'} · auto-logout in 10 min</span></span>
           <span className="chev"><Ic name="chev" /></span>
         </button>
         <div className="list-row">

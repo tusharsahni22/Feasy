@@ -10,7 +10,8 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { MEMBER_COOKIE, parseCookies } from '../middleware/memberAuth.js';
 
-const DEVICE_DAYS = 90;
+// Member session: auto-logout 10 minutes after PIN login (user decision).
+const SESSION_SECONDS = 10 * 60;
 const MAX_DEVICES = 2;
 // In-memory PIN attempt limiter: key -> {fails, lockedUntil}
 const attempts = new Map();
@@ -90,7 +91,7 @@ async function issueSession(req, res, student, tenant) {
   const token = jwt.sign(
     { type: 'member', studentId: student._id, tenantId: tenant._id },
     env.jwtSecret,
-    { expiresIn: '12h' }
+    { expiresIn: SESSION_SECONDS }
   );
   // Remembered device: random token in HttpOnly cookie, hash stored server-side.
   const deviceToken = crypto.randomBytes(32).toString('hex');
@@ -102,14 +103,14 @@ async function issueSession(req, res, student, tenant) {
     tokenHash: sha(deviceToken),
     createdAt: now,
     lastUsedAt: now,
-    expiresAt: new Date(Date.now() + DEVICE_DAYS * 86400000),
+    expiresAt: new Date(Date.now() + SESSION_SECONDS * 1000),
     userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
   });
   await student.save();
   const secure = req.headers['x-forwarded-proto'] === 'https' || req.secure;
   res.setHeader('Set-Cookie',
-    `${MEMBER_COOKIE}=${deviceToken}; Path=/api/member; HttpOnly; SameSite=Lax; Max-Age=${DEVICE_DAYS * 86400}${secure ? '; Secure' : ''}`);
-  return { token, member: memberView(student, tenant) };
+    `${MEMBER_COOKIE}=${deviceToken}; Path=/api/member; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}${secure ? '; Secure' : ''}`);
+  return { token, sessionExpiresAt: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString(), member: memberView(student, tenant) };
 }
 
 function validPin(pin) { return /^\d{4,6}$/.test(String(pin || '')); }
@@ -165,12 +166,13 @@ export const memberRememberedSession = asyncHandler(async (req, res) => {
   device.lastUsedAt = new Date();
   const tenant = await Tenant.findById(student.tenantId);
   if (!tenant || tenant.status !== 'active') throw new ApiError(403, 'Workspace inactive');
+  const remainingSeconds = Math.max(1, Math.floor((new Date(device.expiresAt) - Date.now()) / 1000));
   const jwtToken = jwt.sign(
     { type: 'member', studentId: student._id, tenantId: tenant._id },
-    env.jwtSecret, { expiresIn: '12h' }
+    env.jwtSecret, { expiresIn: Math.min(SESSION_SECONDS, remainingSeconds) }
   );
   await student.save();
-  res.json({ token: jwtToken, member: memberView(student, tenant) });
+  res.json({ token: jwtToken, sessionExpiresAt: new Date(device.expiresAt).toISOString(), member: memberView(student, tenant) });
 });
 
 // POST /api/member/logout — revoke this device.
@@ -262,7 +264,7 @@ export const memberChangePin = asyncHandler(async (req, res) => {
     : [];
   await student.save();
   attempts.delete(key);
-  res.json({ ok: true, message: 'PIN changed. Other remembered phones were signed out.' });
+  res.json({ ok: true, message: 'PIN changed. Other phones were signed out.' });
 });
 
 // GET /api/member/support — gym contact from tenant branding; notices when available.
