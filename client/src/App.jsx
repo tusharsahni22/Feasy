@@ -17,6 +17,7 @@ import DietPlans from './pages/DietPlans.jsx';
 import StudentSelfCheckIn from './pages/StudentSelfCheckIn.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Login from './pages/Login.jsx';
+import Landing from './pages/Landing.jsx';
 import Register from './pages/Register.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 import { Loading } from './components/ui/Loader.jsx';
@@ -44,7 +45,20 @@ export default function App() {
       />
       {/* Zero-Hardware Desk QR Self Check-In for Students */}
       <Route path="/checkin/:slug" element={<StudentSelfCheckIn />} />
+      {/* Public workspace landing page */}
+      <Route path="/w/:slug" element={<Landing />} />
+      <Route path="/landing" element={<Landing />} />
 
+      <Route
+        path="/"
+        element={loading ? <Loading label="Loading workspace…" /> : isAuthenticated ? (
+          <AppLayout />
+        ) : (
+          <Landing />
+        )}
+      >
+        <Route index element={<Dashboard />} />
+      </Route>
       <Route
         element={
           <ProtectedRoute>
@@ -52,7 +66,6 @@ export default function App() {
           </ProtectedRoute>
         }
       >
-        <Route path="/" element={<Dashboard />} />
         <Route path="/students" element={<Students />} />
         <Route path="/students/new" element={<StudentForm />} />
         <Route path="/students/:id" element={<StudentDetail />} />
