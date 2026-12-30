@@ -223,3 +223,8 @@
 .aapp .link{white-space:normal}
 .aapp .row{flex-wrap:nowrap}
 @media(max-width:380px){.aapp .screen{padding-left:16px;padding-right:16px}}
+
+/* Bottom nav: global .nav is a sidebar column — force prototype row */
+.aapp .nav{flex-direction:row;gap:0;margin-top:0;align-items:stretch}
+.aapp .nav button{flex:1 1 0;min-width:0;width:auto;padding:0}
+.aapp .nav .fab{flex:none}

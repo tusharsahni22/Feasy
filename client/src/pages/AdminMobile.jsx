@@ -585,7 +585,7 @@ export default function AdminMobile() {
             <em className="up">{summary?.money?.paymentsThisMonth ?? 0} payments</em>
           </button>
           <button type="button" className="stat" onClick={() => go('payments')}>
-            <span className="ic a-coral"><Ic n="alert" /></span>
+            <span className="ic a-coral"><Ic n="wallet" /></span>
             <b>{summary ? money(summary.money?.pendingThisMonth || 0) : '—'}</b>
             <span>Dues pending · {summary?.collection?.studentsDue ?? duesList.length} members</span>
             <em className="warn">Send reminders →</em>
