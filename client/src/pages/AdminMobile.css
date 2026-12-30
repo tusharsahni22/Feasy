@@ -239,11 +239,14 @@
 .aapp .stat .ic,.aapp .qa .ic,.aapp .tile .ic{display:grid;place-items:center}
 
 /* Gym QR poster (screen + print) */
-.aapp .gym-poster{background:#fff;border-radius:26px;padding:24px 22px;width:min(320px,100%);margin:8px auto 16px;text-align:center;color:#11182b}
+.aapp .gym-poster{background:radial-gradient(120% 90% at 50% 0%,#2a2113 0%,#141b2e 55%,#0e1220 100%);border:1px solid rgba(246,169,59,.45);border-radius:26px;padding:26px 22px;width:min(340px,100%);margin:8px auto 16px;text-align:center;color:#f4f6ff;box-shadow:0 18px 44px rgba(0,0,0,.45);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.aapp .gym-poster *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.aapp .gym-poster-badge{display:inline-block;background:linear-gradient(145deg,#ffc15c,#f0931f);color:#171006;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;border-radius:999px;padding:6px 14px;margin-bottom:14px}
+.aapp .gym-poster-qr{background:#fff;border-radius:20px;padding:16px;margin:16px 0 4px}
 .aapp .gym-poster img{display:block;width:100%;height:auto}
-.aapp .gym-poster-name{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:22px;font-weight:800;margin-bottom:14px}
-.aapp .gym-poster-title{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:26px;font-weight:800;margin-top:14px}
-.aapp .gym-poster-sub{color:#5a6a8a;font-size:13.5px;margin-top:6px;line-height:1.5}
+.aapp .gym-poster-name{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:26px;font-weight:800;color:#fff}
+.aapp .gym-poster-title{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:28px;font-weight:800;margin-top:14px;color:#ffb84d}
+.aapp .gym-poster-sub{color:#aebadd;font-size:13.5px;margin-top:6px;line-height:1.5}
 
 /* ===== Detailed polish: match member UI tokens + kill remaining leaks ===== */
 /* Member tokens: --surface #161d2e, border-soft #1e2740, radius 20, radial bg */

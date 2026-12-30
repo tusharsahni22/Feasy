@@ -17,6 +17,63 @@ import { money as moneyFmt, moneyShort, initials, symbolFor } from '../lib/forma
 import './AdminMobile.css';
 
 /* Prototype icon set, verbatim paths (24x24, stroke 1.9). */
+
+// Styled A4 colour poster PDF (canvas -> JPEG -> minimal PDF, no deps)
+async function downloadPosterPdf(qrSrc, name) {
+  const W = 1240, H = 1754;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(W/2, 0, 100, W/2, 500, 1400);
+  g.addColorStop(0, '#2a2113'); g.addColorStop(.45, '#141b2e'); g.addColorStop(1, '#0e1220');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(246,169,59,.55)'; x.lineWidth = 6;
+  x.beginPath(); x.roundRect(36, 36, W-72, H-72, 48); x.stroke();
+  x.textAlign = 'center';
+  const badge = 'MEMBER CHECK-IN';
+  x.font = '800 34px Inter, system-ui, sans-serif';
+  const bw = x.measureText(badge).width + 72;
+  const bg = x.createLinearGradient(W/2-bw/2, 0, W/2+bw/2, 0);
+  bg.addColorStop(0, '#ffc15c'); bg.addColorStop(1, '#f0931f');
+  x.fillStyle = bg; x.beginPath(); x.roundRect(W/2-bw/2, 130, bw, 72, 36); x.fill();
+  x.fillStyle = '#171006'; x.fillText(badge, W/2, 179);
+  x.fillStyle = '#ffffff'; x.font = '800 84px "Space Grotesk", Inter, system-ui, sans-serif';
+  const words = String(name || 'Gym').split(' '); let line = '', lines = [];
+  for (const w of words) { if (x.measureText(line + ' ' + w).width > W-220 && line) { lines.push(line); line = w; } else line = line ? line + ' ' + w : w; }
+  lines.push(line);
+  lines.slice(0,2).forEach((l,i) => x.fillText(l, W/2, 320 + i*96));
+  const qrY = 320 + Math.min(lines.length,2)*96 + 40, qrS = 760, qrX = (W-qrS)/2;
+  x.fillStyle = '#ffffff'; x.beginPath(); x.roundRect(qrX-44, qrY-44, qrS+88, qrS+88, 44); x.fill();
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = qrSrc; });
+  x.drawImage(img, qrX, qrY, qrS, qrS);
+  x.fillStyle = '#ffb84d'; x.font = '800 92px "Space Grotesk", Inter, system-ui, sans-serif';
+  x.fillText('Scan to check in', W/2, qrY + qrS + 190);
+  x.fillStyle = '#aebadd'; x.font = '500 40px Inter, system-ui, sans-serif';
+  x.fillText('Open the member app \u2192 Scan QR', W/2, qrY + qrS + 262);
+  x.fillText('Point at this code \u00b7 location confirms you are here', W/2, qrY + qrS + 322);
+  const jpeg = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
+  const buf = new Uint8Array(await jpeg.arrayBuffer());
+  const enc = new TextEncoder(); const parts = []; let len = 0;
+  const push = (d) => { const b = typeof d === 'string' ? enc.encode(d) : d; parts.push(b); len += b.length; };
+  const offsets = [];
+  push('%PDF-1.4\n');
+  const obj = (n, body) => { offsets[n] = len; push(n + ' 0 obj\n'); if (typeof body === 'function') body(); else push(body); push('\nendobj\n'); };
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>');
+  obj(4, () => { push('<< /Type /XObject /Subtype /Image /Width ' + W + ' /Height ' + H + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + buf.length + ' >>\nstream\n'); push(buf); push('\nendstream'); });
+  const content = 'q 595 0 0 842 0 0 cm /Im1 Do Q';
+  obj(5, '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream');
+  const xref = len;
+  push('xref\n0 6\n0000000000 65535 f \n');
+  for (let i = 1; i <= 5; i++) push(String(offsets[i]).padStart(10, '0') + ' 00000 n \n');
+  push('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+  const url = URL.createObjectURL(new Blob(parts, { type: 'application/pdf' }));
+  const a = document.createElement('a'); a.href = url;
+  a.download = String(name || 'gym').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-checkin-poster.pdf';
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
@@ -1547,15 +1604,21 @@ export default function AdminMobile() {
         <section className="screen on">
           {subHead('Gym QR (print)', 'Print this poster at the entrance — no screen needed')}
           <div className="gym-poster">
+            <div className="gym-poster-badge">Member check-in</div>
             <div className="gym-poster-name">{gym.gymName || gymName}</div>
-            {gym.qr
-              ? <img src={gym.qr} alt="Gym check-in QR code" />
-              : <div className="empty" style={{ color: '#7482a3' }}>{gym.busy ? 'Loading gym QR…' : 'QR unavailable'}</div>}
+            <div className="gym-poster-qr">
+              {gym.qr
+                ? <img src={gym.qr} alt="Gym check-in QR code" />
+                : <div className="empty" style={{ color: '#7482a3' }}>{gym.busy ? 'Loading gym QR…' : 'QR unavailable'}</div>}
+            </div>
             <div className="gym-poster-title">Scan to check in</div>
             <div className="gym-poster-sub">Open the member app → Scan QR → point at this code</div>
           </div>
           {gym.error && <div className="expnote"><b>Gym QR:</b> {gym.error}</div>}
-          <button type="button" className="btn" disabled={!gym.qr} onClick={() => window.print()}>
+          <button type="button" className="btn" disabled={!gym.qr} onClick={() => downloadPosterPdf(gym.qr, gym.gymName || gymName)}>
+            Download colour PDF poster
+          </button>
+          <button type="button" className="btn ghost" style={{ marginTop: 10 }} disabled={!gym.qr} onClick={() => window.print()}>
             Print poster
           </button>
           <div className="sec"><h3>Gym location</h3></div>
