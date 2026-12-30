@@ -755,12 +755,12 @@ function AttendanceTab({ member, summary, attendance }) {
       const n = present.filter((a) => a.date >= key(start) && a.date < key(end)).length;
       out.push({
         n, hot: w === 0,
-        label: w === 0 ? 'This wk' : start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+        label: w === 0 ? 'This week' : start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
       });
     }
     return out;
   }, [attendance]);
-  const maxWeek = Math.max(6, ...weeks.map((w) => w.n));
+  const maxWeek = Math.max(2, ...weeks.map((w) => w.n));
 
   return (
     <section className="screen active" aria-label="Attendance">
@@ -807,7 +807,7 @@ function AttendanceTab({ member, summary, attendance }) {
         <div className="bars">
           {weeks.map((w, i) => (
             <div key={i} className="bar-col">
-              <div className={`bar${w.hot ? ' hot' : ''}`} style={{ height: `${Math.max(8, (w.n / maxWeek) * 78)}%` }}><span className="n">{w.n}</span></div>
+              <div className={`bar${w.hot ? ' hot' : ''}`} style={{ height: `${Math.max(10, (w.n / maxWeek) * 72)}%` }}><span className="n">{w.n}</span></div>
               <span className="blab">{w.label}</span>
             </div>
           ))}

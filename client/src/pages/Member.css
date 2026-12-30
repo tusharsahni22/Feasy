@@ -389,3 +389,11 @@
 .mapp .profile-screen .list-row{padding:11px 0;gap:12px}
 .mapp .profile-screen .list-row .tile{width:40px;height:40px;border-radius:12px}
 .mapp .profile-screen .logout-btn{margin-top:16px;padding:14px;min-height:50px}
+
+/* Visits-per-week chart: readable labels, bars scale to actual max */
+.mapp .bars{height:118px;gap:8px;padding-top:24px}
+.mapp .bar-col{min-width:0;gap:7px}
+.mapp .bar-col .bar{max-width:36px;min-height:10px}
+.mapp .bar-col .bar .n{top:-23px;font-family:'Space Grotesk',sans-serif;font-size:13.5px;font-weight:700;color:var(--dim)}
+.mapp .bar-col .bar.hot .n{color:var(--saffron)}
+.mapp .bar-col .blab{font-size:11px;font-weight:600;color:var(--faint);white-space:nowrap;letter-spacing:-.02em}
