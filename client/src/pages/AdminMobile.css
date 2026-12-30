@@ -489,3 +489,9 @@
   body:has(.aapp .gym-poster) .aapp .gym-poster-qr{width:min(62vw,460px)}
   body:has(.aapp .gym-poster) .aapp .gym-poster img{width:100%}
 }
+
+/* Growth period segmented control: 4 equal compact buttons, one row */
+.aapp .growth-chips{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#10172a;border:1px solid var(--line);border-radius:16px;padding:4px;margin:12px 0 8px}
+.aapp .growth-chips .chip{padding:9px 2px;font-size:12px;font-weight:700;border:0;border-radius:12px;background:transparent;color:var(--muted);white-space:nowrap;text-align:center;min-height:38px}
+.aapp .growth-chips .chip.on{background:linear-gradient(145deg,#ffc15c,#f0931f);color:#171006;box-shadow:0 6px 16px rgba(246,169,59,.30)}
+@media(max-width:380px){.aapp .growth-chips .chip{font-size:11px}}
