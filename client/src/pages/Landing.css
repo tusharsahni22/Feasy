@@ -20,3 +20,98 @@
 @media (min-width:641px){.lp .overlay {place-items:center;padding:22px}.lp .sheet {border-radius:28px}}
 
 .lp{min-height:100svh;background:#070b14;color:#f4f7ff;font-family:Archivo,system-ui,sans-serif;overflow-x:hidden}
+
+/* ---------- Mobile/tablet responsiveness fixes ----------
+   Global index.css defines .wrap{flex-wrap:wrap} (staff app), which made
+   the header burger wrap below the header on phones. Re-assert layout. */
+.lp .header-in{flex-wrap:nowrap}
+.lp .hero-grid>*,.lp .grid3>*,.lp .why-grid>*,.lp .testi-grid>*,.lp .book-in>*,
+.lp .contact-grid>*,.lp .foot-grid>*,.lp .fgrid>*,.lp .stats>*{min-width:0}
+.lp img{max-width:100%}
+@media (max-width:1024px){
+  .lp .header-in{gap:14px}
+  .lp .logo{min-width:0}
+  .lp .burger{flex:none;margin-left:0}
+  .lp .header-cta{margin-left:auto;flex:none}
+}
+@media (max-width:820px){
+  .lp .hero-cards{grid-template-columns:1fr}
+  .lp h1{font-size:clamp(3rem,11vw,4.6rem)}
+}
+@media (max-width:640px){
+  .lp{--header:60px;padding-bottom:calc(84px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .lp .wrap{width:calc(100% - 32px)}
+  .lp section{padding:48px 0}
+  .lp h2.sec{font-size:clamp(1.9rem,9vw,2.4rem)}
+  .lp .sec-head{margin-bottom:24px;gap:12px}
+  .lp .lede{font-size:.95rem}
+  /* one compact header row: logo | name | Member Login | burger */
+  .lp .header-in{gap:8px;flex-wrap:nowrap}
+  .lp .logo{gap:8px;min-width:0;flex:1 1 auto;min-height:40px}
+  .lp .logo-mark{width:36px;height:36px;border-radius:10px}
+  .lp .logo-mark svg{width:21px;height:21px}
+  .lp .logo>span:last-child{min-width:0}
+  .lp .logo b{font-size:.98rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lp .logo small{display:none}
+  .lp .header-cta{margin-left:auto;flex:none;gap:0}
+  .lp .header-cta .btn-primary{display:none}
+  .lp .header-cta .btn{min-height:38px;padding:8px 11px;font-size:.83rem;border-radius:10px;gap:6px;white-space:nowrap}
+  .lp .header-cta .btn svg{width:16px;height:16px}
+  .lp .burger{width:40px;height:40px;flex:none;margin-left:0;border-radius:10px}
+  .lp .burger svg{width:21px;height:21px}
+  .lp .mobile-menu{padding:10px 16px 18px;max-height:calc(100svh - var(--header));overflow:auto}
+  /* hero scaled for phones */
+  .lp .hero{min-height:0;padding:calc(var(--header) + 30px) 0 38px}
+  .lp .hero-grid{gap:26px}
+  .lp .pill{font-size:.76rem;padding:6px 11px;max-width:100%}
+  .lp h1{font-size:clamp(2.65rem,13.5vw,3.5rem);margin:14px 0 12px}
+  .lp .hero p.sub{font-size:.98rem;margin-bottom:20px}
+  .lp .hero-ctas{gap:10px}
+  .lp .hero-ctas .btn{flex:1 1 100%;min-height:48px;padding:12px 18px;font-size:.95rem;border-radius:12px}
+  .lp .stats{grid-template-columns:1fr 1fr;gap:16px 14px;margin-top:28px}
+  .lp .stat b{font-size:1.65rem}
+  .lp .glass{padding:16px;border-radius:16px}
+  .lp .qr{width:62px;height:62px}
+  /* offer / sections */
+  .lp .offer{padding:40px 0 4px}
+  .lp .offer-copy{padding:24px 20px}
+  .lp .offer-copy h2{font-size:2rem}
+  .lp .count{padding:0 16px 22px;gap:7px}
+  .lp .count b{font-size:1.7rem}
+  .lp .prog{min-height:260px}
+  .lp .prog-body{padding:18px}
+  .lp .why-photo,.lp .testi-photo{min-height:280px}
+  .lp .why-photo .float{left:12px;right:12px;bottom:12px}
+  .lp .feat{padding:16px}
+  .lp .trainer{padding:20px 16px}
+  .lp .avatar{width:72px;height:72px;font-size:1.7rem}
+  .lp blockquote{font-size:1.13rem;min-height:0}
+  .lp .gallery{grid-auto-rows:132px;gap:10px}
+  .lp .slot{padding:20px}
+  .lp .book-photo{min-height:240px}
+  .lp .book-photo .cap{left:18px;right:18px;bottom:18px}
+  .lp .book-photo .cap h3{font-size:1.9rem}
+  .lp .book-form{padding:24px 18px}
+  .lp .book-form h2{font-size:2rem}
+  .lp input,.lp select,.lp textarea{font-size:16px;min-height:50px;padding:12px 13px}
+  .lp .c-card{padding:18px}
+  .lp .map{min-height:320px}
+  .lp .map .pin-card{left:12px;right:12px;bottom:12px;padding:14px;flex-direction:column;align-items:stretch}
+  .lp .map .pin-card .btn{margin-left:0;width:100%}
+  .lp footer{padding:44px 0 calc(96px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .lp .foot-grid{gap:26px}
+  .lp .foot-bottom{margin-top:30px}
+  /* smaller chat ball, never covering content */
+  .lp .chat-fab{width:54px;height:54px;right:14px;bottom:calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .lp .chat-fab svg{width:25px;height:25px}
+  .lp .chat-fab .fab-dot{width:13px;height:13px}
+  .lp .chat-panel{left:12px;right:12px;width:auto;bottom:calc(78px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));max-height:calc(100svh - 104px);padding:16px;border-radius:22px}
+  .lp .chat-action{min-height:78px;padding:12px}
+  .lp .lightbox{padding:14px}
+}
+@media (max-width:380px){
+  .lp .logo b{font-size:.86rem}
+  .lp .header-cta .btn{font-size:.78rem;padding:8px 9px}
+  .lp .chat-actions{grid-template-columns:1fr 1fr;gap:8px}
+  .lp .gallery{grid-auto-rows:118px}
+}
