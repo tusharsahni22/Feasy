@@ -370,14 +370,17 @@ export const memberMe = asyncHandler(async (req, res) => {
   });
 });
 
-// POST /api/member/checkin {deskToken?} — logged-in member checks self in/out.
+// POST /api/member/checkin {deskToken} — logged-in member checks self in/out.
 // Identity comes from the member token only; expired/paused members are
-// denied. A scanned desk QR payload, when present, must be a valid rotating
-// token for this workspace; without one it is an honest manual check-in.
+// denied. Attendance is marked ONLY with a valid rotating desk-QR token
+// scanned at the gym — there is no button-only check-in.
 export const memberCheckIn = asyncHandler(async (req, res) => {
   const { deskToken } = req.body || {};
   const hasDeskToken = deskToken !== undefined && deskToken !== null && deskToken !== '';
-  if (hasDeskToken && !verifyDeskToken(deskToken, req.tenant.slug)) {
+  if (!hasDeskToken) {
+    throw new ApiError(400, 'Scan the QR code at the gym desk to mark attendance.');
+  }
+  if (!verifyDeskToken(deskToken, req.tenant.slug)) {
     throw new ApiError(400, 'Invalid or expired desk QR code. Please scan the current code at reception.');
   }
   const student = req.member;
@@ -385,7 +388,7 @@ export const memberCheckIn = asyncHandler(async (req, res) => {
   const { action, attendance, checkedAt } = await toggleCheckIn({
     tenantId: req.tenantId,
     studentId: student._id,
-    method: hasDeskToken ? 'qr' : 'manual',
+    method: 'qr',
   });
   const messages = {
     in: 'Checked in. Have a great workout!',

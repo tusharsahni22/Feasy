@@ -1,17 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import {
-  ScanLine, CheckCircle2, AlertTriangle, ShieldCheck, Copy, RefreshCw, KeyRound,
-} from 'lucide-react';
+import './Member.css';
 
-/* Desk self check-in (/checkin/:slug).
-   - Member proves identity with identifier + PIN (PIN required); the API
-     returns a minimal result only (no phone/blood group/diet/shift).
-   - If a staff token is present on this device, this page also acts as
-     the desk display: it fetches the rotating desk token and shows the
-     code members scan / type into the member app. Check-in only —
-     this does not unlock any door. */
+/* Desk check-in (/checkin/:slug) — styled with the member PWA design
+   system (.mapp in Member.css: same bg, fonts, cards, saffron buttons).
+   - Staff display: when a staff session exists on this device (or staff
+     log in below), shows the rotating desk QR as a real scannable QR
+     image. Members scan it in the member app -> Scan. The token rotates
+     every minute and is never served publicly, so a screenshot from
+     home cannot mark attendance.
+   - Member fallback: identifier + PIN check-in/out, minimal result
+     only (no phone/blood group/diet/shift). Check-in only — this does
+     not unlock any door. */
 
 async function apiFetch(path, { method = 'GET', body, token } = {}) {
   const controller = new AbortController();
@@ -43,11 +44,19 @@ async function apiFetch(path, { method = 'GET', body, token } = {}) {
   }
 }
 
-const inputStyle = {
-  width: '100%', padding: '14px 16px', fontSize: 17, borderRadius: 12,
-  background: '#161b26', border: '1px solid #2d3748', color: '#fff', boxSizing: 'border-box',
-};
-const labelStyle = { display: 'block', fontSize: 13, fontWeight: 600, color: '#d1d5db', marginBottom: 8 };
+const ScanIcon = () => (
+  <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16" />
+  </svg>
+);
+const CheckIcon = () => (
+  <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" /></svg>
+);
+const AlertIcon = () => (
+  <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 4L2.5 20h19L12 4z" /><path d="M12 10v4M12 17.5v.01" />
+  </svg>
+);
 
 export default function StudentSelfCheckIn() {
   const { slug } = useParams();
@@ -61,10 +70,16 @@ export default function StudentSelfCheckIn() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const staffToken = (() => {
+  const [staffToken, setStaffToken] = useState(() => {
     try { return localStorage.getItem('feasy_token') || ''; } catch { return ''; }
-  })();
-  const [desk, setDesk] = useState(null); // { payload, expiresInSec, fetchedAt }
+  });
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
+  const [staffBusy, setStaffBusy] = useState(false);
+  const [staffError, setStaffError] = useState('');
+  const [showStaffLogin, setShowStaffLogin] = useState(false);
+  const [desk, setDesk] = useState(null);
+  const [qrDataUrl, setQrDataUrl] = useState('');
   const [deskError, setDeskError] = useState('');
   const [deskBusy, setDeskBusy] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
@@ -95,14 +110,19 @@ export default function StudentSelfCheckIn() {
       setDesk({ payload: data.payload, expiresInSec: data.expiresInSec || 60, fetchedAt: Date.now() });
       setDeskError('');
       clearTimeout(deskTimer.current);
-      // Refresh just before expiry so the displayed code is always valid.
       const refreshIn = Math.max(5000, ((data.expiresInSec || 60) - 5) * 1000);
       deskTimer.current = setTimeout(loadDeskToken, refreshIn);
     } catch (err) {
       setDesk(null);
-      setDeskError(err.status === 401 || err.status === 403
-        ? 'Staff session expired — log in on the admin site, then reopen this page to show the desk code.'
-        : (err.message || 'Could not load the desk code.'));
+      setQrDataUrl('');
+      if (err.status === 401 || err.status === 403) {
+        setDeskError('Staff session expired — log in below to show the desk QR again.');
+        setShowStaffLogin(true);
+        setStaffToken('');
+        try { localStorage.removeItem('feasy_token'); } catch { /* ignore */ }
+      } else {
+        setDeskError(err.message || 'Could not load the desk QR.');
+      }
     } finally {
       setDeskBusy(false);
     }
@@ -114,15 +134,56 @@ export default function StudentSelfCheckIn() {
     return () => { clearInterval(tick); clearTimeout(deskTimer.current); };
   }, [loadDeskToken]);
 
+  useEffect(() => {
+    if (!desk?.payload) { setQrDataUrl(''); return undefined; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const QRCode = (await import('qrcode')).default;
+        const url = await QRCode.toDataURL(desk.payload, {
+          width: 640, margin: 2, errorCorrectionLevel: 'M',
+          color: { dark: '#141a2c', light: '#f4f6fc' },
+        });
+        if (!cancelled) setQrDataUrl(url);
+      } catch {
+        if (!cancelled) setQrDataUrl('');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [desk?.payload]);
+
   const deskSecondsLeft = desk
     ? Math.max(0, desk.expiresInSec - Math.floor((nowTick - desk.fetchedAt) / 1000))
     : 0;
+
+  async function handleStaffLogin(e) {
+    e?.preventDefault();
+    if (staffBusy) return;
+    setStaffBusy(true);
+    setStaffError('');
+    try {
+      const data = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: { email: staffEmail.trim(), password: staffPassword },
+      });
+      if (!data.token) throw new Error('Login failed — please try again.');
+      try { localStorage.setItem('feasy_token', data.token); } catch { /* ignore */ }
+      setStaffToken(data.token);
+      setStaffPassword('');
+      setShowStaffLogin(false);
+      toast.success('Desk QR display is on.');
+    } catch (err) {
+      setStaffError(err.message || 'Staff login failed.');
+    } finally {
+      setStaffBusy(false);
+    }
+  }
 
   async function handleCheckIn(e) {
     e?.preventDefault();
     if (submitting) return;
     if (!identifier.trim()) { setErrorMsg('Enter your mobile number or Member ID.'); return; }
-    if (!/^\d{4,6}$/.test(pin)) { setErrorMsg('Enter your 4-digit member PIN.'); return; }
+    if (!/^\d{4}$/.test(pin)) { setErrorMsg('Enter your 4-digit member PIN.'); return; }
     setSubmitting(true);
     setErrorMsg('');
     try {
@@ -146,8 +207,16 @@ export default function StudentSelfCheckIn() {
 
   if (loadingTenant) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a0d14' }}>
-        <div className="spinner" />
+      <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
+        <div className="mapp"><div className="screens">
+          <section className="screen no-nav active">
+            <div className="login-hero">
+              <div className="logo-mark" aria-hidden="true"><ScanIcon /></div>
+              <h2>Loading…</h2>
+              <p>Opening the desk check-in page.</p>
+            </div>
+          </section>
+        </div></div>
       </div>
     );
   }
@@ -157,203 +226,203 @@ export default function StudentSelfCheckIn() {
   const isExpired = result?.isExpired ?? result?.expired;
 
   return (
-    <div style={{
-      minHeight: '100vh', width: '100%', maxWidth: '100vw', overflowX: 'hidden',
-      boxSizing: 'border-box', background: 'linear-gradient(180deg, #0d111a 0%, #06090e 100%)',
-      color: '#f3f4f6', display: 'flex', flexDirection: 'column', alignItems: 'center',
-      padding: '16px 12px', fontFamily: 'system-ui, -apple-system, sans-serif',
-    }}>
-      <div style={{ textAlign: 'center', maxWidth: 440, width: '100%', marginBottom: 18, marginTop: 6, boxSizing: 'border-box' }}>
-        <div style={{
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-          width: 58, height: 58, borderRadius: 16,
-          background: 'linear-gradient(135deg, var(--saffron, #f59e0b) 0%, #d97706 100%)',
-          color: '#fff', boxShadow: '0 8px 24px rgba(245, 158, 11, 0.3)', marginBottom: 14,
-        }}>
-          <ScanLine size={32} />
-        </div>
-        <h1 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 6px 0', letterSpacing: '-0.5px' }}>
-          {notFound ? 'Check-in not found' : (tenant?.name || 'Self Check-In')}
-        </h1>
-        <p style={{ margin: 0, fontSize: 14, color: '#9ca3af' }}>
-          {notFound
-            ? 'This check-in link is invalid. Please ask reception for the correct one.'
-            : 'Check in or out with your Member ID and PIN.'}
-        </p>
-      </div>
-
-      {!notFound && (
-        <div style={{
-          maxWidth: 440, width: '100%', boxSizing: 'border-box',
-          background: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.08)',
-          borderRadius: 20, padding: '20px 16px', backdropFilter: 'blur(16px)',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4)',
-        }}>
-          {!result ? (
-            <form onSubmit={handleCheckIn} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div>
-                <label htmlFor="desk-id" style={labelStyle}>Mobile number or Member ID</label>
-                <input
-                  id="desk-id" type="text" inputMode="text" autoCapitalize="characters"
-                  autoComplete="username" style={inputStyle}
-                  placeholder="Mobile number or Member ID (e.g. TIC57)"
-                  value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoFocus
-                />
-              </div>
-              <div>
-                <label htmlFor="desk-pin" style={labelStyle}>Member PIN</label>
-                <input
-                  id="desk-pin" type="password" inputMode="numeric" autoComplete="current-password"
-                  style={inputStyle} placeholder="4-digit PIN" maxLength={6}
-                  value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                />
-                <div style={{ fontSize: 12, color: '#6b7280', marginTop: 6 }}>
-                  Your PIN proves it is you — nobody can check in with just your number.
-                </div>
-              </div>
-
-              {errorMsg && (
-                <div role="alert" aria-live="assertive" style={{
-                  background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)',
-                  borderRadius: 10, padding: '12px 14px', color: '#f87171', fontSize: 13,
-                  display: 'flex', alignItems: 'center', gap: 8,
-                }}>
-                  <AlertTriangle size={18} /><span>{errorMsg}</span>
-                </div>
-              )}
-
-              <button
-                type="submit" disabled={submitting || !identifier.trim() || pin.length < 4}
-                style={{
-                  background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)', color: '#fff',
-                  border: 'none', borderRadius: 12, padding: '14px 20px', fontSize: 16,
-                  fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center',
-                  justifyContent: 'center', gap: 8, minHeight: 52,
-                  opacity: submitting || !identifier.trim() || pin.length < 4 ? 0.6 : 1,
-                }}
-              >
-                <ScanLine size={18} />
-                {submitting ? 'Confirming…' : 'Check In / Out'}
-              </button>
-            </form>
-          ) : (
-            <div style={{ textAlign: 'center' }} role="status" aria-live="polite">
-              <div style={{
-                width: 64, height: 64, borderRadius: '50%',
-                background: result.action === 'checked_out' ? 'rgba(59,130,246,0.15)' : 'rgba(16,185,129,0.15)',
-                color: result.action === 'checked_out' ? '#3b82f6' : '#10b981',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px auto',
-              }}>
-                <CheckCircle2 size={36} />
-              </div>
-              <h2 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 6px 0' }}>
-                {result.action === 'checked_out'
-                  ? `Checked out${firstName ? `, ${firstName}` : ''}`
-                  : result.action === 'already_checked_in'
-                    ? `Already checked in${firstName ? `, ${firstName}` : ''}`
-                    : `Welcome${firstName ? `, ${firstName}` : ''}`}
-              </h2>
-              <p style={{ color: '#9ca3af', fontSize: 14, margin: '0 0 16px' }}>
-                {result.message || (result.action === 'checked_out'
-                  ? 'Check-out recorded. Have a great day!'
-                  : 'Check-in recorded. Have a great workout!')}
-                {' · '}
-                {new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}
+    <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
+      <div className="mapp">
+        <div className="screens">
+          <section className="screen no-nav active" aria-label="Desk check-in">
+            <div className="login-hero">
+              <div className="logo-mark" aria-hidden="true"><ScanIcon /></div>
+              <h2>{notFound ? 'Check-in not found' : (tenant?.name || 'Self Check-In')}</h2>
+              <p>
+                {notFound
+                  ? 'This check-in link is invalid. Please ask reception for the correct one.'
+                  : 'Scan the desk QR in the member app, or check in below with your Member ID and PIN.'}
               </p>
-              {(isExpired || remainingDays !== undefined) && (
-                <div style={{
-                  display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left',
-                  background: isExpired ? 'rgba(239,68,68,0.12)' : 'rgba(16,185,129,0.12)',
-                  border: `1px solid ${isExpired ? 'rgba(239,68,68,0.35)' : 'rgba(16,185,129,0.35)'}`,
-                  borderRadius: 14, padding: '14px 16px', marginBottom: 20,
-                }}>
-                  <ShieldCheck size={22} color={isExpired ? '#ef4444' : '#10b981'} />
-                  <span style={{ fontSize: 14 }}>
-                    {isExpired
-                      ? 'Membership expired — please visit reception to renew.'
-                      : `Membership active · ${remainingDays} day${remainingDays === 1 ? '' : 's'} remaining.`}
-                  </span>
-                </div>
-              )}
-              <button
-                type="button" onClick={() => { setResult(null); setErrorMsg(''); }}
-                style={{
-                  background: 'transparent', border: '1px solid #374151', color: '#d1d5db',
-                  borderRadius: 10, padding: '10px 18px', fontSize: 14, cursor: 'pointer', minHeight: 44,
-                }}
-              >
-                Done / Check in another member
-              </button>
             </div>
-          )}
-        </div>
-      )}
 
-      {/* Staff desk display: rotating code for the member app scanner.
-          Shown only when a staff session exists on this device. The code
-          is displayed as text (members can type it in Scan -> manual
-          entry); we do not fake a QR image we cannot encode. */}
-      {staffToken && !notFound && (
-        <div style={{
-          maxWidth: 440, width: '100%', boxSizing: 'border-box', marginTop: 16,
-          background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
-          borderRadius: 20, padding: '20px 16px',
-        }}>
-          <h2 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 6px', display: 'flex', gap: 8, alignItems: 'center' }}>
-            <KeyRound size={18} /> Desk check-in code (staff)
-          </h2>
-          <p style={{ fontSize: 13, color: '#9ca3af', margin: '0 0 12px', lineHeight: 1.55 }}>
-            Members open the Feasy member app → Scan and enter this rotating code
-            (or scan it where a printed QR of it is displayed). It proves they are
-            at the desk. Check-in only — it does not unlock the door.
-          </p>
-          {desk ? (
-            <>
-              <div style={{
-                background: '#f4f6fc', color: '#141a2c', borderRadius: 14, padding: '16px 12px',
-                fontFamily: 'ui-monospace, monospace', fontSize: 15, fontWeight: 700,
-                wordBreak: 'break-all', textAlign: 'center', letterSpacing: '0.04em',
-              }} aria-label="Current desk check-in code">
-                {desk.payload}
+            {!notFound && staffToken && (
+              <div className="card" style={{ marginTop: 20, textAlign: 'center' }}>
+                <div className="door-status" style={{ marginTop: 0, textAlign: 'left' }}>
+                  <span className="pulse" aria-hidden="true" />
+                  <span className="grow"><b>Desk QR</b> <span className="muted">· {tenant?.name}</span></span>
+                  <span className="pill green">{desk ? `${deskSecondsLeft}s` : '…'}</span>
+                </div>
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt="Desk check-in QR code — scan with the member app"
+                    style={{
+                      width: 'min(78vw, 320px)', height: 'auto', display: 'block',
+                      margin: '18px auto 6px', borderRadius: 18, background: '#f4f6fc', padding: 10,
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                ) : (
+                  <p className="empty-note" role={deskError ? 'alert' : undefined}>
+                    {deskBusy ? 'Loading desk QR…' : (deskError || 'Preparing desk QR…')}
+                  </p>
+                )}
+                <p className="small muted" style={{ lineHeight: 1.55, marginTop: 8 }}>
+                  Members: open the Feasy member app → <b style={{ color: 'var(--text)' }}>Scan</b> and point
+                  the camera here. The QR refreshes every minute.
+                </p>
+                {desk && (
+                  <p className="tiny muted" style={{ marginTop: 10, wordBreak: 'break-all', fontFamily: 'ui-monospace, monospace' }} aria-label="Desk code for manual entry">
+                    {desk.payload}
+                  </p>
+                )}
+                <div style={{ display: 'grid', gap: 11, marginTop: 16 }}>
+                  <button type="button" className="btn-ghost" disabled={deskBusy} onClick={loadDeskToken}>
+                    {deskBusy ? 'Refreshing…' : 'Refresh QR now'}
+                  </button>
+                </div>
               </div>
-              <p style={{ fontSize: 12, color: '#9ca3af', margin: '10px 0 0', textAlign: 'center' }} aria-live="off">
-                Refreshes automatically · valid for {deskSecondsLeft}s more
-              </p>
-            </>
-          ) : (
-            <p role="alert" style={{ fontSize: 13, color: '#f87171', margin: 0 }}>
-              {deskBusy ? 'Loading desk code…' : deskError}
-            </p>
-          )}
-          <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-            <button
-              type="button" disabled={!desk}
-              onClick={async () => {
-                try { await navigator.clipboard.writeText(desk.payload); toast.success('Desk code copied'); }
-                catch { toast.error('Copy failed — long-press the code to copy it'); }
-              }}
-              style={{
-                flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                background: '#161b26', border: '1px solid #2d3748', color: '#e5e7eb',
-                borderRadius: 12, padding: '12px', fontSize: 14, fontWeight: 600,
-                cursor: 'pointer', minHeight: 48, opacity: desk ? 1 : 0.5,
-              }}
-            ><Copy size={16} /> Copy code</button>
-            <button
-              type="button" disabled={deskBusy} onClick={loadDeskToken}
-              style={{
-                flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                background: '#161b26', border: '1px solid #2d3748', color: '#e5e7eb',
-                borderRadius: 12, padding: '12px', fontSize: 14, fontWeight: 600,
-                cursor: 'pointer', minHeight: 48, opacity: deskBusy ? 0.5 : 1,
-              }}
-            ><RefreshCw size={16} /> {deskBusy ? 'Refreshing…' : 'Refresh now'}</button>
-          </div>
-        </div>
-      )}
+            )}
 
-      <div style={{ marginTop: 24, fontSize: 12, color: '#6b7280', textAlign: 'center' }}>
-        Powered by Feasy · Check-in records attendance only
+            {!notFound && !staffToken && (
+              <div className="card" style={{ marginTop: 20 }}>
+                <h3 style={{ fontSize: 17 }}>Desk QR display</h3>
+                <p className="small muted" style={{ lineHeight: 1.55, marginTop: 6 }}>
+                  Staff: log in on this desk device once to show the scannable desk QR
+                  members scan in the app. It stays on this device only.
+                </p>
+                {showStaffLogin ? (
+                  <form onSubmit={handleStaffLogin}>
+                    <div className="field">
+                      <label htmlFor="staff-email">Staff email</label>
+                      <input
+                        id="staff-email" type="email" autoComplete="username" inputMode="email"
+                        placeholder="Staff email" value={staffEmail}
+                        onChange={(e) => setStaffEmail(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="staff-password">Staff password</label>
+                      <input
+                        id="staff-password" type="password" autoComplete="current-password"
+                        placeholder="Staff password" value={staffPassword}
+                        onChange={(e) => setStaffPassword(e.target.value)}
+                      />
+                    </div>
+                    {staffError && (
+                      <div className="form-error" role="alert" aria-live="assertive">
+                        <AlertIcon /><p>{staffError}</p>
+                      </div>
+                    )}
+                    <div style={{ display: 'grid', gap: 11, marginTop: 18 }}>
+                      <button type="submit" className="btn-primary" disabled={staffBusy || !staffEmail.trim() || !staffPassword}>
+                        {staffBusy ? 'Logging in…' : 'Log in & show desk QR'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div style={{ display: 'grid', gap: 11, marginTop: 16 }}>
+                    <button type="button" className="btn-primary" onClick={() => setShowStaffLogin(true)}>
+                      <span className="row" style={{ justifyContent: 'center', gap: 9 }}>
+                        <ScanIcon />Show desk QR (staff)
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!notFound && (
+              <div className="card" style={{ marginTop: 16 }}>
+                {!result ? (
+                  <form onSubmit={handleCheckIn}>
+                    <h3 style={{ fontSize: 17 }}>Check in with Member ID</h3>
+                    <div className="field">
+                      <label htmlFor="desk-id">Mobile number or Member ID</label>
+                      <input
+                        id="desk-id" type="text" inputMode="text" autoCapitalize="characters"
+                        autoComplete="username" placeholder="Mobile number or Member ID (e.g. TIC57)"
+                        value={identifier} onChange={(e) => setIdentifier(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="desk-pin">Member PIN</label>
+                      <input
+                        id="desk-pin" type="password" inputMode="numeric" autoComplete="current-password"
+                        placeholder="4-digit PIN" maxLength={4}
+                        value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                      />
+                      <p className="tiny muted" style={{ marginTop: 8, lineHeight: 1.5 }}>
+                        Your PIN proves it is you — nobody can check in with just your number.
+                      </p>
+                    </div>
+                    {errorMsg && (
+                      <div className="form-error" role="alert" aria-live="assertive">
+                        <AlertIcon /><p>{errorMsg}</p>
+                      </div>
+                    )}
+                    <div style={{ display: 'grid', gap: 11, marginTop: 18 }}>
+                      <button
+                        type="submit" className="btn-primary"
+                        disabled={submitting || !identifier.trim() || pin.length < 4}
+                      >
+                        <span className="row" style={{ justifyContent: 'center', gap: 9 }}>
+                          <ScanIcon />{submitting ? 'Confirming…' : 'Check In / Out'}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div style={{ textAlign: 'center' }} role="status" aria-live="polite">
+                    <div
+                      className={`tile ${result.action === 'checked_out' ? 'sky' : 'green'}`}
+                      style={{ width: 64, height: 64, borderRadius: '50%', display: 'grid', placeItems: 'center', margin: '0 auto 16px' }}
+                    >
+                      <CheckIcon />
+                    </div>
+                    <h3 style={{ fontSize: 22 }}>
+                      {result.action === 'checked_out'
+                        ? `Checked out${firstName ? `, ${firstName}` : ''}`
+                        : result.action === 'already_checked_in'
+                          ? `Already checked in${firstName ? `, ${firstName}` : ''}`
+                          : `Welcome${firstName ? `, ${firstName}` : ''}`}
+                    </h3>
+                    <p className="small muted" style={{ lineHeight: 1.55, marginTop: 8 }}>
+                      {result.message || (result.action === 'checked_out'
+                        ? 'Check-out recorded. Have a great day!'
+                        : 'Check-in recorded. Have a great workout!')}
+                      {' · '}
+                      {new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}
+                    </p>
+                    {(isExpired || remainingDays !== undefined) && (
+                      <div
+                        className="denied-note"
+                        style={isExpired ? { marginTop: 16, textAlign: 'left' } : {
+                          marginTop: 16, textAlign: 'left',
+                          background: 'rgba(52,211,154,.08)', borderColor: 'rgba(52,211,154,.28)',
+                        }}
+                      >
+                        <CheckIcon />
+                        <p>
+                          {isExpired
+                            ? 'Membership expired — please visit reception to renew.'
+                            : `Membership active · ${remainingDays} day${remainingDays === 1 ? '' : 's'} remaining.`}
+                        </p>
+                      </div>
+                    )}
+                    <div style={{ display: 'grid', gap: 11, marginTop: 18 }}>
+                      <button
+                        type="button" className="btn-ghost"
+                        onClick={() => { setResult(null); setErrorMsg(''); }}
+                      >
+                        Done / Check in another member
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <p className="tiny muted" style={{ textAlign: 'center', marginTop: 24 }}>
+              Powered by Feasy · Check-in records attendance only
+            </p>
+          </section>
+        </div>
       </div>
     </div>
   );

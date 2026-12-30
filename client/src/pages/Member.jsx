@@ -1238,30 +1238,33 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
   const [busy, setBusy] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [scanHint, setScanHint] = useState('');
   const [manualCode, setManualCode] = useState('');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const scanTimerRef = useRef(null);
   const submittedRef = useRef(false);
+  const lastInvalidRef = useRef(0);
   const today = summary.todayAttendance;
   const todayStale = isStaleOpenVisit(today);
   const denied = member.expired || member.status !== 'active';
-  const detectorSupported = typeof window !== 'undefined' && 'BarcodeDetector' in window;
 
   const stopCamera = useCallback(() => {
     clearInterval(scanTimerRef.current);
+    scanTimerRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
     setCameraOn(false);
   }, []);
-  useEffect(() => stopCamera, [stopCamera]);
 
-  async function submitDeskToken(payload) {
+  const submitDeskToken = useCallback(async (payload) => {
     const deskToken = String(payload || '').trim();
     if (!deskToken || submittedRef.current) return;
     submittedRef.current = true;
     stopCamera();
     setBusy(true);
+    setScanHint('');
     try {
       const d = await memberFetch('/checkin', {
         method: 'POST', token: tokenRef.current, body: { deskToken },
@@ -1277,7 +1280,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
         setSheet({
           icon: 'clock', tone: 'amber', title: 'Already checked in',
           body: <>You are already checked in{today?.checkIn ? <> since <b>{fmtTime(today.checkIn)}</b></> : ''}. Scan again when you leave to check out.</>,
-          actions: [{ label: 'Got it', primary: true }],
+          actions: [{ label: 'Got it', primary: true, onClick: () => { setSheet(null); go('home'); } }],
         });
       } else {
         setSheet({
@@ -1291,129 +1294,174 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
         icon: 'x', tone: 'red', title: 'Check-in failed',
         body: <>{err.message}</>,
         actions: [
-          { label: 'Try again', primary: true, onClick: () => { setSheet(null); submittedRef.current = false; } },
+          {
+            label: 'Scan again', primary: true,
+            onClick: () => { setSheet(null); submittedRef.current = false; startCameraRef.current?.(); },
+          },
           { label: 'View payments', onClick: () => { setSheet(null); go('payments'); } },
-          { label: 'Close' },
+          { label: 'Close', onClick: () => { setSheet(null); go('home'); } },
         ],
       });
     } finally {
       setBusy(false);
-      // Allow a fresh scan for check-out after a successful action.
       setTimeout(() => { submittedRef.current = false; }, 1500);
     }
-  }
+  }, [member, today, tokenRef, reload, setSheet, go, stopCamera]);
 
-  async function startCamera() {
+  const startCamera = useCallback(async () => {
     setCameraError('');
+    setScanHint('');
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError('Camera is not available in this browser. Type the desk code below instead.');
       return;
     }
+    let stream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }, audio: false,
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 1280 } },
+        audio: false,
       });
-      streamRef.current = stream;
-      setCameraOn(true);
-      requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      });
-      if (!detectorSupported) {
-        setCameraError('This browser cannot read QR codes automatically. Type the desk code shown at reception below.');
-        return;
-      }
-      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-      scanTimerRef.current = setInterval(async () => {
-        if (!videoRef.current || videoRef.current.readyState < 2) return;
-        try {
-          const codes = await detector.detect(videoRef.current);
-          const raw = codes?.[0]?.rawValue;
-          if (raw) submitDeskToken(raw);
-        } catch { /* keep scanning */ }
-      }, 350);
     } catch (err) {
       setCameraOn(false);
       setCameraError(err?.name === 'NotAllowedError'
-        ? 'Camera permission was denied. Allow camera access, or type the desk code below.'
+        ? 'Camera permission was denied. Allow camera access in your browser settings, or type the desk code below.'
         : 'Could not start the camera. Type the desk code below instead.');
+      return;
     }
-  }
+    streamRef.current = stream;
+    setCameraOn(true);
+    // Wait a tick so the <video> is mounted before attaching the stream.
+    await new Promise((r) => requestAnimationFrame(r));
+    const video = videoRef.current;
+    if (!video || streamRef.current !== stream) return; // tab left meanwhile
+    video.srcObject = stream;
+    video.play().catch(() => {});
+
+    // jsQR decodes in-browser everywhere, including iOS Safari where
+    // BarcodeDetector does not exist. Loaded lazily with the Scan tab.
+    let jsQR;
+    try {
+      jsQR = (await import('jsqr')).default;
+    } catch {
+      setCameraError('Could not load the QR scanner. Type the desk code below instead.');
+      stopCamera();
+      return;
+    }
+    if (streamRef.current !== stream) return;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    clearInterval(scanTimerRef.current);
+    scanTimerRef.current = setInterval(() => {
+      const v = videoRef.current;
+      if (!v || v.readyState < 2 || !v.videoWidth || submittedRef.current) return;
+      // Downscale frames: faster decode, still plenty for a desk QR.
+      const scale = Math.min(1, 640 / v.videoWidth);
+      canvas.width = Math.round(v.videoWidth * scale);
+      canvas.height = Math.round(v.videoHeight * scale);
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      let code = null;
+      try {
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+      } catch { /* frame not ready — keep scanning */ }
+      if (!code?.data) return;
+      const payload = String(code.data).trim();
+      if (payload.startsWith('FEASY-DESK:')) {
+        submitDeskToken(payload);
+      } else if (Date.now() - lastInvalidRef.current > 2500) {
+        lastInvalidRef.current = Date.now();
+        setScanHint('That QR is not a gym desk code. Point the camera at the QR shown at reception.');
+      }
+    }, 180);
+  }, [stopCamera, submitDeskToken]);
+  const startCameraRef = useRef(startCamera);
+  startCameraRef.current = startCamera;
+
+  // Real scanner: camera starts as soon as the Scan tab opens and stops
+  // when leaving it. Attendance is marked only by scanning the desk QR.
+  useEffect(() => {
+    startCamera();
+    return stopCamera;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
-    <section className="screen active" aria-label="Scan desk code to check in">
+    <section className="screen active" aria-label="Scan desk QR to check in">
       <div className="scan-wrap">
         <div className="screen-title">
-          <h2>Scan to check in</h2>
-          <p>Scan the rotating code at the gym desk, or type it below. This records your attendance — it does not unlock the door.</p>
+          <h2>Scan to enter</h2>
+          <p>Point your camera at the QR shown at the gym desk. Attendance is marked only when the gym QR is scanned.</p>
         </div>
 
         <div className="door-status">
           <span className="pulse" aria-hidden="true" style={denied ? { background: 'var(--coral)', boxShadow: 'none', animation: 'none' } : undefined} />
-          <span className="grow"><b>Desk check-in</b> <span className="muted">· {member.workspace?.name}</span></span>
-          <span className={`pill ${denied ? 'red' : 'green'}`}>{denied ? (member.expired ? 'Expired' : planLabel(member.status)) : today && !today.checkOut && !todayStale ? 'Checked in' : 'Active'}</span>
+          <span className="grow"><b>Main door</b> <span className="muted">· {member.workspace?.name}</span></span>
+          <span className={`pill ${denied ? 'red' : 'green'}`}>{denied ? (member.expired ? 'Expired' : planLabel(member.status)) : today && !today.checkOut && !todayStale ? 'Checked in' : 'Ready'}</span>
         </div>
 
-        <div className="viewfinder" aria-label="Camera viewfinder for the desk code">
+        <div className="viewfinder" aria-label="Camera viewfinder for the desk QR">
           {cameraOn ? (
-            <video ref={videoRef} className="scan-video" playsInline muted aria-label="Camera preview" />
+            <video ref={videoRef} className="scan-video" playsInline muted autoPlay aria-label="Camera preview" />
           ) : (
             <>
               <div className="grid-bg" />
               <p className="vf-label" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, textAlign: 'center' }}>
-                Camera is off.<br />Tap “Start camera” and point it at the desk code.
+                {busy ? 'Marking your attendance…' : cameraError ? 'Camera is off.' : 'Starting camera…'}
               </p>
             </>
           )}
           <span className="corner tl" /><span className="corner tr" />
           <span className="corner bl" /><span className="corner br" />
           {cameraOn && <span className="scan-line" />}
+          {cameraOn && (
+            <p className="vf-label" style={{ zIndex: 3 }}>{member.workspace?.name} · Main Entrance</p>
+          )}
         </div>
 
-        {cameraError && (
-          <div className="form-error" role="alert" aria-live="assertive" style={{ marginTop: 14 }}>
-            <Ic name="alert" /><p>{cameraError}</p>
+        {scanHint && cameraOn && (
+          <div className="form-error" role="alert" aria-live="polite" style={{ marginTop: 14 }}>
+            <Ic name="alert" /><p>{scanHint}</p>
           </div>
         )}
 
-        <div className="scan-actions">
-          {cameraOn ? (
-            <button type="button" className="btn-ghost" onClick={stopCamera}>Stop camera</button>
-          ) : (
-            <button type="button" className="btn-primary" disabled={busy} onClick={startCamera}>
-              <span className="row" style={{ justifyContent: 'center', gap: 9 }}>
-                <Ic name="scan" />{busy ? 'Please wait…' : 'Start camera'}
-              </span>
-            </button>
-          )}
-          <form
-            className="manual-code"
-            onSubmit={(e) => { e.preventDefault(); submitDeskToken(manualCode); }}
-          >
-            <label htmlFor="manual-desk-code">No camera? Type the desk code</label>
-            <div className="manual-code-row">
-              <input
-                id="manual-desk-code" type="text" inputMode="text" autoCapitalize="characters"
-                autoComplete="off" spellCheck={false}
-                placeholder="FEASY-DESK:…"
-                value={manualCode} onChange={(e) => setManualCode(e.target.value)}
-              />
-              <button type="submit" className="btn-primary" disabled={busy || !manualCode.trim()}>
-                {today && !today.checkOut && !todayStale ? 'Check out' : 'Check in'}
-              </button>
+        {cameraError && (
+          <>
+            <div className="form-error" role="alert" aria-live="assertive" style={{ marginTop: 14 }}>
+              <Ic name="alert" /><p>{cameraError}</p>
             </div>
-            <p className="small muted" style={{ marginTop: 8, lineHeight: 1.5 }}>
-              The code is shown on the desk screen at reception and changes regularly, so an old screenshot will not work.
-            </p>
-          </form>
-          <a className="btn-ghost" href={`/checkin/${member.workspace?.slug || DEFAULT_SLUG}`}>Open desk check-in page</a>
-        </div>
+            <div className="scan-actions">
+              <button type="button" className="btn-primary" disabled={busy} onClick={startCamera}>
+                <span className="row" style={{ justifyContent: 'center', gap: 9 }}>
+                  <Ic name="scan" />Try camera again
+                </span>
+              </button>
+              <form
+                className="manual-code"
+                onSubmit={(e) => { e.preventDefault(); submitDeskToken(manualCode); }}
+              >
+                <label htmlFor="manual-desk-code">No camera? Type the desk code</label>
+                <div className="manual-code-row">
+                  <input
+                    id="manual-desk-code" type="text" inputMode="text" autoCapitalize="characters"
+                    autoComplete="off" spellCheck={false}
+                    placeholder="FEASY-DESK:…"
+                    value={manualCode} onChange={(e) => setManualCode(e.target.value)}
+                  />
+                  <button type="submit" className="btn-primary" disabled={busy || !manualCode.trim()}>
+                    {today && !today.checkOut && !todayStale ? 'Check out' : 'Check in'}
+                  </button>
+                </div>
+                <p className="small muted" style={{ marginTop: 8, lineHeight: 1.5 }}>
+                  The code is shown under the QR on the desk screen and changes every minute, so an old screenshot will not work.
+                </p>
+              </form>
+            </div>
+          </>
+        )}
 
         <div className="denied-note" style={{ marginTop: 16 }}>
           <Ic name="alert" />
-          <p><b>If check-in is denied</b> — expired plan, paused membership, or an expired desk code — you will see the reason here. Reception can always check you in with your member ID.</p>
+          <p><b>If check-in is denied</b> — expired plan, paused membership, or an expired desk QR — you will see the reason here. Reception can always check you in with your member ID.</p>
         </div>
 
         <div className="section-head"><h3>No code? Use your ID</h3></div>
