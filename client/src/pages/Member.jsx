@@ -1919,13 +1919,13 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
         </button>
         <div className="list-row">
           <span className="tile green"><Ic name="bell" /></span>
-          <span className="grow"><b style={{ fontSize: 15 }}>Expiry &amp; due reminders</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>Preference on this phone only — push not enabled yet</span></span>
+          <span className="grow"><b style={{ fontSize: 15 }}>Expiry &amp; due reminders</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>On this phone only</span></span>
           <button type="button" className="switch" role="switch" aria-checked={reminders} aria-label="Expiry and due reminders preference on this phone"
             onClick={() => savePref('feasy_member_notify_reminders', !reminders, setReminders)} />
         </div>
         <div className="list-row">
           <span className="tile violet"><Ic name="spark" /></span>
-          <span className="grow"><b style={{ fontSize: 15 }}>Offers &amp; events</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>Preference on this phone only — push not enabled yet</span></span>
+          <span className="grow"><b style={{ fontSize: 15 }}>Offers &amp; events</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>On this phone only</span></span>
           <button type="button" className="switch" role="switch" aria-checked={offers} aria-label="Offers and events preference on this phone"
             onClick={() => savePref('feasy_member_notify_offers', !offers, setOffers)} />
         </div>

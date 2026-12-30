@@ -479,3 +479,9 @@
 .mapp .keypad{gap:9px;margin:12px auto 0}
 .mapp .keypad button{height:54px}
 .mapp .login-links{margin-top:16px}
+
+/* Profile toggles back to prototype size; clear space above bottom nav */
+.mapp .switch{width:52px;height:32px;min-height:32px;flex:none}
+.mapp .switch::after{top:3px;left:3px;width:26px;height:26px}
+.mapp .switch[aria-checked="true"]::after{left:23px}
+.mapp .screen:not(.no-nav){padding-bottom:calc(148px + env(safe-area-inset-bottom,0px))}
