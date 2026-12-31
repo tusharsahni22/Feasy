@@ -1125,7 +1125,7 @@ input[type="date"].input, input[type="time"].input { min-width: 0; max-width: 10
 .person .who .nm{overflow-wrap:anywhere}
 /* Print desktop: real table (not phone cards), no chrome/modal/toaster */
 @media print{
-  body:has(.shell) .overlay,body:has(.shell) .toolbar,
+  body:has(.shell):not(:has(#desk-qr-printable)) .overlay,body:has(.shell) .toolbar,
   body:has(.shell) .page-head .btn,body:has(.shell) .row-actions,
   body:has(.shell) [class*="toast"]{display:none !important}
   body:has(.shell) table.tbl{display:table !important;min-width:0 !important;width:100%}
