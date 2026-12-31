@@ -8,9 +8,10 @@ const rest = labels.slice(1).join('.');
 const isLocal = !rest || hostname === 'localhost' || /^[\d.]+$/.test(hostname);
 const isProdMain = labels.length === 2 || first === 'www';
 export const isAdminHost = !isLocal && (first === 'admin' || first.endsWith('-admin'));
-// Super Admin lives on its own subdomain: superadmin.* (prod),
-// dev-superadmin.* / qa-superadmin.* (dev/qa).
-export const isSuperHost = !isLocal && (first === 'superadmin' || first.endsWith('-superadmin'));
+// Super Admin: feasy.mrsahni.tech (prod), dev-feasy/qa-feasy.mrsahni.tech;
+// legacy superadmin.* hosts kept working.
+export const isSuperHost = !isLocal && (first === 'feasy' || first.endsWith('-feasy')
+  || first === 'superadmin' || first.endsWith('-superadmin'));
 function originFor(label) {
   if (isLocal) return origin;
   return `${protocol}//${label}.${isProdMain || first === 'admin' ? labels.slice(-2).join('.') : rest}${port ? `:${port}` : ''}`;
