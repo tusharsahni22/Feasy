@@ -639,3 +639,9 @@ html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
   .mapp .sheet .sheet-body,.mapp .sheet h3{color:#111}
   .mapp .sheet .sheet-icon,.mapp .sheet-close{display:none}
 }
+
+/* Member card dates: no overlap, shift wraps */
+.mapp .member-card .dates{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px}
+.mapp .member-card .dates>div{min-width:0}
+.mapp .member-card .dates .val{font-size:13.5px;line-height:1.35;white-space:normal;overflow-wrap:break-word}
+@media(max-width:380px){.mapp .member-card .dates{grid-template-columns:1fr 1fr}.mapp .member-card .dates>div:last-child{grid-column:1/-1}}
