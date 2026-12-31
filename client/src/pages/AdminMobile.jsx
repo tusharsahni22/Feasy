@@ -143,7 +143,7 @@ const ICONS = {
   card: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  bell: '<path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 3h-15Z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>',
+  bell: '<path d="M6 9.5a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 13.5 6 9.5"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
   alert: '<path d="M12 3.5 22 20H2Z"/><path d="M12 10v4.5M12 17.4v.1"/>',
   userplus: '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.4 3.4-5 6.5-5 1.8 0 3.4.6 4.6 1.7"/><path d="M18.5 14v6M15.5 17h6"/>',
@@ -1307,7 +1307,7 @@ export default function AdminMobile() {
         <div className="avatar">{initials(user?.name || 'A')}</div>
         <div className="grow"><h2>{greeting}, {firstName}</h2><div className="gym">{gymName} · {roleLabel}</div></div>
         {canEnquiries && (
-          <button type="button" className="iconbtn" onClick={() => openSub('enquiries')} aria-label="Enquiries">
+          <button type="button" className="iconbtn" onClick={() => openSub('enquiries')} aria-label={newEnquiries ? `Notifications, ${newEnquiries} new enquiries` : 'Notifications'}>
             <Ic n="bell" />
             {newEnquiries > 0 && <span className="badge">{newEnquiries}</span>}
           </button>

@@ -506,3 +506,11 @@
 
 .aapp .grabzone{padding:6px 0 14px;margin:-6px 0 2px;touch-action:none;cursor:grab}
 .aapp .grabzone .grab{margin:0 auto}
+
+/* Notifications bell + More tiles: clear icon, unread count */
+.aapp .iconbtn{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;position:relative;flex:none;color:var(--text)}
+.aapp .iconbtn svg{width:24px;height:24px}
+.aapp .iconbtn .badge,.aapp .tile .badge{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--coral,#ff6b6b);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;border:2px solid #0e1220;line-height:1;z-index:2}
+.aapp .tile{position:relative}
+.aapp .tile .badge{top:12px;right:12px}
+.aapp .tile .ic svg{width:26px;height:26px}
