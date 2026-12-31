@@ -28,7 +28,7 @@ api.interceptors.response.use(
     if (status === 401 && !isLoginAttempt) {
       localStorage.removeItem('feasy_token');
       const host = window.location.hostname;
-      const loginPath = host.split('.')[0].endsWith('-admin') ? '/' : '/login';
+      const loginPath = host.split('.')[0].endsWith('-admin') || host.split('.')[0] === 'admin' ? '/' : '/login';
       if (window.location.pathname !== loginPath) {
         window.location.assign(loginPath);
       }
