@@ -275,10 +275,6 @@ export default function SuperAdmin() {
         <div className="sa-stack">
           <div className="sa-row sa-between" style={{ alignItems: 'flex-start' }}>
             <div className="sa-logo big">F</div>
-            <button type="button" className="sa-iconbtn" aria-label="Toggle theme"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-              <Ic n={theme === 'dark' ? 'sun' : 'moon'} />
-            </button>
           </div>
           <p className="sa-label" style={{ color: 'var(--sa-accent)' }}>Feasy Super Admin</p>
           <h1 className="sa-display">Access denied</h1>
@@ -329,10 +325,6 @@ export default function SuperAdmin() {
             value={query} onChange={(e) => { setQuery(e.target.value); if (screen !== 'workspaces') setScreen('workspaces'); }} />
           <span className="sa-kbd">⌘K</span>
         </label>
-        <button type="button" className="sa-iconbtn" aria-label="Toggle theme"
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          <Ic n={theme === 'dark' ? 'sun' : 'moon'} />
-        </button>
         <button type="button" className="sa-iconbtn" aria-label="Needs attention" onClick={() => setShowBell(true)}>
           {derived.needsAttention.length > 0 && <span className="sa-ndot" />}
           <Ic n="bell" />
@@ -452,10 +444,6 @@ function LoginForm({ theme, setTheme, onLogin, toast }) {
     <div>
       <div className="sa-row sa-between" style={{ alignItems: 'flex-start' }}>
         <div className="sa-logo big" style={{ marginBottom: 24 }}>F</div>
-        <button type="button" className="sa-iconbtn" aria-label="Toggle theme"
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          <Ic n={theme === 'dark' ? 'sun' : 'moon'} />
-        </button>
       </div>
       <p className="sa-label" style={{ color: 'var(--sa-accent)' }}>Feasy</p>
       <h1 className="sa-display" style={{ margin: '8px 0' }}>Super Admin</h1>
