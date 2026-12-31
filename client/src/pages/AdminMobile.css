@@ -514,3 +514,35 @@
 .aapp .tile{position:relative}
 .aapp .tile .badge{top:12px;right:12px}
 .aapp .tile .ic svg{width:26px;height:26px}
+
+/* My Plan (Feasy subscription) */
+.aapp .myplan-wrap{max-width:860px;margin:0 auto}
+.aapp .myplan-hero .big{overflow-wrap:anywhere}
+.aapp .myplan-warn{display:flex;gap:12px;align-items:flex-start;background:rgba(255,107,107,.10);border:1px solid rgba(255,107,107,.38);border-radius:20px;padding:15px 16px;font-size:13.5px;line-height:1.6;color:#ffd7d7;margin-bottom:6px}
+.aapp .myplan-warn svg{flex:none;color:#ff8585;margin-top:2px}
+.aapp .myplan-warn b{color:#fff}
+.aapp .myplan-usages{padding:8px 16px}
+.aapp .myplan-usage{padding:14px 0;border-bottom:1px solid var(--line)}
+.aapp .myplan-usage:last-child{border-bottom:0}
+.aapp .myplan-usage b{font-size:15px}
+.aapp .myplan-bar{height:10px;border-radius:999px;background:#10172a;border:1px solid var(--line);overflow:hidden;margin:10px 0 8px}
+.aapp .myplan-bar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#ffc15c,#f0931f);transition:width .3s ease}
+.aapp .myplan-bar span.near{background:linear-gradient(90deg,#ffb84d,#ff6b6b)}
+.aapp .myplan-bar span.over{background:linear-gradient(90deg,#ff8585,#e5484d)}
+.aapp .myplan-bar span.unlimited{background:linear-gradient(90deg,rgba(46,230,168,.55),rgba(46,230,168,.25))}
+.aapp .myplan-features{padding:6px 16px}
+.aapp .myplan-feature{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
+.aapp .myplan-feature:last-child{border-bottom:0}
+.aapp .myplan-feature .ini{width:42px;height:42px;border-radius:14px}
+.aapp .myplan-feature b{display:block;font-size:15px}
+.aapp .myplan-feature .grow>span{color:var(--muted);font-size:12.5px;display:block;margin-top:2px}
+.aapp .myplan-feature.locked b{color:var(--muted)}
+.aapp .myplan-feature.locked .grow>span{color:#ff9d9d}
+.aapp .myplan-contact{margin-top:16px}
+.aapp .myplan-contact .btn{overflow-wrap:anywhere;text-align:center}
+@media(min-width:700px){
+  .aapp .myplan-usages{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+  .aapp .myplan-usage:nth-last-child(-n+2){border-bottom:0}
+  .aapp .myplan-features{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+  .aapp .myplan-feature:nth-last-child(-n+2){border-bottom:0}
+}

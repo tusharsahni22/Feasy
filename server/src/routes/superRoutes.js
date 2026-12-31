@@ -9,6 +9,7 @@ import {
   updateWorkspace,
   suspendWorkspace,
   activateWorkspace,
+  recordPlanPayment,
   listAdmins,
   createAdmin,
   updateAdmin,
@@ -32,6 +33,7 @@ router.get('/workspaces/:id', getWorkspace);
 router.patch('/workspaces/:id', updateWorkspace);
 router.post('/workspaces/:id/suspend', suspendWorkspace);
 router.post('/workspaces/:id/activate', activateWorkspace);
+router.post('/workspaces/:id/plan-payments', recordPlanPayment);
 router.get('/workspaces/:id/admins', listAdmins);
 router.post('/workspaces/:id/admins', createAdmin);
 router.patch('/workspaces/:id/admins/:userId', updateAdmin);
