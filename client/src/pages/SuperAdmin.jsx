@@ -35,6 +35,14 @@ const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n :
 const inr = (v) => `₹${num(v).toLocaleString('en-IN')}`;
 const fmtDate = (v) => v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—';
 const dateInput = (v) => v ? new Date(v).toISOString().slice(0, 10) : '';
+const istToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+function addMonthsInput(dateStr, months) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+const PAY_METHODS = [['upi', 'UPI'], ['cash', 'Cash'], ['card', 'Card'], ['bank', 'Bank transfer']];
+const payMethodName = (m) => PAY_METHODS.find(([k]) => k === String(m || '').toLowerCase())?.[1] || planName(String(m || ''));
 function statusOf(w) {
   const s = String(w?.planStatus || w?.status || '').toLowerCase();
   if (w?.suspended || s === 'suspended') return 'Suspended';
@@ -520,6 +528,49 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
     setExpiry(dateInput(base));
   });
 
+  /* plan payments */
+  const planPayments = arr(w.planPayments);
+  const defaultPayForm = (src = w) => {
+    const today = istToday();
+    const price = src.planPrice ?? curPlan?.monthly;
+    return {
+      amount: price ? String(price) : '', date: today, method: 'upi',
+      periodFrom: today, periodTo: addMonthsInput(today, 1), note: '',
+    };
+  };
+  const [payForm, setPayForm] = useState(() => defaultPayForm());
+  const recordPayment = (e) => {
+    e.preventDefault();
+    const amount = num(payForm.amount);
+    if (!amount || amount <= 0) { toast('Enter a payment amount above ₹0'); return; }
+    if (payForm.periodFrom && payForm.periodTo && payForm.periodTo < payForm.periodFrom) {
+      toast('Period to must be on or after period from'); return;
+    }
+    run('pay', async () => {
+      const d = await req(`/super/workspaces/${id}/plan-payments`, {
+        method: 'POST',
+        body: {
+          amount, date: payForm.date, method: payForm.method,
+          periodFrom: payForm.periodFrom, periodTo: payForm.periodTo,
+          note: payForm.note.trim(),
+        },
+      });
+      let updated = d.workspace || d.tenant || d;
+      if (!idOf(updated)) {
+        const full = await req(`/super/workspaces/${id}`).catch(() => null);
+        updated = full?.workspace || full?.tenant || full || {};
+      }
+      if (idOf(updated)) {
+        setDetail((cur) => cur && idOf(cur) === id ? { ...cur, ...updated } : cur);
+        setWorkspaces((list) => list.map((x) => idOf(x) === id ? { ...x, ...updated } : x));
+        if (updated.planExpiresAt !== undefined) setExpiry(dateInput(updated.planExpiresAt));
+        if (updated.planStatus) setPlanStatus(String(updated.planStatus).toLowerCase());
+        setPayForm(defaultPayForm(updated));
+      } else setPayForm(defaultPayForm());
+      toast(`Payment of ${inr(amount)} recorded`);
+    });
+  };
+
   /* admins */
   const [showAdminForm, setShowAdminForm] = useState(false);
   const [adminForm, setAdminForm] = useState({ name: '', email: '', password: '', role: 'admin' });
@@ -634,7 +685,7 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
           <div className="sa-row sa-between"><h2>Plan &amp; billing</h2><span className="sa-pill accent">{planName(planKeyOf(w))}</span></div>
           <div>
             <span className="sa-hero-num">{curPlan?.monthly ? inr(curPlan.monthly) : '—'}</span><span className="sa-muted"> /month</span>
-            <p className="sa-t1 sa-muted sa-mt8">Expires {fmtDate(w.planExpiresAt)}{w.owner?.email ? ` · owner ${w.owner.email}` : ''}</p>
+            <p className="sa-t1 sa-muted sa-mt8">Expires {fmtDate(w.planExpiresAt)}{w.planYearlyPrice ? ` · ${inr(w.planYearlyPrice)}/year` : ''}{w.owner?.email ? ` · owner ${w.owner.email}` : ''}</p>
           </div>
           <div className="sa-stack8">
             <div className="sa-row sa-between sa-t1"><span className="sa-muted">Members</span><span className="sa-b">{membersOf(w)} / {w.limits?.maxMembers ?? '∞'}</span></div>
@@ -663,6 +714,60 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
             <button type="button" className="sa-btn ghost small" onClick={() => go('plans')}>Change plan</button>
             <button type="button" className="sa-btn ghost small" disabled={busy === 'extend'} onClick={extend}>Extend 30 days</button>
           </div>
+
+          <div className="sa-divider" />
+          <div className="sa-row sa-between">
+            <span className="sa-label">Payment history</span>
+            {planPayments.length > 0 && <span className="sa-pill">{planPayments.length}</span>}
+          </div>
+          <div className="sa-list">
+            {planPayments.map((p, i) => (
+              <div className="sa-inner" key={p.id || p._id || `${p.date || p.createdAt}-${i}`}>
+                <div className="sa-row sa-between sa-wrap">
+                  <span className="sa-t2 sa-b">{inr(p.amount)}</span>
+                  <span className="sa-pill accent">{payMethodName(p.method)}</span>
+                </div>
+                <p className="sa-t1 sa-muted sa-mt8">
+                  {fmtDate(p.date || p.createdAt)}
+                  {(p.periodFrom || p.periodTo) && ` · ${fmtDate(p.periodFrom)} – ${fmtDate(p.periodTo)}`}
+                </p>
+                {p.note && <p className="sa-t1 sa-mt8" style={{ overflowWrap: 'anywhere' }}>{p.note}</p>}
+              </div>
+            ))}
+            {!planPayments.length && <p className="sa-empty">No plan payments recorded yet.</p>}
+          </div>
+
+          <form className="sa-stack" onSubmit={recordPayment}>
+            <span className="sa-label">Record payment</span>
+            <div className="sa-grid2" style={{ gap: 16 }}>
+              <div className="sa-field"><label className="sa-label" htmlFor="sa-d-pay-amount">Amount (₹)</label>
+                <input id="sa-d-pay-amount" type="number" min="1" step="any" required placeholder="0"
+                  value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} /></div>
+              <div className="sa-field"><label className="sa-label" htmlFor="sa-d-pay-date">Date</label>
+                <input id="sa-d-pay-date" type="date" required
+                  value={payForm.date} onChange={(e) => setPayForm({ ...payForm, date: e.target.value })} /></div>
+              <div className="sa-field"><label className="sa-label" htmlFor="sa-d-pay-method">Method</label>
+                <select id="sa-d-pay-method" value={payForm.method}
+                  onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}>
+                  {PAY_METHODS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                </select></div>
+              <div className="sa-field"><label className="sa-label" htmlFor="sa-d-pay-from">Period from</label>
+                <input id="sa-d-pay-from" type="date" required
+                  value={payForm.periodFrom} onChange={(e) => setPayForm({ ...payForm, periodFrom: e.target.value })} /></div>
+              <div className="sa-field"><label className="sa-label" htmlFor="sa-d-pay-to">Period to</label>
+                <input id="sa-d-pay-to" type="date" required
+                  value={payForm.periodTo} onChange={(e) => setPayForm({ ...payForm, periodTo: e.target.value })} /></div>
+              <div className="sa-field"><label className="sa-label" htmlFor="sa-d-pay-note">Note</label>
+                <input id="sa-d-pay-note" placeholder="Optional" autoComplete="off"
+                  value={payForm.note} onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} /></div>
+            </div>
+            <p className="sa-t1 sa-muted">Recording extends the plan expiry to the period-to date.</p>
+            <div className="sa-row sa-wrap">
+              <button type="submit" className="sa-btn primary small" disabled={busy === 'pay'}>
+                {busy === 'pay' ? 'Recording…' : 'Record payment'}
+              </button>
+            </div>
+          </form>
         </div>
 
         <div className="sa-card sa-stack">

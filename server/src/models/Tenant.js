@@ -59,6 +59,20 @@ const tenantSchema = new mongoose.Schema(
     // Custom domains pointing at this workspace (landing = main,
     // admin panel = admin). Host uniqueness across tenants is enforced
     // in the Super Admin controller.
+    // SaaS plan payments recorded by Super Admin (workspace admin sees
+    // this history read-only in Admin > More > My Plan).
+    planPayments: [
+      {
+        amount: { type: Number, required: true, min: 0 },
+        date: { type: Date, default: () => new Date() },
+        method: { type: String, enum: ['upi', 'cash', 'card', 'bank'], default: 'upi' },
+        periodFrom: { type: Date, default: null },
+        periodTo: { type: Date, default: null },
+        note: { type: String, default: '', trim: true, maxlength: 500 },
+        recordedBy: { type: String, default: '' },
+        createdAt: { type: Date, default: () => new Date() },
+      },
+    ],
     domains: [
       {
         host: { type: String, required: true, lowercase: true, trim: true },

@@ -8,6 +8,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { EMAIL_RE } from '../utils/validate.js';
 import { logAudit } from '../services/auditService.js';
+import { planPaymentsView } from '../utils/planView.js';
 import { createWorkspace } from './authController.js';
 import {
   FEATURES,
@@ -234,6 +235,8 @@ function workspaceView(tenant, { members = 0, staff = 0, owner = null } = {}) {
     planPrice: getPlan(t.plan).price,
     planStatus: t.planStatus || 'active',
     planExpiresAt: t.planExpiresAt || null,
+    planYearlyPrice: getPlan(t.plan).yearlyPrice ?? null,
+    planPayments: planPaymentsView(t),
     features,
     featureOverrides: overridesRaw,
     limits,
@@ -554,6 +557,60 @@ export const activateWorkspace = asyncHandler(async (req, res) => {
   await auditSuper(req, tenant, 'super.workspace.activate', `Super Admin activated workspace "${tenant.name}" (${tenant.slug})`);
   const workspace = await enrichedWorkspace(tenant);
   res.json({ ok: true, workspace, ...workspace });
+});
+
+// POST /api/super/workspaces/:id/plan-payments
+// {amount, date?, method?, periodFrom?, periodTo?, note?,
+//  extendExpiry?} — records a SaaS plan payment; by default extends
+// planExpiresAt to periodTo when periodTo is given.
+export const recordPlanPayment = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const body = req.body || {};
+  const amount = Number(body.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+    throw new ApiError(400, 'amount must be a positive number');
+  }
+  const method = String(body.method || 'upi').toLowerCase();
+  if (!['upi', 'cash', 'card', 'bank'].includes(method)) {
+    throw new ApiError(400, 'method must be one of: upi, cash, card, bank');
+  }
+  const parseDate = (value, field) => {
+    if (value === undefined || value === null || value === '') return null;
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) throw new ApiError(400, `${field} must be a valid date`);
+    return d;
+  };
+  const date = parseDate(body.date, 'date') || new Date();
+  const periodFrom = parseDate(body.periodFrom, 'periodFrom');
+  const periodTo = parseDate(body.periodTo, 'periodTo');
+  if (periodFrom && periodTo && periodTo < periodFrom) {
+    throw new ApiError(400, 'periodTo must be on or after periodFrom');
+  }
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+  tenant.planPayments = tenant.planPayments || [];
+  tenant.planPayments.push({
+    amount,
+    date,
+    method,
+    periodFrom,
+    periodTo,
+    note,
+    recordedBy: req.user?.email || req.user?.name || '',
+    createdAt: new Date(),
+  });
+  const extend = body.extendExpiry !== false && body.extendExpiry !== 'false';
+  if (extend && periodTo) {
+    tenant.planExpiresAt = periodTo;
+    if (['expired', 'trial'].includes(tenant.planStatus)) tenant.planStatus = 'active';
+  }
+  await tenant.save();
+  await auditSuper(
+    req, tenant, 'super.workspace.plan_payment',
+    `Super Admin recorded plan payment of ${amount} for workspace "${tenant.name}" (${tenant.slug})`,
+    { amount, method, periodFrom, periodTo }
+  );
+  const workspace = await enrichedWorkspace(tenant);
+  res.status(201).json({ ok: true, workspace, ...workspace });
 });
 
 // GET /api/super/workspaces/:id/admins

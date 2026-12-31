@@ -18,7 +18,8 @@ import publicRoutes from './publicRoutes.js';
 import enquiryRoutes from './enquiryRoutes.js';
 import noticeRoutes, { memberNoticeRoutes } from './noticeRoutes.js';
 import superRoutes from './superRoutes.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { getTenantPlan } from '../controllers/tenantPlanController.js';
 
 const router = Router();
 
@@ -48,6 +49,9 @@ router.use('/discounts', requireAuth, discountRoutes);
 router.use('/diet', requireAuth, dietRoutes);
 router.use('/enquiries', requireAuth, enquiryRoutes);
 router.use('/notices', requireAuth, noticeRoutes);
+
+// Workspace admin: own SaaS plan, dates, features, payment history
+router.get('/tenant/plan', requireAuth, requireRoles(['owner', 'admin']), getTenantPlan);
 
 // Platform Super Admin (requireAuth + requireSuperAdmin inside)
 router.use('/super', superRoutes);
