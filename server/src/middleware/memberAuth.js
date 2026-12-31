@@ -4,6 +4,7 @@ import Student from '../models/Student.js';
 import Tenant from '../models/Tenant.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { isWorkspaceBlocked } from '../config/plans.js';
 
 export const MEMBER_COOKIE = 'feasy_member_device';
 
@@ -58,7 +59,7 @@ export const requireMember = asyncHandler(async (req, res, next) => {
     throw new ApiError(401, 'Session expired. Please login again.');
   }
   const tenant = await Tenant.findById(student.tenantId);
-  if (!tenant || !['active', 'trial'].includes(tenant.status)) {
+  if (!tenant || isWorkspaceBlocked(tenant)) {
     throw new ApiError(403, 'Workspace inactive');
   }
   res.setHeader('Cache-Control', 'no-store');

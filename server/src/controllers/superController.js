@@ -1,0 +1,801 @@
+import bcrypt from 'bcryptjs';
+import dns from 'node:dns/promises';
+import mongoose from 'mongoose';
+import Tenant from '../models/Tenant.js';
+import User from '../models/User.js';
+import Student from '../models/Student.js';
+import { ApiError } from '../utils/ApiError.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { EMAIL_RE } from '../utils/validate.js';
+import { logAudit } from '../services/auditService.js';
+import { createWorkspace } from './authController.js';
+import {
+  FEATURES,
+  PLANS,
+  PLAN_IDS,
+  PLAN_STATUSES,
+  effectiveFeatures,
+  effectiveLimits,
+  getPlan,
+  isWorkspaceBlocked,
+  planCatalogue,
+  workspaceState,
+} from '../config/plans.js';
+
+/**
+ * Platform Super Admin API (/api/super/*). Every route sits behind
+ * requireAuth + requireSuperAdmin (see routes/superRoutes.js).
+ * Password hashes are never returned.
+ */
+
+export const CNAME_TARGET = 'teamironchamps.in';
+const BUSINESS_TYPES = ['education', 'gym', 'library', 'general'];
+const ADMIN_ROLES = ['owner', 'admin', 'accountant', 'staff', 'readonly'];
+const BRANDING_FIELDS = ['primaryColor', 'contactPhone', 'contactEmail', 'address', 'logoUrl', 'receiptHeader'];
+
+// ---------- validation helpers ----------
+
+export function normalizeHostname(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .split('/')[0]
+    .split(':')[0]
+    .replace(/\.$/, '');
+}
+
+export function validateHostname(raw) {
+  const host = normalizeHostname(raw);
+  const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+  if (
+    host.length < 4 ||
+    host.length > 253 ||
+    !new RegExp(`^${label}(\\.${label})+$`).test(host) ||
+    !/\.[a-z]{2,}$/.test(host)
+  ) {
+    throw new ApiError(400, 'A valid domain name is required (e.g. gym.example.com)');
+  }
+  return host;
+}
+
+// Tolerated aliases from clients using slightly different feature names.
+const FEATURE_ALIASES = {
+  landingPage: 'landing',
+  gpsCheckIn: 'gpsCheckin',
+  dietPlans: 'diet',
+  whatsappTemplates: 'whatsapp',
+  auditLogs: 'audit',
+};
+
+function cleanFeatures(input) {
+  if (input === undefined) return undefined;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ApiError(400, 'features must be an object of feature -> boolean');
+  }
+  const out = {};
+  for (const [rawKey, value] of Object.entries(input)) {
+    const key = FEATURE_ALIASES[rawKey] || rawKey;
+    // 'apiAccess' has no plan feature yet; store the override as-is.
+    if (!FEATURES.includes(key) && key !== 'apiAccess') {
+      throw new ApiError(400, `Unknown feature "${key}". Valid: ${FEATURES.join(', ')}`);
+    }
+    if (typeof value !== 'boolean') {
+      throw new ApiError(400, `features.${key} must be true or false`);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function cleanLimits(input) {
+  if (input === undefined) return undefined;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ApiError(400, 'limits must be an object {maxMembers, maxStaff}');
+  }
+  const out = {};
+  for (const key of ['maxMembers', 'maxStaff']) {
+    if (input[key] === undefined) continue;
+    if (input[key] === null || input[key] === '') {
+      out[key] = null; // fall back to plan limit
+      continue;
+    }
+    const n = Number(input[key]);
+    if (!Number.isInteger(n) || n < 0 || n > 1000000) {
+      throw new ApiError(400, `limits.${key} must be a non-negative integer or null`);
+    }
+    out[key] = n;
+  }
+  return out;
+}
+
+function cleanBranding(input) {
+  if (input === undefined) return undefined;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ApiError(400, 'branding must be an object');
+  }
+  const out = {};
+  for (const field of BRANDING_FIELDS) {
+    if (input[field] === undefined) continue;
+    if (typeof input[field] !== 'string' || input[field].length > 2048) {
+      throw new ApiError(400, `branding.${field} must be text of 2048 characters or less`);
+    }
+    out[field] = input[field].trim();
+  }
+  if (out.contactEmail && !EMAIL_RE.test(out.contactEmail)) {
+    throw new ApiError(400, 'branding.contactEmail must be a valid email address');
+  }
+  if (out.primaryColor && !/^#[0-9a-fA-F]{3,8}$/.test(out.primaryColor)) {
+    throw new ApiError(400, 'branding.primaryColor must be a hex colour like #E5A93C');
+  }
+  return out;
+}
+
+function cleanPlanFields(body) {
+  const out = {};
+  if (body.plan !== undefined) {
+    if (!PLAN_IDS.includes(body.plan)) {
+      throw new ApiError(400, `plan must be one of: ${PLAN_IDS.join(', ')}`);
+    }
+    out.plan = body.plan;
+  }
+  if (body.planStatus !== undefined) {
+    if (!PLAN_STATUSES.includes(body.planStatus)) {
+      throw new ApiError(400, `planStatus must be one of: ${PLAN_STATUSES.join(', ')}`);
+    }
+    out.planStatus = body.planStatus;
+  }
+  if (body.planExpiresAt !== undefined) {
+    if (body.planExpiresAt === null || body.planExpiresAt === '') {
+      out.planExpiresAt = null;
+    } else {
+      const date = new Date(body.planExpiresAt);
+      if (Number.isNaN(date.getTime())) {
+        throw new ApiError(400, 'planExpiresAt must be a valid date or null');
+      }
+      out.planExpiresAt = date;
+    }
+  }
+  return out;
+}
+
+async function assertDomainFree(host, exceptTenantId = null) {
+  const clash = await Tenant.findOne({ 'domains.host': host }).select('_id name slug').lean();
+  if (clash && String(clash._id) !== String(exceptTenantId || '')) {
+    throw new ApiError(409, `Domain "${host}" is already assigned to workspace "${clash.name}" (${clash.slug})`);
+  }
+  return clash;
+}
+
+async function loadWorkspace(id) {
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Workspace not found');
+  const tenant = await Tenant.findById(id);
+  if (!tenant) throw new ApiError(404, 'Workspace not found');
+  return tenant;
+}
+
+// ---------- views ----------
+
+function adminView(u) {
+  return {
+    id: u._id,
+    _id: u._id,
+    name: u.name,
+    email: u.email,
+    phone: u.phone || '',
+    role: u.role,
+    status: u.status,
+    disabled: u.status !== 'active',
+    isActive: u.status === 'active',
+    isSuperAdmin: Boolean(u.isSuperAdmin),
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+  };
+}
+
+function workspaceView(tenant, { members = 0, staff = 0, owner = null } = {}) {
+  const t = typeof tenant.toObject === 'function' ? tenant.toObject() : tenant;
+  const overridesRaw =
+    t.features instanceof Map ? Object.fromEntries(t.features) : t.features || {};
+  const features = {
+    ...effectiveFeatures(t),
+    ...(typeof overridesRaw.apiAccess === 'boolean' ? { apiAccess: overridesRaw.apiAccess } : {}),
+  };
+  for (const [alias, canonical] of Object.entries(FEATURE_ALIASES)) {
+    features[alias] = features[canonical];
+  }
+  const limits = effectiveLimits(t);
+  const domains = (t.domains || []).map((d) => ({
+    id: d._id,
+    host: d.host,
+    type: d.type || 'main',
+    verified: Boolean(d.verified),
+    addedAt: d.addedAt || null,
+  }));
+  return {
+    id: t._id,
+    _id: t._id,
+    name: t.name,
+    slug: t.slug,
+    businessType: t.businessType,
+    currency: t.currency,
+    status: t.status,
+    state: workspaceState(t),
+    blocked: isWorkspaceBlocked(t),
+    plan: t.plan || 'growth',
+    planName: getPlan(t.plan).name,
+    planPrice: getPlan(t.plan).price,
+    planStatus: t.planStatus || 'active',
+    planExpiresAt: t.planExpiresAt || null,
+    features,
+    featureOverrides: overridesRaw,
+    limits,
+    limitOverrides: {
+      maxMembers: t.limits?.maxMembers ?? null,
+      maxStaff: t.limits?.maxStaff ?? null,
+    },
+    domains,
+    branding: t.branding || {},
+    members,
+    membersCount: members,
+    memberCount: members,
+    staff,
+    staffCount: staff,
+    owner: owner ? { id: owner._id, name: owner.name, email: owner.email, phone: owner.phone || '' } : null,
+    ownerName: owner?.name || '',
+    ownerEmail: owner?.email || '',
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+  };
+}
+
+async function countsFor(tenantIds) {
+  const [memberRows, staffRows, owners] = await Promise.all([
+    Student.aggregate([
+      { $match: { tenantId: { $in: tenantIds } } },
+      { $group: { _id: '$tenantId', count: { $sum: 1 } } },
+    ]),
+    User.aggregate([
+      { $match: { tenantId: { $in: tenantIds } } },
+      { $group: { _id: '$tenantId', count: { $sum: 1 } } },
+    ]),
+    User.find({ tenantId: { $in: tenantIds }, role: 'owner' })
+      .select('name email phone tenantId createdAt')
+      .sort({ createdAt: 1 })
+      .lean(),
+  ]);
+  const members = new Map(memberRows.map((r) => [String(r._id), r.count]));
+  const staff = new Map(staffRows.map((r) => [String(r._id), r.count]));
+  const ownerByTenant = new Map();
+  for (const owner of owners) {
+    if (!ownerByTenant.has(String(owner.tenantId))) ownerByTenant.set(String(owner.tenantId), owner);
+  }
+  return { members, staff, ownerByTenant };
+}
+
+async function enrichedWorkspace(tenant) {
+  const { members, staff, ownerByTenant } = await countsFor([tenant._id]);
+  return workspaceView(tenant, {
+    members: members.get(String(tenant._id)) || 0,
+    staff: staff.get(String(tenant._id)) || 0,
+    owner: ownerByTenant.get(String(tenant._id)) || null,
+  });
+}
+
+async function auditSuper(req, tenant, action, description, changes = null) {
+  await logAudit({
+    tenantId: tenant._id,
+    user: req.user,
+    action,
+    entityType: 'Tenant',
+    entityId: tenant._id,
+    description,
+    changes,
+    ip: req.ip,
+  });
+  if (String(req.tenantId) !== String(tenant._id)) {
+    await logAudit({
+      tenantId: req.tenantId,
+      user: req.user,
+      action,
+      entityType: 'Tenant',
+      entityId: tenant._id,
+      description: `[Super Admin] ${description}`,
+      changes,
+      ip: req.ip,
+    });
+  }
+}
+
+// ---------- endpoints ----------
+
+// GET /api/super/overview
+export const getOverview = asyncHandler(async (req, res) => {
+  const tenants = await Tenant.find().lean();
+  const now = new Date();
+  const in30d = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  const workspaces = { total: tenants.length, active: 0, trial: 0, expired: 0, suspended: 0 };
+  const planMix = Object.fromEntries(PLAN_IDS.map((id) => [id, 0]));
+  let mrr = 0; // active workspaces only
+  let mrrTrial = 0;
+  const expiringSoon = [];
+
+  for (const tenant of tenants) {
+    const state = workspaceState(tenant, now);
+    workspaces[state] += 1;
+    const plan = PLANS[tenant.plan] ? tenant.plan : 'growth';
+    planMix[plan] += 1;
+    if (state === 'active') mrr += PLANS[plan].price;
+    if (state === 'trial') mrrTrial += PLANS[plan].price;
+    if (
+      tenant.planExpiresAt &&
+      new Date(tenant.planExpiresAt) > now &&
+      new Date(tenant.planExpiresAt) <= in30d &&
+      state !== 'suspended'
+    ) {
+      expiringSoon.push({
+        id: tenant._id,
+        name: tenant.name,
+        slug: tenant.slug,
+        plan,
+        planStatus: tenant.planStatus || 'active',
+        planExpiresAt: tenant.planExpiresAt,
+        daysLeft: Math.ceil((new Date(tenant.planExpiresAt) - now) / (24 * 60 * 60 * 1000)),
+      });
+    }
+  }
+  expiringSoon.sort((a, b) => new Date(a.planExpiresAt) - new Date(b.planExpiresAt));
+
+  const totalMembers = await Student.countDocuments();
+  const totalStaff = await User.countDocuments();
+  const overview = {
+    workspaces,
+    totalWorkspaces: workspaces.total,
+    totalMembers,
+    totalStaff,
+    mrr,
+    mrrActive: mrr,
+    mrrTrial,
+    currency: 'INR',
+    expiringSoon,
+    expiring: expiringSoon,
+    activeWorkspaces: workspaces.active,
+    trialWorkspaces: workspaces.trial,
+    expiredWorkspaces: workspaces.expired,
+    suspendedWorkspaces: workspaces.suspended,
+    planMix,
+  };
+  res.json({ overview, ...overview });
+});
+
+// GET /api/super/plans
+export const getPlans = asyncHandler(async (req, res) => {
+  res.json({ plans: planCatalogue(), features: FEATURES });
+});
+
+// GET /api/super/workspaces
+export const listWorkspaces = asyncHandler(async (req, res) => {
+  const tenants = await Tenant.find().sort({ createdAt: 1 }).lean();
+  const { members, staff, ownerByTenant } = await countsFor(tenants.map((t) => t._id));
+  const workspaces = tenants.map((t) =>
+    workspaceView(t, {
+      members: members.get(String(t._id)) || 0,
+      staff: staff.get(String(t._id)) || 0,
+      owner: ownerByTenant.get(String(t._id)) || null,
+    })
+  );
+  res.json({ workspaces });
+});
+
+// POST /api/super/workspaces
+// {name|orgName, slug?, businessType, plan, planStatus, planExpiresAt,
+//  ownerName|name, ownerEmail|email, ownerPassword|password, phone?,
+//  domain? | domains?, features?, limits?, branding?}
+export const createSuperWorkspace = asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const orgName = body.orgName || body.workspaceName || body.name;
+  // `name` doubles as owner name only when orgName was given separately.
+  const ownerName = body.ownerName || (body.orgName || body.workspaceName ? body.name : undefined);
+  const ownerEmail = body.ownerEmail || body.email;
+  const ownerPassword = body.ownerPassword || body.password;
+
+  const planFields = cleanPlanFields(body);
+  const features = cleanFeatures(body.features);
+  const limits = cleanLimits(body.limits);
+  const branding = cleanBranding(body.branding);
+
+  let domains;
+  const rawDomains = body.domains || (body.domain ? [{ host: body.domain, type: body.domainType || 'main' }] : undefined);
+  if (rawDomains !== undefined) {
+    if (!Array.isArray(rawDomains)) throw new ApiError(400, 'domains must be an array');
+    domains = [];
+    for (const entry of rawDomains) {
+      const host = validateHostname(typeof entry === 'string' ? entry : entry?.host);
+      const type = typeof entry === 'object' && entry?.type ? entry.type : 'main';
+      if (!['main', 'admin'].includes(type)) {
+        throw new ApiError(400, "domain type must be 'main' or 'admin'");
+      }
+      if (domains.some((d) => d.host === host)) {
+        throw new ApiError(400, `Duplicate domain "${host}"`);
+      }
+      await assertDomainFree(host);
+      domains.push({ host, type, verified: false, addedAt: new Date() });
+    }
+  }
+
+  const { tenant, user } = await createWorkspace(
+    {
+      orgName,
+      slug: body.slug,
+      name: ownerName,
+      email: ownerEmail,
+      password: ownerPassword,
+      phone: body.phone || body.ownerPhone,
+      businessType: body.businessType,
+      ...planFields,
+      ...(features !== undefined ? { features } : {}),
+      ...(limits !== undefined ? { limits } : {}),
+      ...(domains !== undefined ? { domains } : {}),
+      ...(branding !== undefined ? { branding } : {}),
+    },
+    { actor: req.user, ip: req.ip }
+  );
+
+  const workspace = await enrichedWorkspace(tenant);
+  res.status(201).json({ ok: true, workspace, ...workspace, owner: adminView(user) });
+});
+
+// GET /api/super/workspaces/:id
+export const getWorkspace = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const admins = await User.find({ tenantId: tenant._id })
+    .select('-passwordHash')
+    .sort({ createdAt: 1 })
+    .lean();
+  const workspace = await enrichedWorkspace(tenant);
+  res.json({ workspace, ...workspace, admins: admins.map(adminView) });
+});
+
+// PATCH /api/super/workspaces/:id
+// {name, businessType, plan, planStatus, planExpiresAt, features,
+//  limits, branding{name?, primaryColor, contactPhone, contactEmail,
+//  address, logoUrl}}
+export const updateWorkspace = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const body = req.body || {};
+  const changes = {};
+
+  const newName = body.name ?? body.branding?.name;
+  if (newName !== undefined) {
+    if (typeof newName !== 'string' || !newName.trim() || newName.trim().length > 120) {
+      throw new ApiError(400, 'name must be text of 120 characters or less');
+    }
+    changes.name = { before: tenant.name, after: newName.trim() };
+    tenant.name = newName.trim();
+  }
+  if (body.businessType !== undefined) {
+    if (!BUSINESS_TYPES.includes(body.businessType)) {
+      throw new ApiError(400, `businessType must be one of: ${BUSINESS_TYPES.join(', ')}`);
+    }
+    changes.businessType = { before: tenant.businessType, after: body.businessType };
+    tenant.businessType = body.businessType;
+  }
+  for (const [key, value] of Object.entries(cleanPlanFields(body))) {
+    changes[key] = { before: tenant[key] ?? null, after: value };
+    tenant[key] = value;
+  }
+  const features = cleanFeatures(body.features);
+  if (features !== undefined) {
+    // Merge over existing overrides so a partial toggle doesn't wipe others.
+    const current =
+      tenant.features instanceof Map ? Object.fromEntries(tenant.features) : tenant.features || {};
+    tenant.features = { ...current, ...features };
+    changes.features = features;
+  }
+  const limits = cleanLimits(body.limits);
+  if (limits !== undefined) {
+    // A limit equal to the (possibly just-changed) plan limit is stored
+    // as null = "use plan limit", so later plan changes propagate.
+    for (const key of ['maxMembers', 'maxStaff']) {
+      if (limits[key] !== undefined && limits[key] === getPlan(tenant.plan).limits[key]) {
+        limits[key] = null;
+      }
+    }
+    tenant.limits = {
+      maxMembers: tenant.limits?.maxMembers ?? null,
+      maxStaff: tenant.limits?.maxStaff ?? null,
+      ...limits,
+    };
+    changes.limits = limits;
+  }
+  const branding = cleanBranding(body.branding);
+  if (branding !== undefined) {
+    for (const [key, value] of Object.entries(branding)) tenant.branding[key] = value;
+    changes.branding = branding;
+  }
+
+  await tenant.save();
+  await auditSuper(
+    req, tenant, 'super.workspace.update',
+    `Super Admin updated workspace "${tenant.name}" (${tenant.slug})`, changes
+  );
+  const workspace = await enrichedWorkspace(tenant);
+  res.json({ ok: true, workspace, ...workspace });
+});
+
+// POST /api/super/workspaces/:id/suspend | /activate
+export const suspendWorkspace = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  tenant.planStatus = 'suspended'; // status synced by Tenant hook
+  await tenant.save();
+  await auditSuper(req, tenant, 'super.workspace.suspend', `Super Admin suspended workspace "${tenant.name}" (${tenant.slug})`);
+  const workspace = await enrichedWorkspace(tenant);
+  res.json({ ok: true, workspace, ...workspace });
+});
+
+export const activateWorkspace = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  tenant.planStatus = 'active';
+  // Activating an already-past expiry would leave it blocked; clear a
+  // past expiry so activate actually unblocks (renew via PATCH date).
+  if (tenant.planExpiresAt && new Date(tenant.planExpiresAt) <= new Date()) {
+    tenant.planExpiresAt = null;
+  }
+  await tenant.save();
+  await auditSuper(req, tenant, 'super.workspace.activate', `Super Admin activated workspace "${tenant.name}" (${tenant.slug})`);
+  const workspace = await enrichedWorkspace(tenant);
+  res.json({ ok: true, workspace, ...workspace });
+});
+
+// GET /api/super/workspaces/:id/admins
+export const listAdmins = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const admins = await User.find({ tenantId: tenant._id })
+    .select('-passwordHash')
+    .sort({ createdAt: 1 })
+    .lean();
+  res.json({ admins: admins.map(adminView) });
+});
+
+// POST /api/super/workspaces/:id/admins {name, email, password, role, phone}
+export const createAdmin = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const { name, email, password, role, phone } = req.body || {};
+
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 120) {
+    throw new ApiError(400, 'Full name is required (120 characters or less)');
+  }
+  if (typeof email !== 'string' || !EMAIL_RE.test(email.trim())) {
+    throw new ApiError(400, 'A valid email address is required');
+  }
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  }
+  if (role !== undefined && !ADMIN_ROLES.includes(role)) {
+    throw new ApiError(400, `role must be one of: ${ADMIN_ROLES.join(', ')}`);
+  }
+  if (phone !== undefined && phone !== '' && (typeof phone !== 'string' || phone.trim().length > 20)) {
+    throw new ApiError(400, 'Phone must be text of 20 characters or less');
+  }
+
+  const { maxStaff } = effectiveLimits(tenant);
+  if (maxStaff !== null) {
+    const staffCount = await User.countDocuments({ tenantId: tenant._id });
+    if (staffCount >= maxStaff) {
+      throw new ApiError(
+        403,
+        `Plan limit reached: this workspace allows ${maxStaff} staff on the ${getPlan(tenant.plan).name} plan. Upgrade the plan or raise the limit.`
+      );
+    }
+  }
+
+  const normalizedEmail = email.toLowerCase().trim();
+  if (await User.findOne({ email: normalizedEmail }).select('_id')) {
+    throw new ApiError(409, 'An account with this email already exists');
+  }
+
+  const user = await User.create({
+    tenantId: tenant._id,
+    name: name.trim(),
+    email: normalizedEmail,
+    passwordHash: await bcrypt.hash(password, await bcrypt.genSalt(10)),
+    phone: typeof phone === 'string' ? phone.trim() : '',
+    role: role || 'admin',
+    status: 'active',
+  });
+  await auditSuper(
+    req, tenant, 'super.admin.create',
+    `Super Admin added ${user.role} ${user.name} (${user.email}) to "${tenant.name}"`,
+    { role: user.role, email: user.email }
+  );
+  res.status(201).json({ ok: true, admin: adminView(user) });
+});
+
+async function loadAdmin(tenant, userId) {
+  if (!mongoose.isValidObjectId(userId)) throw new ApiError(404, 'Admin not found in this workspace');
+  const user = await User.findOne({ _id: userId, tenantId: tenant._id });
+  if (!user) throw new ApiError(404, 'Admin not found in this workspace');
+  return user;
+}
+
+// PATCH /api/super/workspaces/:id/admins/:userId {name, role, status, phone}
+export const updateAdmin = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const target = await loadAdmin(tenant, req.params.userId);
+  const { name, role, phone } = req.body || {};
+  let { status } = req.body || {};
+  if (status === undefined) {
+    if (typeof req.body?.disabled === 'boolean') status = req.body.disabled ? 'inactive' : 'active';
+    else if (typeof req.body?.isActive === 'boolean') status = req.body.isActive ? 'active' : 'inactive';
+    else if (typeof req.body?.active === 'boolean') status = req.body.active ? 'active' : 'inactive';
+  }
+  const before = { name: target.name, role: target.role, status: target.status };
+
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 120)) {
+    throw new ApiError(400, 'Name must be text of 120 characters or less');
+  }
+  if (role !== undefined && !ADMIN_ROLES.includes(role)) {
+    throw new ApiError(400, `role must be one of: ${ADMIN_ROLES.join(', ')}`);
+  }
+  if (status !== undefined && !['active', 'inactive'].includes(status)) {
+    throw new ApiError(400, "status must be 'active' or 'inactive'");
+  }
+  if (phone !== undefined && (typeof phone !== 'string' || phone.trim().length > 20)) {
+    throw new ApiError(400, 'Phone must be text of 20 characters or less');
+  }
+  if (status === 'inactive' && String(target._id) === String(req.user._id)) {
+    throw new ApiError(400, 'You cannot deactivate your own account');
+  }
+  // Never leave a workspace without an active owner.
+  const losingOwner =
+    target.role === 'owner' &&
+    target.status === 'active' &&
+    ((role !== undefined && role !== 'owner') || status === 'inactive');
+  if (losingOwner) {
+    const otherOwners = await User.countDocuments({
+      tenantId: tenant._id, role: 'owner', status: 'active', _id: { $ne: target._id },
+    });
+    if (otherOwners === 0) {
+      throw new ApiError(400, 'Cannot demote or deactivate the only active owner of this workspace');
+    }
+  }
+
+  if (name !== undefined) target.name = name.trim();
+  if (role !== undefined) target.role = role;
+  if (status !== undefined) {
+    target.status = status;
+    if (status === 'inactive') target.tokenVersion = (target.tokenVersion || 0) + 1;
+  }
+  if (phone !== undefined) target.phone = phone.trim();
+  await target.save();
+
+  await auditSuper(
+    req, tenant, 'super.admin.update',
+    `Super Admin updated ${target.name} (${target.email}) in "${tenant.name}"`,
+    { before, after: { name: target.name, role: target.role, status: target.status } }
+  );
+  res.json({ ok: true, admin: adminView(target) });
+});
+
+// POST /api/super/workspaces/:id/admins/:userId/reset-password {password}
+export const resetAdminPassword = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const target = await loadAdmin(tenant, req.params.userId);
+  let password = req.body?.password || req.body?.newPassword;
+  let generated = false;
+  if (password === undefined || password === null || password === '') {
+    // No password supplied: generate a temporary one and return it once
+    // to the super admin to pass on (never stored in plain text).
+    const { randomBytes } = await import('node:crypto');
+    password = `Feasy-${randomBytes(6).toString('base64url')}`;
+    generated = true;
+  }
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  }
+  target.passwordHash = await bcrypt.hash(password, await bcrypt.genSalt(10));
+  target.tokenVersion = (target.tokenVersion || 0) + 1; // revoke their JWTs
+  await target.save();
+  await auditSuper(
+    req, tenant, 'super.admin.password.reset',
+    `Super Admin reset password for ${target.name} (${target.email}) in "${tenant.name}"; sessions revoked`
+  );
+  res.json({
+    ok: true,
+    message: 'Password reset. Their existing sessions were signed out.',
+    ...(generated ? { password, tempPassword: password } : {}),
+  });
+});
+
+// POST /api/super/workspaces/:id/domains {host, type}
+export const addDomain = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const host = validateHostname(req.body?.host || req.body?.domain);
+  const type = req.body?.type || 'main';
+  if (!['main', 'admin'].includes(type)) {
+    throw new ApiError(400, "type must be 'main' or 'admin'");
+  }
+  if ((tenant.domains || []).some((d) => d.host === host)) {
+    throw new ApiError(409, `Domain "${host}" is already on this workspace`);
+  }
+  await assertDomainFree(host, tenant._id);
+  tenant.domains.push({ host, type, verified: false, addedAt: new Date() });
+  await tenant.save();
+  await auditSuper(
+    req, tenant, 'super.domain.add',
+    `Super Admin added domain ${host} (${type}) to "${tenant.name}"`, { host, type }
+  );
+  const domain = tenant.domains.find((d) => d.host === host);
+  res.status(201).json({
+    ok: true,
+    domain: { id: domain._id, host: domain.host, type: domain.type, verified: domain.verified, addedAt: domain.addedAt },
+    cnameTarget: CNAME_TARGET,
+    instructions: `Create a CNAME record for ${host} pointing to ${CNAME_TARGET}, then verify.`,
+    workspace: await enrichedWorkspace(tenant),
+  });
+});
+
+// DELETE /api/super/workspaces/:id/domains/:host
+export const removeDomain = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const host = normalizeHostname(decodeURIComponent(req.params.host || ''));
+  const before = (tenant.domains || []).length;
+  tenant.domains = (tenant.domains || []).filter((d) => d.host !== host);
+  if (tenant.domains.length === before) throw new ApiError(404, 'Domain not found on this workspace');
+  await tenant.save();
+  await auditSuper(
+    req, tenant, 'super.domain.remove',
+    `Super Admin removed domain ${host} from "${tenant.name}"`, { host }
+  );
+  res.json({ ok: true, workspace: await enrichedWorkspace(tenant) });
+});
+
+// POST /api/super/workspaces/:id/domains/:host/verify
+// Verified when the host resolves at all (CNAME/A/AAAA); the response
+// also reports whether the CNAME actually points at the platform.
+export const verifyDomain = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const host = normalizeHostname(decodeURIComponent(req.params.host || ''));
+  const domain = (tenant.domains || []).find((d) => d.host === host);
+  if (!domain) throw new ApiError(404, 'Domain not found on this workspace');
+
+  const settle = async (fn) => {
+    try {
+      return await fn();
+    } catch {
+      return [];
+    }
+  };
+  const [cname, a, aaaa] = await Promise.all([
+    settle(() => dns.resolveCname(host)),
+    settle(() => dns.resolve4(host)),
+    settle(() => dns.resolve6(host)),
+  ]);
+  const records = { cname, a, aaaa };
+  const verified = cname.length > 0 || a.length > 0 || aaaa.length > 0;
+  const pointsToTarget = cname.some(
+    (target) => normalizeHostname(target) === CNAME_TARGET
+  );
+
+  domain.verified = verified;
+  await tenant.save();
+  await auditSuper(
+    req, tenant, 'super.domain.verify',
+    `Super Admin verified domain ${host} for "${tenant.name}": ${verified ? 'resolves' : 'does not resolve'}`,
+    { host, verified, pointsToTarget }
+  );
+  res.json({
+    ok: true,
+    host,
+    type: domain.type,
+    verified,
+    pointsToTarget,
+    records,
+    cnameTarget: CNAME_TARGET,
+    requiredRecord: { type: 'CNAME', name: host, value: CNAME_TARGET },
+    checkedAt: new Date().toISOString(),
+    workspace: await enrichedWorkspace(tenant),
+  });
+});

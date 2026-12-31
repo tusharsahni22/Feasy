@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout.jsx';
 const AdminMobile = lazy(() => import('./pages/AdminMobile.jsx'));
+const SuperAdmin = lazy(() => import('./pages/SuperAdmin.jsx'));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 import Sidebar from './components/layout/Sidebar.jsx';
 import Topbar from './components/layout/Topbar.jsx';
@@ -154,6 +155,7 @@ export default function App() {
         <Route path="/w/:slug" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
         <Route path="/" element={<StaffIndex />} />
         <Route path="/dashboard" element={<Navigate to="/" replace />} />
+        <Route path="/super-admin" element={<SuperAdmin />} />
         {staffRoutes}
         <Route path="*" element={<NotFound />} />
       </Routes></Suspense>
@@ -177,6 +179,7 @@ export default function App() {
       <Route path="/w/:slug/member/login" element={<MemberLogin />} />
       <Route path="/w/:slug/member" element={<MemberHome />} />
       <Route path="/checkin/:slug" element={<StudentSelfCheckIn />} />
+      <Route path="/super-admin" element={<SuperAdmin />} />
       {/* Staff/dashboard paths live on the admin host (keep deep link) */}
       {['/students', '/students/*', '/attendance', '/diet-plans', '/discounts',
         '/fees', '/payments', '/reminders', '/team', '/audit-logs', '/settings',
