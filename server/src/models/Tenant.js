@@ -11,6 +11,9 @@ const tenantSchema = new mongoose.Schema(
       default: 'gym',
     },
     currency: { type: String, default: 'INR' },
+    // Platform tenant (superadmin's own home workspace, slug feasy-main):
+    // never listed/counted as a client workspace in Super Admin.
+    isPlatform: { type: Boolean, default: false },
     customLabels: { type: Map, of: String, default: {} },
     branding: {
       logoUrl: { type: String, default: '' },
