@@ -341,6 +341,9 @@ export const login = asyncHandler(async (req, res) => {
   }
   res.setHeader('Cache-Control', 'no-store');
 
+  // Stamp last login for Super Admin owner/admin cards (best-effort).
+  await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }).catch(() => {});
+
   await logAudit({
     tenantId: user.tenantId._id, user, action: 'auth.login', entityType: 'User',
     entityId: user._id, description: `${user.name} (${user.email}) logged in`,
