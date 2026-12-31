@@ -235,6 +235,22 @@ function Barcode({ value, height = 44, dark = '#141a2c' }) {
 /* ---------------- PWA: service worker + install prompt ---------------- */
 let swRegistered = false;
 function registerMemberSW() {
+  if (!document.querySelector('link[rel="manifest"]')) {
+    const link = document.createElement('link');
+    link.rel = 'manifest'; link.href = '/manifest.webmanifest';
+    document.head.appendChild(link);
+  }
+  document.title = 'TIC Members';
+  for (const [name, content] of [['apple-mobile-web-app-capable','yes'],['mobile-web-app-capable','yes'],['apple-mobile-web-app-title','TIC Members'],['apple-mobile-web-app-status-bar-style','black-translucent']]) {
+    let meta = document.querySelector(`meta[name="${name}"]`);
+    if (!meta) { meta = document.createElement('meta'); meta.name = name; document.head.appendChild(meta); }
+    meta.setAttribute('content', content);
+  }
+  let fav = document.querySelector('link[rel="icon"]');
+  if (!fav) { fav = document.createElement('link'); fav.rel = 'icon'; document.head.appendChild(fav); }
+  fav.type = 'image/svg+xml'; fav.href = '/icons/dumbbell.svg';
+  let touch = document.querySelector('link[rel="apple-touch-icon"]');
+  if (touch) touch.href = '/icons/dumbbell.svg';
   if (swRegistered || !('serviceWorker' in navigator)) return;
   swRegistered = true;
   // Scope '/member' keeps the SW off landing/staff/admin pages while
@@ -2052,7 +2068,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
       >
         <span className="row" style={{ justifyContent: 'center', gap: 9 }}><Ic name="logout" />Log out</span>
       </button>
-      <p className="tiny muted" style={{ textAlign: 'center', marginTop: 16 }}>Feasy Member</p>
+      <p className="tiny muted" style={{ textAlign: 'center', marginTop: 16 }}>TIC Members</p>
     </section>
   );
 }

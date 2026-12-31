@@ -305,7 +305,7 @@ function setupAdminPwa() {
   const metas = [
     ['apple-mobile-web-app-capable', 'yes'],
     ['mobile-web-app-capable', 'yes'],
-    ['apple-mobile-web-app-title', 'Feasy Admin'],
+    ['apple-mobile-web-app-title', 'TIC Admin'],
     ['apple-mobile-web-app-status-bar-style', 'black-translucent'],
     ['theme-color', '#0e1220'],
   ];
@@ -314,7 +314,7 @@ function setupAdminPwa() {
     if (!meta) { meta = document.createElement('meta'); meta.name = name; document.head.appendChild(meta); }
     meta.setAttribute('content', content);
   }
-  document.title = 'Feasy Admin';
+  document.title = 'TIC Admin';
   // Zoom lock like member PWA (restored never — admin host only).
   const vp = document.querySelector('meta[name="viewport"]');
   if (vp) vp.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
@@ -373,7 +373,7 @@ function AdminInstallHint() {
       }}>
       <span className="ini a-amber"><Ic n="device" /></span>
       <span className="grow">
-        <b>Install Feasy Admin on your home screen</b>
+        <b>Install TIC Admin on your home screen</b>
         <span>{promptEvent
           ? 'Opens like an app — members, fees and attendance one tap away.'
           : 'On iPhone: tap Share, then "Add to Home Screen". Opens like an app, no app store needed.'}</span>
@@ -528,7 +528,7 @@ export default function AdminMobile() {
   const updateBar = updateWorker && (
     <div className="updatebar" role="status">
       <span className="grow"><b>Update available</b>
-        <span>A new version of Feasy Admin is ready.</span></span>
+        <span>A new version of TIC Admin is ready.</span></span>
       <button type="button" className="later" onClick={() => setUpdateWorker(null)}>Later</button>
       <button type="button" className="now"
         onClick={() => {
