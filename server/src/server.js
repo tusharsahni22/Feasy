@@ -1,11 +1,14 @@
 import { createApp } from './app.js';
 import { connectDB } from './config/db.js';
 import { env } from './config/env.js';
+import { autoCheckoutSweep } from './utils/autoCheckout.js';
 
 async function start() {
   try {
     await connectDB();
     const app = createApp();
+    autoCheckoutSweep().catch(() => {});
+    setInterval(() => autoCheckoutSweep().catch(() => {}), 5 * 60 * 1000).unref?.();
     app.listen(env.port, () => {
       console.log(`\n  Feasy API ready → http://localhost:${env.port}`);
       console.log(`  Health check       → http://localhost:${env.port}/api/health\n`);
