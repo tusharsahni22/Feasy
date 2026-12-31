@@ -836,7 +836,7 @@ export default function Attendance() {
                   Self Attendance Station
                 </h2>
                 <p style={{ fontSize: 14, color: '#6b7280', margin: '0 0 24px 0' }}>
-                  Scan with your mobile camera to Check In / Check Out
+                  Scan with the TIC Members app to Check In / Check Out
                 </p>
 
                 <div
@@ -860,9 +860,9 @@ export default function Attendance() {
                   📱 How it works:
                 </div>
                 <div style={{ fontSize: 12, color: '#6b7280', maxWidth: 300, margin: '0 auto 16px auto', lineHeight: 1.5 }}>
-                  1. Open Camera / WhatsApp scanner on your phone.<br />
-                  2. Scan the QR code above.<br />
-                  3. Enter phone number to record your in/out time!
+                  1. Open the TIC Members app and log in with your PIN.<br />
+                  2. Tap the Scan QR tab at the bottom.<br />
+                  3. Scan this QR code and allow location — attendance is marked!
                 </div>
 
               </div>
