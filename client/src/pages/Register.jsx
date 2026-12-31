@@ -42,6 +42,7 @@ export default function Register() {
 
   return (
     <div
+      className="auth-page"
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -79,9 +80,9 @@ export default function Register() {
         </div>
 
         <Card>
-          <form onSubmit={handleSubmit} className="stack" style={{ gap: 14 }}>
-            <Field label="Business / Institute Name">
-              <input
+          <form onSubmit={handleSubmit} className="stack" style={{ gap: 0 }}>
+            <Field label="Business / Institute Name" htmlFor="fld-register-1">
+              <input id="fld-register-1"
                 className="input"
                 value={form.orgName}
                 onChange={set('orgName')}
@@ -90,8 +91,8 @@ export default function Register() {
               />
             </Field>
 
-            <Field label="Primary Business Niche">
-              <select className="select" value={form.businessType} onChange={set('businessType')}>
+            <Field label="Primary Business Niche" htmlFor="fld-register-2">
+              <select id="fld-register-2" className="select" value={form.businessType} onChange={set('businessType')}>
                 <option value="gym">Fitness Centre / Gym / Yoga Studio</option>
                 <option value="education">Education / Coaching / Tuition</option>
                 <option value="library">Library / Co-working Space</option>
@@ -100,8 +101,8 @@ export default function Register() {
             </Field>
 
             <div className="form-grid">
-              <Field label="Your Name">
-                <input
+              <Field label="Your Name" htmlFor="fld-register-3">
+                <input id="fld-register-3"
                   className="input"
                   value={form.name}
                   onChange={set('name')}
@@ -110,8 +111,8 @@ export default function Register() {
                 />
               </Field>
 
-              <Field label="Mobile Phone">
-                <input
+              <Field label="Mobile Phone" htmlFor="fld-register-4">
+                <input id="fld-register-4"
                   className="input"
                   value={form.phone}
                   onChange={set('phone')}
@@ -120,8 +121,8 @@ export default function Register() {
               </Field>
             </div>
 
-            <Field label="Work Email">
-              <input
+            <Field label="Work Email" htmlFor="fld-register-5">
+              <input id="fld-register-5"
                 type="email"
                 className="input"
                 value={form.email}
@@ -131,8 +132,8 @@ export default function Register() {
               />
             </Field>
 
-            <Field label="Password">
-              <input
+            <Field label="Password" htmlFor="fld-register-6">
+              <input id="fld-register-6"
                 type="password"
                 className="input"
                 value={form.password}

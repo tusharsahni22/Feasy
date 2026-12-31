@@ -28,20 +28,73 @@ export function moneyShort(amount, currency = 'INR') {
   return `${s}${n.toLocaleString('en-US')}`;
 }
 
+/* All business dates/times are IST (Asia/Kolkata), matching the server,
+   regardless of the viewer's device timezone. */
+export const IST = 'Asia/Kolkata';
+
 export function formatDate(d, opts) {
   if (!d) return '—';
-  return new Date(d).toLocaleDateString(
-    'en-IN',
-    opts || { day: '2-digit', month: 'short', year: 'numeric' }
-  );
+  return new Date(d).toLocaleDateString('en-IN', {
+    ...(opts || { day: '2-digit', month: 'short', year: 'numeric' }),
+    timeZone: IST,
+  });
 }
 
-/** Convert a date to yyyy-mm-dd for <input type="date"> (local time). */
+export function formatTime(d, opts) {
+  if (!d) return '—';
+  return new Date(d).toLocaleTimeString('en-IN', {
+    ...(opts || { hour: '2-digit', minute: '2-digit' }),
+    timeZone: IST,
+  });
+}
+
+export function formatDateTime(d, opts) {
+  if (!d) return '—';
+  return new Date(d).toLocaleString('en-IN', {
+    ...(opts || {
+      day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }),
+    timeZone: IST,
+  });
+}
+
+/** yyyy-mm-dd of the instant in IST, for <input type="date">. */
 export function toDateInput(d) {
   if (!d) return '';
-  const x = new Date(d);
-  const local = new Date(x.getTime() - x.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 10);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: IST, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date(d));
+  const v = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${v.year}-${v.month}-${v.day}`;
+}
+
+/** Today's date in IST as yyyy-mm-dd. */
+export function istToday() {
+  return toDateInput(new Date());
+}
+
+/** Current month in IST as yyyy-mm, for <input type="month"> / forMonth. */
+export function istMonthKey() {
+  return istToday().slice(0, 7);
+}
+
+/** Current IST wall-clock time as HH:mm, for <input type="time">. */
+export function istTimeInput() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: IST, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const v = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${v.hour}:${v.minute}`;
+}
+
+/** "2026-12" -> "Dec 2026" (month keys are IST business months). */
+export function formatMonthKey(key) {
+  if (!key) return '—';
+  const d = new Date(`${key}-01T12:00:00Z`);
+  return Number.isNaN(d.getTime())
+    ? key
+    : d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: IST });
 }
 
 export function daysLabel(days) {

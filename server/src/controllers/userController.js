@@ -3,6 +3,16 @@ import User from '../models/User.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { logAudit } from '../services/auditService.js';
+import { EMAIL_RE } from '../utils/validate.js';
+
+const TEAM_ROLES = ['admin', 'accountant', 'staff', 'readonly'];
+
+function userView(u) {
+  return {
+    id: u._id, _id: u._id, name: u.name, email: u.email, phone: u.phone,
+    role: u.role, status: u.status, createdAt: u.createdAt, updatedAt: u.updatedAt,
+  };
+}
 
 // GET /api/users (List staff/team members of this workspace)
 export const listTeamMembers = asyncHandler(async (req, res) => {
@@ -20,11 +30,23 @@ export const addTeamMember = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Only owners and admins can add team members');
   }
 
-  const { name, email, password, role, phone } = req.body;
+  const { name, email, password, role, phone } = req.body || {};
 
-  if (!name || !name.trim()) throw new ApiError(400, 'Full name is required');
-  if (!email || !email.trim()) throw new ApiError(400, 'Email address is required');
-  if (!password || password.length < 6) throw new ApiError(400, 'Password must be at least 6 characters');
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 120) {
+    throw new ApiError(400, 'Full name is required (120 characters or less)');
+  }
+  if (typeof email !== 'string' || !EMAIL_RE.test(email.trim())) {
+    throw new ApiError(400, 'A valid email address is required');
+  }
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  }
+  if (role !== undefined && !TEAM_ROLES.includes(role)) {
+    throw new ApiError(400, `role must be one of: ${TEAM_ROLES.join(', ')}`);
+  }
+  if (phone !== undefined && phone !== '' && (typeof phone !== 'string' || phone.trim().length > 20)) {
+    throw new ApiError(400, 'Phone must be text of 20 characters or less');
+  }
 
   const normalizedEmail = email.toLowerCase().trim();
   const existing = await User.findOne({ email: normalizedEmail });
@@ -32,9 +54,7 @@ export const addTeamMember = asyncHandler(async (req, res) => {
     throw new ApiError(409, 'An account with this email already exists');
   }
 
-  const assignedRole = role && ['admin', 'accountant', 'staff', 'readonly'].includes(role)
-    ? role
-    : 'staff';
+  const assignedRole = role || 'staff';
 
   const salt = await bcrypt.genSalt(10);
   const passwordHash = await bcrypt.hash(password, salt);
@@ -85,21 +105,39 @@ export const updateTeamMember = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Cannot modify workspace owner');
   }
 
-  const { role, status, name, phone, password } = req.body;
+  const { role, status, name, phone, password } = req.body || {};
   const before = { role: target.role, status: target.status, name: target.name };
 
-  if (role && ['admin', 'accountant', 'staff', 'readonly'].includes(role)) {
-    if (target.role !== 'owner') target.role = role;
+  if (role !== undefined && !TEAM_ROLES.includes(role)) {
+    throw new ApiError(400, `role must be one of: ${TEAM_ROLES.join(', ')}`);
   }
-  if (status && ['active', 'inactive'].includes(status)) {
-    if (target.role !== 'owner') target.status = status;
+  if (status !== undefined && !['active', 'inactive'].includes(status)) {
+    throw new ApiError(400, "status must be 'active' or 'inactive'");
   }
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 120)) {
+    throw new ApiError(400, 'Name must be text of 120 characters or less');
+  }
+  if (phone !== undefined && (typeof phone !== 'string' || phone.trim().length > 20)) {
+    throw new ApiError(400, 'Phone must be text of 20 characters or less');
+  }
+  if (password !== undefined &&
+      (typeof password !== 'string' || password.length < 6 || password.length > 128)) {
+    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  }
+  if (status === 'inactive' && String(target._id) === String(req.user._id)) {
+    throw new ApiError(400, 'You cannot deactivate your own account');
+  }
+
+  if (role && target.role !== 'owner') target.role = role;
+  if (status && target.role !== 'owner') target.status = status;
   if (name) target.name = name.trim();
   if (phone !== undefined) target.phone = phone.trim();
 
-  if (password && password.length >= 6) {
+  if (password) {
     const salt = await bcrypt.genSalt(10);
     target.passwordHash = await bcrypt.hash(password, salt);
+    // Revoke the member's outstanding JWTs.
+    target.tokenVersion = (target.tokenVersion || 0) + 1;
   }
 
   await target.save();
@@ -150,3 +188,65 @@ export const deleteTeamMember = asyncHandler(async (req, res) => {
   res.json({ message: 'User removed from workspace' });
 });
 
+
+async function loadTeamTarget(req) {
+  if (req.user.role !== 'owner' && req.user.role !== 'admin' && !req.user.isSuperAdmin) {
+    throw new ApiError(403, 'Permission denied');
+  }
+  const target = await User.findOne({ _id: req.params.id, tenantId: req.tenantId });
+  if (!target) throw new ApiError(404, 'User not found in this workspace');
+  if (target.role === 'owner' && req.user.role !== 'owner' && !req.user.isSuperAdmin) {
+    throw new ApiError(403, 'Cannot modify workspace owner');
+  }
+  return target;
+}
+
+// POST /api/users/:id/deactivate — status inactive + JWTs revoked.
+export const deactivateTeamMember = asyncHandler(async (req, res) => {
+  const target = await loadTeamTarget(req);
+  if (target.role === 'owner') throw new ApiError(400, 'Cannot deactivate workspace owner');
+  if (String(target._id) === String(req.user._id)) {
+    throw new ApiError(400, 'You cannot deactivate your own account');
+  }
+  target.status = 'inactive';
+  target.tokenVersion = (target.tokenVersion || 0) + 1;
+  await target.save();
+  await logAudit({
+    tenantId: req.tenantId, user: req.user, action: 'user.deactivate', entityType: 'User',
+    entityId: target._id, description: `Deactivated team member ${target.name} (${target.email})`,
+    ip: req.ip,
+  });
+  res.json(userView(target));
+});
+
+// POST /api/users/:id/activate
+export const activateTeamMember = asyncHandler(async (req, res) => {
+  const target = await loadTeamTarget(req);
+  target.status = 'active';
+  await target.save();
+  await logAudit({
+    tenantId: req.tenantId, user: req.user, action: 'user.activate', entityType: 'User',
+    entityId: target._id, description: `Reactivated team member ${target.name} (${target.email})`,
+    ip: req.ip,
+  });
+  res.json(userView(target));
+});
+
+// POST /api/users/:id/reset-password {password} — revokes their JWTs.
+export const resetTeamMemberPassword = asyncHandler(async (req, res) => {
+  const target = await loadTeamTarget(req);
+  const { password } = req.body || {};
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  }
+  target.passwordHash = await bcrypt.hash(password, await bcrypt.genSalt(10));
+  target.tokenVersion = (target.tokenVersion || 0) + 1;
+  await target.save();
+  await logAudit({
+    tenantId: req.tenantId, user: req.user, action: 'user.password.reset', entityType: 'User',
+    entityId: target._id,
+    description: `Reset password for team member ${target.name} (${target.email}); sessions revoked`,
+    ip: req.ip,
+  });
+  res.json({ ok: true, message: 'Password reset. Their existing sessions were signed out.' });
+});

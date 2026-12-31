@@ -1,7 +1,24 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import DiscountCode from '../models/DiscountCode.js';
-import { recordAudit } from '../services/auditService.js';
+import { recordAudit, logAudit } from '../services/auditService.js';
+import { requireFiniteNumber, optionalFiniteNumber, requireValidDate } from '../utils/validate.js';
+import { computeDiscountAmount } from './paymentController.js';
+
+/**
+ * Effective state for display: an expired/exhausted code must never show
+ * as "Live" just because isActive is still true.
+ */
+export function discountView(d) {
+  const obj = typeof d.toObject === 'function' ? d.toObject() : { ...d };
+  const expired = Boolean(obj.validTill && new Date(obj.validTill) < new Date());
+  const exhausted = obj.usageLimit > 0 && obj.usageCount >= obj.usageLimit;
+  obj.isExpired = expired;
+  obj.isExhausted = exhausted;
+  obj.effectiveStatus = !obj.isActive ? 'inactive' : expired ? 'expired' : exhausted ? 'exhausted' : 'live';
+  obj.isLive = obj.effectiveStatus === 'live';
+  return obj;
+}
 
 /**
  * List all discount codes for the current tenant.
@@ -9,8 +26,8 @@ import { recordAudit } from '../services/auditService.js';
  */
 export const getDiscounts = asyncHandler(async (req, res) => {
   const tenantId = req.tenantId;
-  const discounts = await DiscountCode.find({ tenantId }).sort({ createdAt: -1 });
-  res.json(discounts);
+  const discounts = await DiscountCode.find({ tenantId }).sort({ createdAt: -1 }).lean();
+  res.json(discounts.map(discountView));
 });
 
 /**
@@ -21,25 +38,46 @@ export const createDiscount = asyncHandler(async (req, res) => {
   const { code, description, discountType, value, minOrderAmount, maxDiscountAmount, validTill, usageLimit } = req.body;
   const tenantId = req.tenantId;
 
-  if (!code || value === undefined) {
+  if (typeof code !== 'string' || !code.trim() || value === undefined) {
     throw new ApiError(400, 'Discount code and value are required');
   }
+  const cleanCode = code.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9_-]{1,31}$/.test(cleanCode)) {
+    throw new ApiError(400, 'Discount code must be 2-32 letters, numbers, - or _');
+  }
+  const type = discountType || 'flat';
+  if (!['percentage', 'flat'].includes(type)) {
+    throw new ApiError(400, "discountType must be 'percentage' or 'flat'");
+  }
+  const cleanValue = requireFiniteNumber(value, 'Discount value', { min: 0, max: 10000000 });
+  if (cleanValue <= 0) throw new ApiError(400, 'Discount value must be greater than 0');
+  if (type === 'percentage' && cleanValue > 100) {
+    throw new ApiError(400, 'Percentage discount cannot exceed 100');
+  }
+  const cleanMin = optionalFiniteNumber(minOrderAmount, 'minOrderAmount', 0, { min: 0 });
+  const cleanMax = optionalFiniteNumber(maxDiscountAmount, 'maxDiscountAmount', 0, { min: 0 });
+  const cleanLimit = optionalFiniteNumber(usageLimit, 'usageLimit', 0, { min: 0, max: 1000000 });
+  if (!Number.isInteger(cleanLimit)) throw new ApiError(400, 'usageLimit must be a whole number');
+  const cleanValidTill = validTill ? requireValidDate(validTill, 'validTill date') : undefined;
+  if (description !== undefined && (typeof description !== 'string' || description.length > 200)) {
+    throw new ApiError(400, 'description must be text of 200 characters or less');
+  }
 
-  const existing = await DiscountCode.findOne({ tenantId, code: code.trim().toUpperCase() });
+  const existing = await DiscountCode.findOne({ tenantId, code: cleanCode });
   if (existing) {
     throw new ApiError(409, 'Discount code already exists in your workspace');
   }
 
   const discount = await DiscountCode.create({
     tenantId,
-    code: code.trim().toUpperCase(),
+    code: cleanCode,
     description: description?.trim() || '',
-    discountType: discountType || 'flat',
-    value: Number(value),
-    minOrderAmount: Number(minOrderAmount) || 0,
-    maxDiscountAmount: Number(maxDiscountAmount) || 0,
-    validTill: validTill ? new Date(validTill) : undefined,
-    usageLimit: Number(usageLimit) || 0,
+    discountType: type,
+    value: cleanValue,
+    minOrderAmount: cleanMin,
+    maxDiscountAmount: cleanMax,
+    validTill: cleanValidTill,
+    usageLimit: cleanLimit,
     isActive: true,
   });
 
@@ -53,7 +91,7 @@ export const createDiscount = asyncHandler(async (req, res) => {
     ipAddress: req.ip,
   });
 
-  res.status(201).json(discount);
+  res.status(201).json(discountView(discount));
 });
 
 /**
@@ -61,57 +99,31 @@ export const createDiscount = asyncHandler(async (req, res) => {
  * POST /api/discounts/validate
  */
 export const validateDiscount = asyncHandler(async (req, res) => {
-  const { code, amount } = req.body;
+  const { code, amount } = req.body || {};
   const tenantId = req.tenantId;
 
-  if (!code) {
+  if (typeof code !== 'string' || !code.trim()) {
     throw new ApiError(400, 'Discount code is required');
   }
+  const billAmount = requireFiniteNumber(amount, 'Amount', { min: 0, max: 10000000 });
 
   const discount = await DiscountCode.findOne({
     tenantId,
     code: code.trim().toUpperCase(),
-    isActive: true,
   });
-
   if (!discount) {
-    throw new ApiError(404, 'Invalid or inactive discount code');
+    throw new ApiError(404, 'Invalid discount code');
   }
-
-  if (discount.validTill && new Date(discount.validTill) < new Date()) {
-    throw new ApiError(400, 'Discount code has expired');
-  }
-
-  if (discount.usageLimit > 0 && discount.usageCount >= discount.usageLimit) {
-    throw new ApiError(400, 'Discount code usage limit exceeded');
-  }
-
-  const billAmount = Number(amount) || 0;
-  if (discount.minOrderAmount > 0 && billAmount < discount.minOrderAmount) {
-    throw new ApiError(400, `Minimum bill amount of ₹${discount.minOrderAmount} required to use this code`);
-  }
-
-  let calculatedDiscount = 0;
-  if (discount.discountType === 'percentage') {
-    calculatedDiscount = (billAmount * discount.value) / 100;
-    if (discount.maxDiscountAmount > 0 && calculatedDiscount > discount.maxDiscountAmount) {
-      calculatedDiscount = discount.maxDiscountAmount;
-    }
-  } else {
-    // Flat
-    calculatedDiscount = Math.min(discount.value, billAmount);
-  }
-
-  const finalAmount = Math.max(0, billAmount - calculatedDiscount);
-
+  // Same server-side pricing/verification used at payment time.
+  const discountAmount = computeDiscountAmount(discount, billAmount);
   res.json({
     valid: true,
     code: discount.code,
     discountType: discount.discountType,
     value: discount.value,
-    discountAmount: Math.round(calculatedDiscount),
+    discountAmount,
     originalAmount: billAmount,
-    finalAmount: Math.round(finalAmount),
+    finalAmount: Math.max(0, billAmount - discountAmount),
   });
 });
 
@@ -130,7 +142,13 @@ export const toggleDiscount = asyncHandler(async (req, res) => {
 
   discount.isActive = !discount.isActive;
   await discount.save();
-
-  res.json(discount);
+  await logAudit({
+    tenantId, user: req.user, action: 'discount.toggle', entityType: 'DiscountCode',
+    entityId: discount._id,
+    description: `${discount.isActive ? 'Activated' : 'Deactivated'} discount code "${discount.code}"`,
+    changes: { code: discount.code, isActive: discount.isActive },
+    ip: req.ip,
+  });
+  res.json(discountView(discount));
 });
 

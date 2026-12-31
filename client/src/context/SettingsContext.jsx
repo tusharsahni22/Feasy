@@ -40,8 +40,8 @@ export function SettingsProvider({ children }) {
     try {
       const s = await SettingsAPI.get();
       setSettings({ ...DEFAULTS, ...s });
-    } catch {
-      /* keep defaults if the API isn't reachable yet */
+    } catch (e) {
+      if (e?.status === 401 || e?.response?.status === 401) setSettings(DEFAULTS);
     } finally {
       setLoading(false);
     }

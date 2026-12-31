@@ -19,6 +19,7 @@ import Field from '../components/ui/Field.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import { Spinner } from '../components/ui/Loader.jsx';
+import ErrorState from './ErrorState.jsx';
 
 function CreateWorkspaceModal({ onClose, onCreated }) {
   const [form, setForm] = useState({
@@ -68,8 +69,8 @@ function CreateWorkspaceModal({ onClose, onCreated }) {
       }
     >
       <form onSubmit={handleSubmit} className="stack" style={{ gap: 14 }}>
-        <Field label="Business / Institute Name">
-          <input
+        <Field label="Business / Institute Name" htmlFor="fld-workspaces-1">
+          <input id="fld-workspaces-1"
             className="input"
             value={form.orgName}
             onChange={set('orgName')}
@@ -78,8 +79,8 @@ function CreateWorkspaceModal({ onClose, onCreated }) {
           />
         </Field>
 
-        <Field label="Primary Business Niche">
-          <select className="select" value={form.businessType} onChange={set('businessType')}>
+        <Field label="Primary Business Niche" htmlFor="fld-workspaces-2">
+          <select id="fld-workspaces-2" className="select" value={form.businessType} onChange={set('businessType')}>
             <option value="gym">Fitness Centre / Gym / Yoga Studio</option>
             <option value="education">Education / Coaching / Tuition</option>
             <option value="library">Library / Co-working Space</option>
@@ -88,8 +89,8 @@ function CreateWorkspaceModal({ onClose, onCreated }) {
         </Field>
 
         <div className="form-grid">
-          <Field label="Owner Full Name">
-            <input
+          <Field label="Owner Full Name" htmlFor="fld-workspaces-3">
+            <input id="fld-workspaces-3"
               className="input"
               value={form.name}
               onChange={set('name')}
@@ -97,8 +98,8 @@ function CreateWorkspaceModal({ onClose, onCreated }) {
               required
             />
           </Field>
-          <Field label="Owner Phone">
-            <input
+          <Field label="Owner Phone" htmlFor="fld-workspaces-4">
+            <input id="fld-workspaces-4"
               className="input"
               value={form.phone}
               onChange={set('phone')}
@@ -107,8 +108,8 @@ function CreateWorkspaceModal({ onClose, onCreated }) {
           </Field>
         </div>
 
-        <Field label="Owner Login Email">
-          <input
+        <Field label="Owner Login Email" htmlFor="fld-workspaces-5">
+          <input id="fld-workspaces-5"
             type="email"
             className="input"
             value={form.email}
@@ -118,8 +119,8 @@ function CreateWorkspaceModal({ onClose, onCreated }) {
           />
         </Field>
 
-        <Field label="Initial Temporary Password">
-          <input
+        <Field label="Initial Temporary Password" htmlFor="fld-workspaces-6">
+          <input id="fld-workspaces-6"
             type="password"
             className="input"
             value={form.password}
@@ -137,16 +138,19 @@ export default function Workspaces() {
   const { user, tenant: currentTenant, logout } = useAuth();
   const [workspaces, setWorkspaces] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
   async function loadWorkspaces() {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await WorkspacesAPI.list();
       setWorkspaces(data);
     } catch (err) {
+      setLoadError(err);
       toast.error(err.message || 'Failed to load workspaces');
     } finally {
       setLoading(false);
@@ -208,6 +212,8 @@ export default function Workspaces() {
       >
         {loading ? (
           <Spinner />
+        ) : loadError ? (
+          <ErrorState title="Workspaces couldn’t load" error={loadError} onRetry={loadWorkspaces} />
         ) : workspaces.length === 0 ? (
           <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-dim)' }}>
             No workspaces found.
@@ -241,12 +247,12 @@ export default function Workspaces() {
                           slug: {ws.slug}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Niche / Type">
                         <span className="tag-pill" style={{ textTransform: 'capitalize' }}>
                           {ws.businessType}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Primary Owner">
                         {ws.owner ? (
                           <div>
                             <div style={{ fontWeight: 500 }}>{ws.owner.name}</div>
@@ -258,8 +264,8 @@ export default function Workspaces() {
                           <span style={{ color: 'var(--text-faint)' }}>—</span>
                         )}
                       </td>
-                      <td className="right num">{ws.stats?.members ?? 0}</td>
-                      <td className="right num">{ws.stats?.plans ?? 0}</td>
+                      <td className="right num" data-label="Members">{ws.stats?.members ?? 0}</td>
+                      <td className="right num" data-label="Plans">{ws.stats?.plans ?? 0}</td>
                       <td className="cell-actions">
                         <div className="row-actions">
                           <Button

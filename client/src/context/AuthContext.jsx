@@ -21,10 +21,14 @@ export function AuthProvider({ children }) {
       const data = await AuthAPI.me();
       setUser(data.user);
       setTenant(data.tenant);
-    } catch {
-      localStorage.removeItem('feasy_token');
-      setUser(null);
-      setTenant(null);
+    } catch (e) {
+      // Only an auth rejection ends the session; offline/timeout keeps it.
+      if (e?.status === 401 || e?.response?.status === 401) {
+        localStorage.removeItem('feasy_token');
+        setToken(null);
+        setUser(null);
+        setTenant(null);
+      }
     } finally {
       setLoading(false);
     }

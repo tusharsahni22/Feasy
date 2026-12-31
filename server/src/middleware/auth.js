@@ -22,15 +22,24 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
     throw new ApiError(401, 'Invalid or expired authentication token');
   }
 
+  if (decoded.type === 'member' || !decoded.userId) {
+    throw new ApiError(401, 'Staff login required');
+  }
   const user = await User.findById(decoded.userId).populate('tenantId');
   if (!user || user.status !== 'active') {
     throw new ApiError(401, 'User account not found or deactivated');
   }
+  // Password change/reset bumps tokenVersion, revoking older JWTs.
+  // Legacy tokens without tv count as version 0.
+  if ((decoded.tv || 0) !== (user.tokenVersion || 0)) {
+    throw new ApiError(401, 'Session expired. Please login again.');
+  }
 
-  if (!user.tenantId || user.tenantId.status !== 'active') {
+  if (!user.tenantId || !['active', 'trial'].includes(user.tenantId.status)) {
     throw new ApiError(403, 'Workspace suspended or inactive');
   }
 
+  res.setHeader('Cache-Control', 'no-store');
   req.user = user;
   req.tenant = user.tenantId;
   req.tenantId = user.tenantId._id;
@@ -50,7 +59,11 @@ export const optionalAuth = asyncHandler(async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, env.jwtSecret);
     const user = await User.findById(decoded.userId).populate('tenantId');
-    if (user && user.status === 'active') {
+    if (
+      user && user.status === 'active' &&
+      (decoded.tv || 0) === (user.tokenVersion || 0) &&
+      ['active', 'trial'].includes(user.tenantId?.status)
+    ) {
       req.user = user;
       req.tenant = user.tenantId;
       req.tenantId = user.tenantId?._id;
@@ -70,7 +83,7 @@ export const requireRoles = (roles = []) => {
     if (!req.user) {
       throw new ApiError(401, 'Authentication required');
     }
-    if (!roles.includes(req.user.role)) {
+    if (!req.user.isSuperAdmin && !roles.includes(req.user.role)) {
       throw new ApiError(403, `Access denied: requires ${roles.join(' or ')} role`);
     }
     next();

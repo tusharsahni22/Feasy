@@ -92,3 +92,7 @@ export const DietAPI = {
   bulkSend: (body) => api.post('/diet/bulk-send', body).then((r) => r.data),
 };
 
+
+export const MemberPinAPI = {
+  setPin: (id, pin) => api.put(`/students/${id}/member-pin`, { pin }).then((r) => r.data),
+};

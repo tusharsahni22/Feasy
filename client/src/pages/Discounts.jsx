@@ -8,12 +8,15 @@ import Field from '../components/ui/Field.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import { DiscountsAPI } from '../api/endpoints.js';
 import { useSettings } from '../context/SettingsContext.jsx';
-import { formatDate } from '../lib/format.js';
+import { formatDate, symbolFor } from '../lib/format.js';
+import ErrorState from './ErrorState.jsx';
 
 export default function Discounts() {
-  const { money } = useSettings();
+  const { money, currency } = useSettings();
+  const cur = symbolFor(currency).trim();
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -33,11 +36,12 @@ export default function Discounts() {
 
   async function loadCoupons() {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await DiscountsAPI.list();
       setCoupons(data || []);
-    } catch {
-      // ignore
+    } catch (err) {
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -98,6 +102,8 @@ export default function Discounts() {
           <div style={{ padding: 24, textAlign: 'center' }}>
             <div className="spinner" />
           </div>
+        ) : loadError ? (
+          <ErrorState title="Coupons couldn’t load" error={loadError} onRetry={loadCoupons} />
         ) : coupons.length === 0 ? (
           <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-dim)' }}>
             No discount codes created yet. Click &quot;New coupon&quot; to offer promotions!
@@ -132,23 +138,23 @@ export default function Discounts() {
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Discount">
                       <Badge tone={c.discountType === 'percentage' ? 'sky' : 'emerald'}>
                         {c.discountType === 'percentage' ? `${c.value}% OFF` : `${money(c.value)} OFF`}
                       </Badge>
                     </td>
-                    <td>{c.minOrderAmount > 0 ? money(c.minOrderAmount) : 'None'}</td>
-                    <td>{c.maxDiscountAmount > 0 ? money(c.maxDiscountAmount) : 'No cap'}</td>
-                    <td>
+                    <td data-label="Min Order">{c.minOrderAmount > 0 ? money(c.minOrderAmount) : 'None'}</td>
+                    <td data-label="Max Cap">{c.maxDiscountAmount > 0 ? money(c.maxDiscountAmount) : 'No cap'}</td>
+                    <td data-label="Times Used">
                       {c.usageCount}
                       {c.usageLimit > 0 ? ` / ${c.usageLimit}` : ' (Unlimited)'}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <Badge tone={c.isActive ? 'emerald' : 'neutral'}>
                         {c.isActive ? 'Active' : 'Disabled'}
                       </Badge>
                     </td>
-                    <td className="right">
+                    <td className="right cell-actions">
                       <Button
                         variant="subtle"
                         size="sm"
@@ -181,8 +187,8 @@ export default function Discounts() {
           }
         >
           <div className="form-grid">
-            <Field label="Coupon Code" className="full">
-              <input
+            <Field label="Coupon Code" className="full" htmlFor="fld-discounts-1">
+              <input id="fld-discounts-1"
                 className="input"
                 style={{ textTransform: 'uppercase', fontFamily: 'monospace' }}
                 placeholder="e.g. SUMMER50 or DIWALI"
@@ -191,19 +197,19 @@ export default function Discounts() {
               />
             </Field>
 
-            <Field label="Discount Type">
-              <select
+            <Field label="Discount Type" htmlFor="fld-discounts-2">
+              <select id="fld-discounts-2"
                 className="select"
                 value={form.discountType}
                 onChange={(e) => setForm({ ...form, discountType: e.target.value })}
               >
                 <option value="percentage">Percentage (% off)</option>
-                <option value="flat">Flat Amount (₹ off)</option>
+                <option value="flat">Flat Amount ({cur} off)</option>
               </select>
             </Field>
 
-            <Field label="Discount Value">
-              <input
+            <Field label="Discount Value" htmlFor="fld-discounts-3">
+              <input id="fld-discounts-3"
                 type="number"
                 className="input"
                 value={form.value}
@@ -212,8 +218,8 @@ export default function Discounts() {
               />
             </Field>
 
-            <Field label="Minimum Bill Amount (₹)">
-              <input
+            <Field label={`Minimum Bill Amount (${cur})`} htmlFor="fld-discounts-4">
+              <input id="fld-discounts-4"
                 type="number"
                 className="input"
                 value={form.minOrderAmount}
@@ -222,8 +228,8 @@ export default function Discounts() {
               />
             </Field>
 
-            <Field label="Max Discount Cap (₹)" hint="0 for unlimited">
-              <input
+            <Field label={`Max Discount Cap (${cur})`} hint="0 for unlimited" htmlFor="fld-discounts-5">
+              <input id="fld-discounts-5"
                 type="number"
                 className="input"
                 value={form.maxDiscountAmount}
@@ -232,8 +238,8 @@ export default function Discounts() {
               />
             </Field>
 
-            <Field label="Description (optional)" className="full">
-              <input
+            <Field label="Description (optional)" className="full" htmlFor="fld-discounts-6">
+              <input id="fld-discounts-6"
                 className="input"
                 placeholder="e.g. Summer fitness camp discount"
                 value={form.description}

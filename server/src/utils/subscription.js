@@ -1,3 +1,5 @@
+import { businessDateString, diffDateStrings, istParts, istToDate, todayString } from './dates.js';
+
 /** Number of months covered by each subscription plan. */
 export const PLAN_MONTHS = {
   monthly: 1,
@@ -17,15 +19,19 @@ export function planToMonths(plan) {
   return PLAN_MONTHS[plan] ?? 1;
 }
 
-/** Return a new Date `months` after `date` (does not mutate input). Preserves day of month (or anchors to anchorDay if supplied). */
+/**
+ * Return a new Date `months` after `date` (does not mutate input), computed
+ * on the IST calendar. Preserves IST day-of-month (or anchors to anchorDay
+ * if supplied) and IST time-of-day.
+ */
 export function addMonths(date, months, anchorDay) {
-  const d = new Date(date);
-  const targetDay = anchorDay ?? d.getDate();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + months);
-  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  d.setDate(Math.min(targetDay, maxDay));
-  return d;
+  const p = istParts(date);
+  const targetDay = anchorDay ?? p.day;
+  const total = p.year * 12 + (p.month - 1) + months;
+  const year = Math.floor(total / 12);
+  const month = (total % 12) + 1;
+  const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return istToDate(year, month, Math.min(targetDay, maxDay), p.hour, p.minute, p.second);
 }
 
 /** End date for a subscription starting at `startDate` on the given `plan`. */
@@ -34,15 +40,18 @@ export function computeEndDate(startDate, plan) {
 }
 
 /**
- * Whole days remaining until `endDate` (calendar days between today and end date).
- * 0 = expires today, negative = expired.
+ * Whole IST calendar days remaining until `endDate`.
+ * 0 = expires today (still valid through end of today IST), negative = expired.
  */
 export function remainingDays(endDate, from = new Date()) {
   if (!endDate) return null;
-  const target = new Date(endDate);
-  const fromMidnight = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-  const targetMidnight = new Date(target.getFullYear(), target.getMonth(), target.getDate());
-  return Math.round((targetMidnight.getTime() - fromMidnight.getTime()) / (1000 * 60 * 60 * 24));
+  return diffDateStrings(businessDateString(from), businessDateString(endDate));
+}
+
+/** True when the subscription end date is before today (IST calendar). */
+export function isExpired(endDate) {
+  if (!endDate) return false;
+  return businessDateString(endDate) < todayString();
 }
 
 /** Bucket a subscription into active / expiring / expired. */

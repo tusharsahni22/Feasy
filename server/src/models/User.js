@@ -27,6 +27,8 @@ const userSchema = new mongoose.Schema(
       enum: ['active', 'inactive'],
       default: 'active',
     },
+    // Bumped on password change/reset to revoke all outstanding JWTs.
+    tokenVersion: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

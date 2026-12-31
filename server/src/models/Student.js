@@ -16,6 +16,7 @@ const studentSchema = new mongoose.Schema(
     },
     name: { type: String, required: true, trim: true },
     parentName: { type: String, required: true, trim: true },
+    emergencyContact: { type: String, trim: true, default: '' },
     // Stored as entered; normalised to E.164-ish only when messaging.
     parentPhone: { type: String, required: true, trim: true },
     gender: { type: String, enum: ['male', 'female', 'other'], default: 'other' },
@@ -55,6 +56,22 @@ const studentSchema = new mongoose.Schema(
       index: true,
     },
 
+    // Member login (PIN + remembered devices). PIN stored only as bcrypt hash.
+    memberPinHash: { type: String, default: '', select: false },
+    // Bumped to revoke all member JWTs at once (e.g. staff PIN reset).
+    // Individual logout/PIN-change revocation works via the device check.
+    memberSessionVersion: { type: Number, default: 0 },
+    memberPinSetAt: { type: Date },
+    memberDevices: [
+      {
+        tokenHash: { type: String, required: true },
+        createdAt: { type: Date, default: Date.now },
+        lastUsedAt: { type: Date, default: Date.now },
+        expiresAt: { type: Date, required: true },
+        userAgent: { type: String, default: '' },
+      },
+    ],
+
     // Diet / Workout Plan
     dietPlan: {
       title: { type: String, trim: true, default: '' },
@@ -71,5 +88,19 @@ const studentSchema = new mongoose.Schema(
 studentSchema.index({ name: 1 });
 studentSchema.index({ subscriptionEnd: 1 });
 studentSchema.index({ tenantId: 1, barcode: 1 });
+// Unique member ID per tenant, case-insensitive. Verified no duplicates in
+// dev DB before adding; partial so members without a barcode don't collide.
+// (Mobile cannot be unique: siblings legitimately share a parent phone —
+// duplicate mobiles are rejected on create/update and ambiguous phone
+// logins fail generically instead of picking the wrong member.)
+studentSchema.index(
+  { tenantId: 1, barcode: 1 },
+  {
+    name: 'tenant_barcode_unique_ci',
+    unique: true,
+    collation: { locale: 'en', strength: 2 },
+    partialFilterExpression: { barcode: { $type: 'string', $gt: '' } },
+  }
+);
 
 export default mongoose.model('Student', studentSchema);

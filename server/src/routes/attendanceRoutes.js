@@ -7,21 +7,30 @@ import {
   updateCheckOut,
   getTenantCheckInInfo,
   selfCheckIn,
+  getDeskToken,
+  getGymQr,
+  setGymLocation,
+  getAttendanceSummary,
 } from '../controllers/attendanceController.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRoles } from '../middleware/auth.js';
 
 const router = Router();
 
-// Public routes (Students scan desk QR without employee login)
+// Public routes (desk QR landing; check-in requires member PIN)
 router.get('/public/info/:slug', getTenantCheckInInfo);
 router.post('/public/checkin/:slug', selfCheckIn);
 
-// Protected routes (Requires workspace login)
-router.post('/scan', requireAuth, scanAttendance);
+// Protected routes (workspace login; writes owner/admin/staff, not readonly)
+const canWriteAttendance = requireRoles(['owner', 'admin', 'staff']);
+router.get('/desk-token', requireAuth, canWriteAttendance, getDeskToken);
+// Printed gym-QR payload + GPS coordinates: owner/admin only.
+router.get('/gym-qr', requireAuth, requireRoles(['owner', 'admin']), getGymQr);
+router.get('/summary', requireAuth, getAttendanceSummary);
+router.put('/gym-location', requireAuth, requireRoles(['owner', 'admin']), setGymLocation);
+router.post('/scan', requireAuth, canWriteAttendance, scanAttendance);
 router.get('/', requireAuth, getAttendance);
-router.post('/manual', requireAuth, manualAttendance);
-router.post('/bulk', requireAuth, bulkAttendance);
-router.patch('/:id/checkout', requireAuth, updateCheckOut);
+router.post('/manual', requireAuth, canWriteAttendance, manualAttendance);
+router.post('/bulk', requireAuth, canWriteAttendance, bulkAttendance);
+router.patch('/:id/checkout', requireAuth, canWriteAttendance, updateCheckOut);
 
 export default router;
-

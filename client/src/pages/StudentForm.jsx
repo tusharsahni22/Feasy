@@ -11,15 +11,18 @@ import Field from '../components/ui/Field.jsx';
 import { Loading } from '../components/ui/Loader.jsx';
 import { PLAN_OPTIONS, PLAN_MONTHS } from '../lib/constants.js';
 import { toDateInput, formatDate } from '../lib/format.js';
+import ErrorState from './ErrorState.jsx';
 
-/** Local mirror of the server's month-add logic, for the end-date preview. */
+/* Mirror of the server's month-add for the end-date preview. Computed in
+   UTC from the yyyy-mm-dd input so the preview is the same IST date on any
+   device timezone. */
 function addMonths(date, n, anchorDay) {
   const d = new Date(date);
-  const targetDay = anchorDay ?? d.getDate();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + n);
-  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  d.setDate(Math.min(targetDay, maxDay));
+  const targetDay = anchorDay ?? d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  const maxDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(targetDay, maxDay));
   return d;
 }
 
@@ -45,9 +48,9 @@ export default function StudentForm() {
   const navigate = useNavigate();
   const { money, labels } = useSettings();
 
-  const { data: classes, loading: loadingClasses } = useApi(() => ClassesAPI.list(), []);
-  const { data: subjects, loading: loadingSubjects } = useApi(() => SubjectsAPI.list(), []);
-  const { data: existing, loading: loadingStudent } = useApi(
+  const { data: classes, loading: loadingClasses, error: classesError, refetch: refetchClasses } = useApi(() => ClassesAPI.list(), []);
+  const { data: subjects, loading: loadingSubjects, error: subjectsError, refetch: refetchSubjects } = useApi(() => SubjectsAPI.list(), []);
+  const { data: existing, loading: loadingStudent, error: studentError, refetch: refetchStudent } = useApi(
     () => (isEdit ? StudentsAPI.get(id) : Promise.resolve(null)),
     [id]
   );
@@ -103,9 +106,9 @@ export default function StudentForm() {
   }, [classes, subjects, form.classPlan, chosen]);
 
   const endPreview = useMemo(() => {
-    if (form.subscriptionEnd) return new Date(form.subscriptionEnd);
+    if (form.subscriptionEnd) return new Date(`${form.subscriptionEnd}T12:00:00Z`);
     if (!form.subscriptionStart) return null;
-    return addMonths(new Date(form.subscriptionStart), PLAN_MONTHS[form.plan] || 1);
+    return addMonths(new Date(`${form.subscriptionStart}T12:00:00Z`), PLAN_MONTHS[form.plan] || 1);
   }, [form.subscriptionEnd, form.subscriptionStart, form.plan]);
 
   // Lookups for rendering the selected-subject chips (which span all classes).
@@ -158,12 +161,32 @@ export default function StudentForm() {
       toast.success(isEdit ? `${labels.memberSingular} updated` : `${saved.name} enrolled`);
       navigate(`/students/${saved._id}`);
     } catch (err) {
-      toast.error(err.message || `Could not save ${labels.memberSingular.toLowerCase()}`);
+      const msg = err.message || '';
+      // Shared/sibling mobile: explain the one-number-per-member rule
+      // instead of surfacing a bare duplicate-key style error.
+      if (/phone|mobile/i.test(msg) && /already|duplicate|exists|in use|taken/i.test(msg)) {
+        toast.error(
+          'That mobile number is already used by another member. Each member needs their own number for member login, so siblings cannot share one — enter a different number for this member.'
+        );
+      } else {
+        toast.error(msg || `Could not save ${labels.memberSingular.toLowerCase()}`);
+      }
     } finally {
       setSaving(false);
     }
   }
 
+  const loadError = classesError || subjectsError || (isEdit ? studentError : null);
+  if (loadError) {
+    return (
+      <ErrorState title="Form couldn’t load" error={loadError}
+        onRetry={() => {
+          refetchClasses().catch(() => {});
+          refetchSubjects().catch(() => {});
+          if (isEdit) refetchStudent().catch(() => {});
+        }} />
+    );
+  }
   if (loadingClasses || loadingSubjects || (isEdit && loadingStudent)) {
     return <Loading label="Loading form…" />;
   }
@@ -196,47 +219,47 @@ export default function StudentForm() {
         <div className="stack">
           <Card title={`${labels.memberSingular} & ${labels.contactPersonLabel}`}>
             <div className="form-grid">
-              <Field label={`${labels.memberSingular} name`} error={errors.name} className="full">
-                <input
+              <Field label={`${labels.memberSingular} name`} error={errors.name} className="full" htmlFor="fld-studentform-1">
+                <input id="fld-studentform-1"
                   className="input"
                   value={form.name}
                   onChange={set('name')}
                   placeholder="e.g. Alex Morgan"
                 />
               </Field>
-              <Field label={labels.contactPersonLabel} error={errors.parentName}>
-                <input
+              <Field label={labels.contactPersonLabel} error={errors.parentName} htmlFor="fld-studentform-2">
+                <input id="fld-studentform-2"
                   className="input"
                   value={form.parentName}
                   onChange={set('parentName')}
                   placeholder="e.g. Guardian / Contact Person"
                 />
               </Field>
-              <Field label="Contact number" error={errors.parentPhone} hint="Used for reminders">
-                <input
+              <Field label="Contact number" error={errors.parentPhone} hint="Used for reminders and member login — must be unique per member (siblings need separate numbers)" htmlFor="fld-studentform-3">
+                <input id="fld-studentform-3"
                   className="input"
                   value={form.parentPhone}
                   onChange={set('parentPhone')}
                   placeholder="10-digit mobile"
                 />
               </Field>
-              <Field label="Gender (optional)">
-                <select className="select" value={form.gender} onChange={set('gender')}>
+              <Field label="Gender (optional)" htmlFor="fld-studentform-4">
+                <select id="fld-studentform-4" className="select" value={form.gender} onChange={set('gender')}>
                   <option value="">Prefer not to say</option>
                   <option value="male">Male</option>
                   <option value="female">Female</option>
                   <option value="other">Other</option>
                 </select>
               </Field>
-              <Field label="Status">
-                <select className="select" value={form.status} onChange={set('status')}>
+              <Field label="Status" htmlFor="fld-studentform-5">
+                <select id="fld-studentform-5" className="select" value={form.status} onChange={set('status')}>
                   <option value="active">Active</option>
                   <option value="paused">On leave / break (Paused)</option>
                   <option value="inactive">Inactive</option>
                 </select>
               </Field>
-              <Field label="Blood Group">
-                <select className="select" value={form.bloodGroup} onChange={set('bloodGroup')}>
+              <Field label="Blood Group" htmlFor="fld-studentform-6">
+                <select id="fld-studentform-6" className="select" value={form.bloodGroup} onChange={set('bloodGroup')}>
                   <option value="Unknown">Unknown / Not Disclosed</option>
                   <option value="A+">A+</option>
                   <option value="A-">A-</option>
@@ -248,16 +271,16 @@ export default function StudentForm() {
                   <option value="O-">O-</option>
                 </select>
               </Field>
-              <Field label="Shift / Batch Timing">
-                <input
+              <Field label="Shift / Batch Timing" htmlFor="fld-studentform-7">
+                <input id="fld-studentform-7"
                   className="input"
                   value={form.shiftTiming}
                   onChange={set('shiftTiming')}
                   placeholder="e.g. Morning (06:00 AM - 10:00 AM)"
                 />
               </Field>
-              <Field label="Barcode / Member ID Code" hint="Leave empty to auto-generate">
-                <input
+              <Field label="Barcode / Member ID Code" hint="Leave empty to auto-generate" htmlFor="fld-studentform-8">
+                <input id="fld-studentform-8"
                   className="input"
                   value={form.barcode}
                   onChange={set('barcode')}
@@ -268,8 +291,8 @@ export default function StudentForm() {
           </Card>
 
           <Card title={`${labels.categorySingular} & ${labels.itemPlural}`} subtitle={`Base ${labels.feeLabel.toLowerCase()} comes from the ${labels.categorySingular.toLowerCase()}; each ${labels.itemSingular.toLowerCase()} adds on`}>
-            <Field label={labels.categorySingular} error={errors.classPlan}>
-              <select className="select" value={form.classPlan} onChange={set('classPlan')}>
+            <Field label={labels.categorySingular} error={errors.classPlan} htmlFor="fld-studentform-9">
+              <select id="fld-studentform-9" className="select" value={form.classPlan} onChange={set('classPlan')}>
                 <option value="">Select a {labels.categorySingular.toLowerCase()}…</option>
                 {(classes || []).map((c) => (
                   <option key={c._id} value={c._id}>
@@ -320,8 +343,9 @@ export default function StudentForm() {
                   {/* Class filter — defaults to the student's class; switch it to
                       add subjects from any other class too. */}
                   <div className="subject-filter">
-                    <span>Showing ${labels.itemPlural.toLowerCase()} for</span>
+                    <span>Showing {labels.itemPlural.toLowerCase()} for</span>
                     <select
+                      aria-label={`Showing ${labels.itemPlural.toLowerCase()} for`}
                       className="select"
                       value={subjectClassFilter}
                       onChange={(e) => setSubjectClassFilter(e.target.value)}
@@ -380,8 +404,8 @@ export default function StudentForm() {
 
           <Card title={labels.subscriptionLabel}>
             <div className="form-grid">
-              <Field label="Plan">
-                <select className="select" value={form.plan} onChange={set('plan')}>
+              <Field label="Plan" htmlFor="fld-studentform-10">
+                <select id="fld-studentform-10" className="select" value={form.plan} onChange={set('plan')}>
                   {PLAN_OPTIONS.map((p) => (
                     <option key={p.value} value={p.value}>
                       {p.label} ({p.months} mo)
@@ -389,24 +413,24 @@ export default function StudentForm() {
                   ))}
                 </select>
               </Field>
-              <Field label="Start date">
-                <input
+              <Field label="Start date" htmlFor="fld-studentform-11">
+                <input id="fld-studentform-11"
                   type="date"
                   className="input"
                   value={form.subscriptionStart}
                   onChange={set('subscriptionStart')}
                 />
               </Field>
-              <Field label="Renews on" hint={isEdit ? 'Current renewal date (can be corrected)' : 'Auto-calculated if left blank'}>
-                <input
+              <Field label="Renews on" hint={isEdit ? 'Current renewal date (can be corrected)' : 'Auto-calculated if left blank'} htmlFor="fld-studentform-12">
+                <input id="fld-studentform-12"
                   type="date"
                   className="input"
                   value={form.subscriptionEnd}
                   onChange={set('subscriptionEnd')}
                 />
               </Field>
-              <Field label="Notes (optional)" className="full">
-                <textarea
+              <Field label="Notes (optional)" className="full" htmlFor="fld-studentform-13">
+                <textarea id="fld-studentform-13"
                   className="textarea"
                   value={form.notes}
                   onChange={set('notes')}
@@ -453,6 +477,11 @@ export default function StudentForm() {
             </div>
           </div>
 
+          {!isEdit && (
+            <p style={{ fontSize: 12.5, color: 'var(--text-faint)', margin: '14px 0 0' }}>
+              Enrolling does not record a payment — collect the first {labels.feeLabel.toLowerCase()} from the member profile after saving.
+            </p>
+          )}
           <Button
             type="submit"
             variant="primary"
