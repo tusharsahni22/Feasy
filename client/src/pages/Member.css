@@ -645,3 +645,11 @@ html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
 .mapp .member-card .dates>div{min-width:0}
 .mapp .member-card .dates .val{font-size:13.5px;line-height:1.35;white-space:normal;overflow-wrap:break-word}
 @media(max-width:380px){.mapp .member-card .dates{grid-template-columns:1fr 1fr}.mapp .member-card .dates>div:last-child{grid-column:1/-1}}
+
+/* Digital ID: balanced columns, no squeezed left side */
+.mapp .digital-id .row{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px;align-items:start}
+.mapp .digital-id .row>div{min-width:0}
+.mapp .digital-id-side{margin-left:0;text-align:right}
+.mapp .digital-id-side .val{font-size:13.5px;line-height:1.35;white-space:normal;overflow-wrap:break-word}
+.mapp .digital-id .pill{white-space:nowrap}
+@media(max-width:360px){.mapp .digital-id .row{grid-template-columns:1fr}.mapp .digital-id-side{text-align:left}}
