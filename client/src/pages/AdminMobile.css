@@ -615,12 +615,12 @@
   color:var(--text);
 }
 .aapp h1,.aapp h2,.aapp h3{font-family:"Inter",-apple-system,system-ui,sans-serif;letter-spacing:-.02em}
-.aapp .screen{padding:16px 16px calc(128px + env(safe-area-inset-bottom,0px))}
+.aapp .screen{padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(128px + env(safe-area-inset-bottom,0px))}
 .aapp .small{font-size:13px}
 .aapp .muted{color:var(--muted)}
 /* Sticky glass header */
 .aapp .head,.aapp .backrow{
-  position:sticky;top:8px;z-index:25;display:flex;align-items:center;gap:12px;
+  position:sticky;top:calc(8px + env(safe-area-inset-top,0px));z-index:25;display:flex;align-items:center;gap:12px;
   padding:12px 16px;margin:0 0 16px;border-radius:24px;
   background:var(--v2-glass);border:1px solid var(--line);
   backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);
@@ -696,7 +696,8 @@
 .aapp .lockbadge{background:rgba(240,161,60,.16);border-color:rgba(240,161,60,.45);color:var(--amber);font-size:13px}
 /* Floating glass bottom nav + centre FAB */
 .aapp .nav{
-  left:16px;right:16px;bottom:max(16px,env(safe-area-inset-bottom,0px));height:72px;
+  left:50%;right:auto;transform:translateX(-50%);width:calc(min(430px,100vw) - 32px);box-sizing:border-box;
+  bottom:max(16px,env(safe-area-inset-bottom,0px));height:72px;
   border-radius:32px;background:var(--v2-glass-nav);border:1px solid var(--line);
   backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);
   box-shadow:var(--v2-shadow),inset 0 1px 0 rgba(255,255,255,.10);padding:8px;z-index:30;
@@ -756,6 +757,6 @@
   .aapp .screen{padding:24px 32px calc(128px + env(safe-area-inset-bottom,0px))}
   .aapp .pagehead h2{font-size:32px}
   .aapp .nav{width:min(720px,calc(100vw - 32px));left:50%;right:auto;transform:translateX(-50%)}
-  .aapp .head,.aapp .backrow{top:16px}
+  .aapp .head,.aapp .backrow{top:calc(16px + env(safe-area-inset-top,0px))}
   .aapp .appearance-seg{max-width:480px}
 }
