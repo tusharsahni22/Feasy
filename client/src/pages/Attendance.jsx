@@ -865,19 +865,6 @@ export default function Attendance() {
                   3. Enter phone number to record your in/out time!
                 </div>
 
-                <div
-                  style={{
-                    background: '#f3f4f6',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    color: '#4b5563',
-                    wordBreak: 'break-all',
-                  }}
-                >
-                  Direct link: {checkInUrl}
-                </div>
               </div>
             );
           })()}
