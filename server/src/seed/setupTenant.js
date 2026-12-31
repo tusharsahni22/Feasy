@@ -17,6 +17,7 @@ async function setup() {
       name: 'Feasy Fitness & Sports',
       slug: 'feasy-main',
       businessType: 'gym',
+      isPlatform: true,
     });
     console.log('✔ Created default tenant:', tenant._id);
   } else {
