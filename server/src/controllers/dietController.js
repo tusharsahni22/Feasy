@@ -6,6 +6,7 @@ import { getSettingsForTenant } from '../services/settingsService.js';
 import { recordAudit } from '../services/auditService.js';
 import { esc } from '../utils/memberSecurity.js';
 import { decorateStudent } from '../utils/decorate.js';
+import { assertFeature } from '../middleware/requireFeature.js';
 
 /** Diet PDF links are rendered as anchors for members: https only. */
 function cleanPdfUrl(url) {
@@ -140,6 +141,7 @@ export const sendDietPlan = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { channel = 'whatsapp' } = req.body;
   const tenantId = req.tenantId;
+  if (channel === 'whatsapp' && !req.user?.isSuperAdmin) assertFeature(req.tenant, 'whatsapp');
 
   const student = await Student.findOne({ _id: id, tenantId });
   if (!student) {
@@ -203,6 +205,7 @@ export const sendDietPlan = asyncHandler(async (req, res) => {
 export const bulkSendDiet = asyncHandler(async (req, res) => {
   const { channel = 'whatsapp', studentIds } = req.body;
   const tenantId = req.tenantId;
+  if (channel === 'whatsapp' && !req.user?.isSuperAdmin) assertFeature(req.tenant, 'whatsapp');
 
   const filter = { tenantId, 'dietPlan.details': { $exists: true, $ne: '' } };
   if (Array.isArray(studentIds) && studentIds.length > 0) {

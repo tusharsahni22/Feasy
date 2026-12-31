@@ -416,6 +416,20 @@ export default function AdminMobile() {
   const canOwnerAdmin = can('owner', 'admin');
   const canDiet = can('owner', 'admin', 'staff');
   const canRemind = can('owner', 'admin', 'staff');
+  /* Plan feature gating: plan features on by default, super-admin may
+     unlock out-of-plan features; locked modules show upgrade sheet. */
+  const SUB_FEATURE = {
+    enquiries: ['enquiries', 'Enquiries', 'Growth'], notices: ['notices', 'Notices', 'Growth'],
+    deskqr: ['qrAttendance', 'QR attendance', 'Growth'], discounts: ['discounts', 'Discounts', 'Pro'],
+    diet: ['diet', 'Diet plans', 'Pro'], reminders: ['reminders', 'Reminders', 'Pro'],
+    landing: ['landing', 'Landing page', 'Starter'], audit: ['audit', 'Audit logs', 'Pro'],
+    reports: ['reports', 'Reports', 'Growth'],
+  };
+  const lockedSub = (key) => {
+    const meta = SUB_FEATURE[key];
+    if (!meta || isSuperAdmin || !tenant?.features) return null;
+    return tenant.features[meta[0]] ? null : meta;
+  };
   const readOnlyNote = (what) => (
     <p className="small muted" style={{ lineHeight: 1.6, margin: '12px 2px' }}>
       Your {role || 'staff'} role can view {what} but not change them.
@@ -423,6 +437,7 @@ export default function AdminMobile() {
   );
 
   const [tab, setTab] = useState(() => parseAdminHash().tab);
+  const [planBilling, setPlanBilling] = useState('monthly');
   const [sub, setSub] = useState(() => parseAdminHash().sub);
   const [sheet, setSheet] = useState(null);
   const sheetLockedRef = useRef(false);
@@ -446,6 +461,8 @@ export default function AdminMobile() {
     if (parseAdminHash().tab !== name || parseAdminHash().sub) window.location.hash = `#/${name}`;
   };
   const openSub = (key) => {
+    const locked = lockedSub(key);
+    if (locked) { setSheet({ kind: 'upgrade', feature: locked[0], label: locked[1], plan: locked[2] }); return; }
     setSub(key); setTab('more'); scrollTop();
     if (parseAdminHash().sub !== key) window.location.hash = `#/more/${key}`;
   };
@@ -1545,8 +1562,10 @@ export default function AdminMobile() {
           <p>All Feasy admin modules for {gymName}</p></div>
         <div className="tiles">
           {modules.map(([key, icon, acc, title, subText, badge]) => (
-            <button key={key} type="button" className="tile" onClick={() => openSub(key)}>
-              {badge ? <span className="badge">{badge}</span> : null}
+            <button key={key} type="button" className={`tile ${lockedSub(key) ? 'tile-locked' : ''}`} onClick={() => openSub(key)}>
+              {lockedSub(key)
+                ? <span className="lockbadge"><Ic n="lock" s={13} /> {lockedSub(key)[2]}</span>
+                : badge ? <span className="badge">{badge}</span> : null}
               <span className={`ic ${acc}`}><Ic n={icon} /></span>
               <b>{title}</b><span>{subText}</span>
             </button>
@@ -1557,7 +1576,8 @@ export default function AdminMobile() {
               <b>Register Workspace</b><span>Provision a new client gym</span>
             </button>
           )}
-          <button type="button" className="tile" onClick={() => openSub('reports')}>
+          <button type="button" className={`tile ${lockedSub('reports') ? 'tile-locked' : ''}`} onClick={() => openSub('reports')}>
+            {lockedSub('reports') && <span className="lockbadge"><Ic n="lock" s={13} /> {lockedSub('reports')[2]}</span>}
             <span className="ic a-sky"><Ic n="chart" /></span>
             <b>Reports</b><span>Collections &amp; growth</span>
           </button>
@@ -2454,6 +2474,67 @@ export default function AdminMobile() {
                 </span>
               </div>
             )}
+            <div className="sec"><h3>Available plans</h3></div>
+            <div className="myplan-billing" role="group" aria-label="Billing period">
+              <button type="button" className={planBilling === 'monthly' ? 'on' : ''}
+                onClick={() => setPlanBilling('monthly')}>Monthly</button>
+              <button type="button" className={planBilling === 'yearly' ? 'on' : ''}
+                onClick={() => setPlanBilling('yearly')}>Yearly · 2 months free</button>
+            </div>
+            <div className="myplan-plans">
+              {(p.availablePlans || []).map((pl, idx, all) => {
+                const curIdx = all.findIndex((x) => x.id === p.plan);
+                const isCur = pl.id === p.plan;
+                const isUp = idx > curIdx;
+                const price = planBilling === 'yearly' ? (pl.yearlyPrice ?? pl.priceYearly) : (pl.price ?? pl.priceMonthly);
+                const featSet = new Set(pl.features || []);
+                const upMsg = `Hi, I want to ${isUp ? 'upgrade' : 'change'} ${p.workspace?.name || gymName} from ${p.planName || cap(p.plan)} to ${pl.name} (${planBilling}) plan.`;
+                return (
+                  <div className={`card myplan-plan ${isCur ? 'current' : ''}`} key={pl.id}>
+                    <div className="row between" style={{ alignItems: 'flex-start' }}>
+                      <b className="myplan-plan-name">{pl.name}</b>
+                      {isCur && <span className="pill p-green">Current plan</span>}
+                      {!isCur && isUp && <span className="pill p-amber">Upgrade</span>}
+                    </div>
+                    <div className="myplan-plan-price">
+                      {price != null ? planMoney(price) : '—'}
+                      <span className="small muted">/{planBilling === 'yearly' ? 'year' : 'month'}</span>
+                    </div>
+                    <span className="small muted">
+                      {pl.limits?.maxMembers == null && pl.maxMembers == null ? 'Unlimited members' : `Up to ${(pl.limits?.maxMembers ?? pl.maxMembers)?.toLocaleString('en-IN')} members`}
+                      {' · '}
+                      {pl.limits?.maxStaff == null && pl.maxStaff == null ? 'Unlimited staff' : `${pl.limits?.maxStaff ?? pl.maxStaff} staff`}
+                    </span>
+                    <div className="myplan-plan-feats">
+                      {FEATURE_LABELS.map(([key, label]) => {
+                        const on = pl.featureMap ? Boolean(pl.featureMap[key]) : featSet.has(key);
+                        return (
+                          <span className={`myplan-plan-feat ${on ? '' : 'off'}`} key={key}>
+                            <Ic n={on ? 'check' : 'lock'} s={14} /> {label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    {isCur ? (
+                      <button type="button" className="btn ghost" disabled>Current plan</button>
+                    ) : contactPhone ? (
+                      <a className={`btn ${isUp ? '' : 'ghost'}`} style={{ display: 'grid', placeItems: 'center' }}
+                        href={`https://wa.me/${waNumber(contactPhone)}?text=${encodeURIComponent(upMsg)}`}
+                        target="_blank" rel="noreferrer">
+                        {isUp ? `Upgrade to ${pl.name}` : `Downgrade to ${pl.name} — contact Feasy`}
+                      </a>
+                    ) : contactEmail ? (
+                      <a className={`btn ${isUp ? '' : 'ghost'}`} style={{ display: 'grid', placeItems: 'center' }}
+                        href={`mailto:${contactEmail}?subject=${encodeURIComponent(`Feasy plan ${isUp ? 'upgrade' : 'change'} to ${pl.name}`)}&body=${encodeURIComponent(upMsg)}`}>
+                        {isUp ? `Upgrade to ${pl.name}` : `Downgrade to ${pl.name} — contact Feasy`}
+                      </a>
+                    ) : (
+                      <span className="small muted">Contact Feasy to {isUp ? 'upgrade' : 'change plan'}.</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
             <div className="sec"><h3>Usage</h3></div>
             <div className="card myplan-usages">
               {usageBar('Members', p.usage?.members, p.limits?.maxMembers)}
@@ -2470,7 +2551,10 @@ export default function AdminMobile() {
                     </span>
                     <span className="grow">
                       <b>{label}</b>
-                      <span>{on ? 'Included in your plan' : 'Upgrade to unlock'}</span>
+                      <span>{p.featureSources?.[key] === 'override'
+                        ? 'Unlocked by super admin'
+                        : on ? 'Included in your plan'
+                          : `Locked — upgrade to ${p.featureRequiredPlan?.[key]?.name || 'a higher plan'} to unlock`}</span>
                     </span>
                   </div>
                 );
@@ -2546,7 +2630,24 @@ export default function AdminMobile() {
   function renderSheet() {
     if (!sheet) return null;
     let body = null;
-    if (sheet.kind === 'quickadd') {
+    if (sheet.kind === 'upgrade') {
+      const phone = tenant?.branding?.contactPhone || '';
+      const msg = `Hi, I want to upgrade ${gymName} to the ${sheet.plan} plan to unlock ${sheet.label}.`;
+      body = (
+        <>
+          <h3>{sheet.label} is locked</h3>
+          <p className="sub">{sheet.label} is available on the <b>{sheet.plan}</b> plan and above.
+            Your current plan is <b>{cap(tenant?.plan || 'growth')}</b>.</p>
+          <button type="button" className="btn" style={{ width: '100%', marginTop: 12 }}
+            onClick={() => { forceCloseSheet(); openSub('myplan'); }}>View plans</button>
+          {phone && (
+            <a className="btn ghost" style={{ display: 'grid', placeItems: 'center', marginTop: 10 }}
+              href={`https://wa.me/${waNumber(phone)}?text=${encodeURIComponent(msg)}`}
+              target="_blank" rel="noreferrer">WhatsApp to upgrade</a>
+          )}
+        </>
+      );
+    } else if (sheet.kind === 'quickadd') {
       body = (
         <>
           <h3>Quick add</h3><p className="sub">The things you do most at the desk.</p>
@@ -3144,7 +3245,7 @@ export default function AdminMobile() {
       collect: 'Record fee', editmember: 'Edit member', addmember: 'Add member',
       enquiry: 'New enquiry', notice: 'Add notice', register: 'Register workspace',
       plan: 'Add plan', discount: 'Create discount', team: 'Invite staff',
-      enquiryDetail: 'Enquiry details',
+      enquiryDetail: 'Enquiry details', upgrade: 'Upgrade plan',
     };
     return (
       <div className="sheetwrap on" onClick={(e) => { if (e.target === e.currentTarget) closeSheet(); }}>

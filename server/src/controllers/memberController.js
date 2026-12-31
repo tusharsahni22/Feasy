@@ -25,6 +25,7 @@ import { remainingDays } from '../utils/subscription.js';
 import { computeDues } from '../utils/dues.js';
 import { logAudit } from '../services/auditService.js';
 import { effectiveFeatures, isWorkspaceBlocked } from '../config/plans.js';
+import { assertFeature } from '../middleware/requireFeature.js';
 
 // Member session: auto-logout 10 minutes after PIN login (user decision).
 const SESSION_SECONDS = 10 * 60;
@@ -77,7 +78,13 @@ async function resolveTenant(slug) {
 
 function memberView(student, tenant) {
   const daysLeft = remainingDays(student.subscriptionEnd);
-  const diet = student.dietPlan ? { ...(student.dietPlan.toObject?.() || student.dietPlan) } : student.dietPlan;
+  const features = effectiveFeatures(tenant);
+  // Diet is embedded in the member payload: withhold it when locked.
+  const diet = !features.diet
+    ? null
+    : student.dietPlan
+      ? { ...(student.dietPlan.toObject?.() || student.dietPlan) }
+      : student.dietPlan;
   if (diet) diet.pdfUrl = safePdfUrl(diet.pdfUrl);
   return {
     id: student._id,
@@ -96,6 +103,7 @@ function memberView(student, tenant) {
     bloodGroup: student.bloodGroup,
     classPlan: student.classPlan?.name || null,
     dietPlan: diet,
+    features,
     rememberedDevices: (student.memberDevices || []).filter((d) => d.expiresAt > new Date()).length,
     workspace: {
       name: tenant.name,
@@ -103,7 +111,7 @@ function memberView(student, tenant) {
       businessType: tenant.businessType,
       plan: tenant.plan || 'growth',
       planStatus: tenant.planStatus || 'active',
-      features: effectiveFeatures(tenant),
+      features,
       contactPhone: tenant.branding?.contactPhone || '',
       contactEmail: tenant.branding?.contactEmail || '',
       address: tenant.branding?.address || '',
@@ -348,6 +356,8 @@ export const memberCheckIn = asyncHandler(async (req, res) => {
   }
   if (String(deskToken).trim().startsWith('FEASY-GYM:')) {
     // Printed static QR: presence proven by GPS instead of rotation.
+    // (qrAttendance itself is gated at the route.)
+    assertFeature(req.tenant, 'gpsCheckin');
     if (!verifyGymToken(deskToken, req.tenant.slug)) {
       throw new ApiError(400, 'This QR belongs to a different gym. Scan the QR poster at your gym.');
     }
@@ -459,6 +469,7 @@ export const memberSupport = asyncHandler(async (req, res) => {
     workspace: {
       name: req.tenant.name,
       slug: req.tenant.slug,
+      features: effectiveFeatures(req.tenant),
       contactPhone: req.tenant.branding?.contactPhone || '',
       contactEmail: req.tenant.branding?.contactEmail || '',
       address: req.tenant.branding?.address || '',

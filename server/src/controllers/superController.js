@@ -17,7 +17,11 @@ import {
   PLAN_STATUSES,
   effectiveFeatures,
   effectiveLimits,
+  featureRequiredPlans,
+  featureSources,
   getPlan,
+  overrideFeatures,
+  planFeatures,
   isWorkspaceBlocked,
   planCatalogue,
   workspaceState,
@@ -76,10 +80,10 @@ const FEATURE_ALIASES = {
   auditLogs: 'audit',
 };
 
-function cleanFeatures(input) {
+function cleanFeatures(input, field = 'features') {
   if (input === undefined) return undefined;
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new ApiError(400, 'features must be an object of feature -> boolean');
+    throw new ApiError(400, `${field} must be an object of feature -> boolean`);
   }
   const out = {};
   for (const [rawKey, value] of Object.entries(input)) {
@@ -89,11 +93,38 @@ function cleanFeatures(input) {
       throw new ApiError(400, `Unknown feature "${key}". Valid: ${FEATURES.join(', ')}`);
     }
     if (typeof value !== 'boolean') {
-      throw new ApiError(400, `features.${key} must be true or false`);
+      throw new ApiError(400, `${field}.${key} must be true or false`);
     }
     out[key] = value;
   }
   return out;
+}
+
+/**
+ * Resolve the persisted override-unlock map for a workspace from its
+ * current state plus optional patches, against the (possibly new) plan:
+ *  - starts from the pre-patch overrides (incl. legacy features-true
+ *    beyond the OLD plan), so a plan change preserves overrides;
+ *  - legacy `features` patch: true beyond the new plan => unlock,
+ *    false => remove the unlock (plan features stay on regardless);
+ *  - `featuresOverride` patch: true => unlock, false => remove.
+ * Returns only the true entries (what gets persisted). apiAccess has no
+ * plan feature and is handled separately in the legacy map.
+ */
+function resolveFeaturesOverride({ currentOverrides, plan, featuresPatch, overridePatch }) {
+  const included = new Set(planFeatures(plan));
+  const out = { ...currentOverrides };
+  for (const [key, value] of Object.entries(featuresPatch || {})) {
+    if (key === 'apiAccess') continue;
+    if (value === true && !included.has(key)) out[key] = true;
+    if (value === false) delete out[key];
+  }
+  for (const [key, value] of Object.entries(overridePatch || {})) {
+    if (key === 'apiAccess') continue;
+    if (value === true) out[key] = true;
+    else delete out[key];
+  }
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v === true));
 }
 
 function cleanLimits(input) {
@@ -205,6 +236,7 @@ function workspaceView(tenant, { members = 0, staff = 0, owner = null } = {}) {
   const t = typeof tenant.toObject === 'function' ? tenant.toObject() : tenant;
   const overridesRaw =
     t.features instanceof Map ? Object.fromEntries(t.features) : t.features || {};
+  const featuresOverride = overrideFeatures(t);
   const features = {
     ...effectiveFeatures(t),
     ...(typeof overridesRaw.apiAccess === 'boolean' ? { apiAccess: overridesRaw.apiAccess } : {}),
@@ -238,7 +270,10 @@ function workspaceView(tenant, { members = 0, staff = 0, owner = null } = {}) {
     planYearlyPrice: getPlan(t.plan).yearlyPrice ?? null,
     planPayments: planPaymentsView(t),
     features,
-    featureOverrides: overridesRaw,
+    featuresOverride,
+    featureOverrides: featuresOverride,
+    featureSources: featureSources(t),
+    featureRequiredPlan: featureRequiredPlans(),
     limits,
     limitOverrides: {
       maxMembers: t.limits?.maxMembers ?? null,
@@ -357,6 +392,88 @@ export const getOverview = asyncHandler(async (req, res) => {
   }
   expiringSoon.sort((a, b) => new Date(a.planExpiresAt) - new Date(b.planExpiresAt));
 
+  // Needs attention: expired/suspended first, then expiring/trial-ending
+  // within 30 days, soonest first. Real plan state only.
+  const needsAttention = [];
+  for (const tenant of tenants) {
+    const state = workspaceState(tenant, now);
+    const expiresAt = tenant.planExpiresAt ? new Date(tenant.planExpiresAt) : null;
+    const daysLeft = expiresAt ? Math.ceil((expiresAt - now) / (24 * 60 * 60 * 1000)) : null;
+    let reason = null;
+    if (state === 'suspended') reason = 'suspended';
+    else if (state === 'expired') reason = 'expired';
+    else if (daysLeft !== null && daysLeft <= 30) reason = state === 'trial' ? 'trial-ending' : 'expiring';
+    if (!reason) continue;
+    needsAttention.push({
+      id: tenant._id,
+      name: tenant.name,
+      slug: tenant.slug,
+      plan: PLANS[tenant.plan] ? tenant.plan : 'growth',
+      planStatus: tenant.planStatus || 'active',
+      state,
+      reason,
+      planExpiresAt: tenant.planExpiresAt || null,
+      daysLeft,
+    });
+  }
+  const reasonRank = { suspended: 0, expired: 1, expiring: 2, 'trial-ending': 2 };
+  needsAttention.sort(
+    (a, b) =>
+      reasonRank[a.reason] - reasonRank[b.reason] ||
+      (a.daysLeft ?? Number.MAX_SAFE_INTEGER) - (b.daysLeft ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  // Recent plan payments + last-6-months collected revenue (IST months),
+  // from tenant planPayments across client (non-platform) workspaces.
+  const allPayments = [];
+  for (const tenant of tenants) {
+    for (const payment of tenant.planPayments || []) {
+      const when = payment.date || payment.createdAt;
+      if (!when || !(Number(payment.amount) > 0)) continue;
+      allPayments.push({
+        id: payment._id || null,
+        workspaceId: tenant._id,
+        workspaceName: tenant.name,
+        slug: tenant.slug,
+        amount: Number(payment.amount),
+        date: when,
+        method: payment.method || 'upi',
+        periodFrom: payment.periodFrom || null,
+        periodTo: payment.periodTo || null,
+        note: payment.note || '',
+      });
+    }
+  }
+  allPayments.sort((a, b) => new Date(b.date) - new Date(a.date));
+  const recentPayments = allPayments.slice(0, 8);
+  const istMonth = (d) => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit',
+    }).formatToParts(new Date(d));
+    const get = (t) => Number(parts.find((x) => x.type === t)?.value);
+    return { year: get('year'), month: get('month') };
+  };
+  const revenueBars = [];
+  {
+    const cur = istMonth(now);
+    for (let back = 5; back >= 0; back -= 1) {
+      const idx = cur.year * 12 + (cur.month - 1) - back;
+      const year = Math.floor(idx / 12);
+      const month = (idx % 12) + 1;
+      const label = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-IN', {
+        month: 'short', timeZone: 'UTC',
+      });
+      revenueBars.push({ year, month, label, amount: 0, count: 0 });
+    }
+    const byKey = new Map(revenueBars.map((b) => [`${b.year}-${b.month}`, b]));
+    for (const payment of allPayments) {
+      const { year, month } = istMonth(payment.date);
+      const bar = byKey.get(`${year}-${month}`);
+      if (bar) { bar.amount += payment.amount; bar.count += 1; }
+    }
+  }
+  const collectedThisMonth = revenueBars[revenueBars.length - 1]?.amount || 0;
+
   const clientIds = tenants.map((t) => t._id);
   const totalMembers = await Student.countDocuments({ tenantId: { $in: clientIds } });
   const totalStaff = await User.countDocuments({ tenantId: { $in: clientIds }, isSuperAdmin: { $ne: true } });
@@ -376,6 +493,11 @@ export const getOverview = asyncHandler(async (req, res) => {
     expiredWorkspaces: workspaces.expired,
     suspendedWorkspaces: workspaces.suspended,
     planMix,
+    needsAttention,
+    recentPayments,
+    revenueBars,
+    collectedThisMonth,
+    cnameTarget: CNAME_TARGET,
   };
   res.json({ overview, ...overview });
 });
@@ -413,6 +535,18 @@ export const createSuperWorkspace = asyncHandler(async (req, res) => {
 
   const planFields = cleanPlanFields(body);
   const features = cleanFeatures(body.features);
+  const featuresOverridePatch = cleanFeatures(body.featuresOverride, 'featuresOverride');
+  const featuresOverride = resolveFeaturesOverride({
+    currentOverrides: {},
+    plan: planFields.plan,
+    featuresPatch: features,
+    overridePatch: featuresOverridePatch,
+  });
+  // Legacy map keeps only apiAccess (no plan feature yet).
+  const legacyFeatures =
+    features?.apiAccess !== undefined || featuresOverridePatch?.apiAccess !== undefined
+      ? { apiAccess: featuresOverridePatch?.apiAccess ?? features.apiAccess }
+      : undefined;
   const limits = cleanLimits(body.limits);
   const branding = cleanBranding(body.branding);
 
@@ -445,7 +579,8 @@ export const createSuperWorkspace = asyncHandler(async (req, res) => {
       phone: body.phone || body.ownerPhone,
       businessType: body.businessType,
       ...planFields,
-      ...(features !== undefined ? { features } : {}),
+      ...(legacyFeatures !== undefined ? { features: legacyFeatures } : {}),
+      ...(Object.keys(featuresOverride).length ? { featuresOverride } : {}),
       ...(limits !== undefined ? { limits } : {}),
       ...(domains !== undefined ? { domains } : {}),
       ...(branding !== undefined ? { branding } : {}),
@@ -476,6 +611,12 @@ export const updateWorkspace = asyncHandler(async (req, res) => {
   const tenant = await loadWorkspace(req.params.id);
   const body = req.body || {};
   const changes = {};
+  // Capture overrides against the OLD plan before any plan change, so a
+  // plan change preserves them (incl. legacy unlocks the new plan would
+  // otherwise absorb and a later downgrade would lose).
+  const currentOverrides = Object.fromEntries(
+    Object.entries(overrideFeatures(tenant)).filter(([, v]) => v === true)
+  );
 
   const newName = body.name ?? body.branding?.name;
   if (newName !== undefined) {
@@ -497,13 +638,25 @@ export const updateWorkspace = asyncHandler(async (req, res) => {
     tenant[key] = value;
   }
   const features = cleanFeatures(body.features);
-  if (features !== undefined) {
-    // Merge over existing overrides so a partial toggle doesn't wipe others.
-    const current =
-      tenant.features instanceof Map ? Object.fromEntries(tenant.features) : tenant.features || {};
-    tenant.features = { ...current, ...features };
-    changes.features = features;
-  }
+  const featuresOverridePatch = cleanFeatures(body.featuresOverride, 'featuresOverride');
+  // Every Super Admin patch persists the normalised override map (legacy
+  // features-true unlocks migrate here; no DB migration script needed)
+  // and clears the legacy map except apiAccess. Plan features are always
+  // on and cannot be switched off by either patch shape.
+  const resolvedOverride = resolveFeaturesOverride({
+    currentOverrides,
+    plan: tenant.plan,
+    featuresPatch: features,
+    overridePatch: featuresOverridePatch,
+  });
+  tenant.featuresOverride = resolvedOverride;
+  const legacyRaw =
+    tenant.features instanceof Map ? Object.fromEntries(tenant.features) : tenant.features || {};
+  const apiAccess = featuresOverridePatch?.apiAccess ?? features?.apiAccess ?? legacyRaw.apiAccess;
+  tenant.features = typeof apiAccess === 'boolean' ? { apiAccess } : {};
+  if (features !== undefined) changes.features = features;
+  if (featuresOverridePatch !== undefined) changes.featuresOverride = featuresOverridePatch;
+  changes.resolvedFeaturesOverride = resolvedOverride;
   const limits = cleanLimits(body.limits);
   if (limits !== undefined) {
     // A limit equal to the (possibly just-changed) plan limit is stored
