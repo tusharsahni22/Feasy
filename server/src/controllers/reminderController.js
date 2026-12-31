@@ -11,6 +11,7 @@ import { computeDues, groupPaymentsByStudent, duesPaymentWindow } from '../utils
 import { clampLimit } from '../utils/validate.js';
 import { isWhatsAppConfigured, isSmsConfigured } from '../config/env.js';
 import { logAudit } from '../services/auditService.js';
+import { assertFeature } from '../middleware/requireFeature.js';
 
 const DEFAULT_DUES_TEMPLATE =
   'Hello {parentName}, this is a reminder from {institute}. ' +
@@ -47,6 +48,7 @@ export const sendReminders = asyncHandler(async (req, res) => {
   if (!CHANNELS.includes(channel)) {
     throw new ApiError(400, `channel must be one of: ${CHANNELS.join(', ')}`);
   }
+  if (channel === 'whatsapp' && !req.user?.isSuperAdmin) assertFeature(req.tenant, 'whatsapp');
   if (purpose !== undefined && !['expiry', 'dues', 'custom'].includes(purpose)) {
     throw new ApiError(400, "purpose must be 'expiry', 'dues' or 'custom'");
   }

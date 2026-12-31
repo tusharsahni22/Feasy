@@ -3,7 +3,7 @@ import Notice from '../models/Notice.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { logAudit } from '../services/auditService.js';
-import { hasFeature } from '../config/plans.js';
+import { assertFeature } from '../middleware/requireFeature.js';
 
 const MAX_NOTICE_DAYS = 90;
 
@@ -43,9 +43,7 @@ export const listNotices = asyncHandler(async (req, res) => {
  * expiresAt is required and must be in the future.
  */
 export const createNotice = asyncHandler(async (req, res) => {
-  if (!hasFeature(req.tenant, 'notices')) {
-    throw new ApiError(403, 'Notices are not included in your current plan. Please upgrade to use notices.');
-  }
+  assertFeature(req.tenant, 'notices');
   const { title, message, audience, expiresAt } = req.body || {};
 
   const cleanTitle = typeof title === 'string' ? title.trim() : '';

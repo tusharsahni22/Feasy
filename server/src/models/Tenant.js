@@ -49,8 +49,15 @@ const tenantSchema = new mongoose.Schema(
       default: 'active',
     },
     planExpiresAt: { type: Date, default: null },
-    // Per-tenant feature overrides over the plan (feature -> boolean).
+    // Legacy per-tenant feature map. Read-compat only: a true value for
+    // a feature beyond the plan counts as a super-admin override unlock
+    // (see config/plans.js overrideFeatures). Normalised into
+    // featuresOverride (and cleared, except apiAccess) on Super Admin patch.
     features: { type: Map, of: Boolean, default: {} },
+    // Super-admin override unlocks for out-of-plan features
+    // (feature -> boolean; only true entries are persisted).
+    // effective = plan features OR these. Plan changes preserve them.
+    featuresOverride: { type: Map, of: Boolean, default: {} },
     // Per-tenant limit overrides; null falls back to the plan limit.
     limits: {
       maxMembers: { type: Number, default: null, min: 0 },
