@@ -742,6 +742,18 @@ export function MemberHome() {
   const [payments, setPayments] = useState([]);
   const [support, setSupport] = useState(null);
   const [notices, setNotices] = useState([]);
+  const [seenNotices, setSeenNotices] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('feasy-seen-notices') || '[]'); } catch { return []; }
+  });
+  const unreadNotices = notices.filter((n) => !seenNotices.includes(String(n._id || n.id || n.title)));
+  const markNoticesRead = useCallback(() => {
+    setNotices((cur) => {
+      const ids = cur.map((n) => String(n._id || n.id || n.title));
+      setSeenNotices(ids);
+      try { localStorage.setItem('feasy-seen-notices', JSON.stringify(ids)); } catch { /* ignore */ }
+      return cur;
+    });
+  }, []);
   const [dataErrors, setDataErrors] = useState({});
   const [sheet, setSheet] = useState(null);
   const [toast, toastNode] = useToast();
@@ -865,7 +877,7 @@ export function MemberHome() {
     };
   }, [load, boot]);
 
-  const ctx = { member, summary, attendance, payments, support, notices, dataErrors, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
+  const ctx = { member, summary, attendance, payments, support, notices, unreadNotices, markNoticesRead, dataErrors, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
 
   async function logout() {
     // Always clear local state and go to login, even if the server call
@@ -974,7 +986,7 @@ function isStaleOpenVisit(a) {
     && (Date.now() - new Date(a.checkIn).getTime() > 12 * 60 * 60 * 1000);
 }
 
-function HomeTab({ member, summary, attendance, notices, go, setSheet, showAmounts, toggleAmounts }) {
+function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go, setSheet, showAmounts, toggleAmounts }) {
   const st = statusOf(member);
   const start = member.subscriptionStart ? new Date(member.subscriptionStart) : null;
   const end = member.subscriptionEnd ? new Date(member.subscriptionEnd) : null;
@@ -1003,9 +1015,9 @@ function HomeTab({ member, summary, attendance, notices, go, setSheet, showAmoun
           <p className="gym">{member.workspace?.name}</p>
           <h2>Namaste, {member.name?.split(' ')[0]}</h2>
         </div>
-        <button type="button" className="icon-btn" aria-label={notices?.length ? `Notices, ${notices.length} announcement${notices.length === 1 ? '' : 's'}` : 'Notices'} onClick={() => go('notices')}>
+        <button type="button" className="icon-btn bell-btn" aria-label={unreadNotices.length ? `Notices, ${unreadNotices.length} unread` : 'Notices'} onClick={() => go('notices')}>
           <Ic name="bell" />
-          {(notices?.length > 0 || (member.daysLeft !== null && member.daysLeft <= 30)) && <span className="badge" aria-hidden="true" />}
+          {unreadNotices.length > 0 && <span className="bell-count" aria-hidden="true">{unreadNotices.length > 9 ? '9+' : unreadNotices.length}</span>}
         </button>
       </div>
 
@@ -1771,7 +1783,8 @@ function DietTab({ member, go, toast }) {
   );
 }
 
-function NoticesTab({ member, support, notices: gymNotices, setSheet, go, dataErrors, reload }) {
+function NoticesTab({ member, support, notices: gymNotices, setSheet, go, dataErrors, reload, markNoticesRead }) {
+  useEffect(() => { markNoticesRead?.(); }, [markNoticesRead, gymNotices?.length]);
   const ws = support?.workspace || member.workspace || {};
   // Real gym contact from tenant branding (set by the gym) — never a
   // placeholder. Owner's number arrives via branding contactPhone.

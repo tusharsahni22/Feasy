@@ -657,3 +657,8 @@ html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
 .mapp .barcode-real{height:64px;padding:8px 14px}
 .mapp .profile-screen .barcode-real{height:64px}
 .mapp .barcode-real svg{width:100%;height:100%}
+
+/* Bell: proper icon + unread count (global .badge leak removed) */
+.mapp .bell-btn{width:48px;height:48px;border-radius:16px;color:var(--text)}
+.mapp .bell-btn svg.ic{width:24px;height:24px}
+.mapp .bell-count{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--coral);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;border:2px solid #0e1220;line-height:1}
