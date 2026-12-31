@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { Send, BellRing, History, CheckCircle2 } from 'lucide-react';
 import { useApi } from '../hooks/useApi.js';
@@ -12,6 +13,7 @@ import { Spinner } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ReminderModal from '../components/students/ReminderModal.jsx';
 import { formatDate, initials } from '../lib/format.js';
+import ErrorState from './ErrorState.jsx';
 
 const LOG_TONE = { sent: 'active', simulated: 'sky', failed: 'expired' };
 
@@ -28,12 +30,16 @@ function relTime(d) {
 
 export default function Reminders() {
   const { settings, labels } = useSettings();
-  const [within, setWithin] = useState(7);
+  const [searchParams] = useSearchParams();
+  const withinParam = Number(searchParams.get('within'));
+  const [within, setWithin] = useState(
+    [3, 7, 14, 30, 9999].includes(withinParam) ? withinParam : 7
+  );
   const [selected, setSelected] = useState([]);
   const [showModal, setShowModal] = useState(false);
 
-  const { data: expiring, loading } = useApi(() => DashboardAPI.expiring({ within }), [within]);
-  const { data: logs, loading: logsLoading, refetch: refetchLogs } = useApi(
+  const { data: expiring, loading, error, refetch } = useApi(() => DashboardAPI.expiring({ within }), [within]);
+  const { data: logs, loading: logsLoading, error: logsError, refetch: refetchLogs } = useApi(
     () => RemindersAPI.list({ limit: 40 }),
     []
   );
@@ -76,6 +82,7 @@ export default function Reminders() {
           subtitle={`Subscriptions expiring within the window`}
           actions={
             <select
+              aria-label="Expiry window"
               className="select head-select"
               value={within}
               onChange={(e) => {
@@ -94,11 +101,13 @@ export default function Reminders() {
         >
           {loading ? (
             <Spinner />
+          ) : error ? (
+            <ErrorState title="Expiring list couldn’t load" error={error} onRetry={() => refetch().catch(() => {})} />
           ) : list.length === 0 ? (
             <EmptyState
               icon={CheckCircle2}
               title="All caught up"
-              hint="No active students fall in this window right now."
+              hint={`No active ${labels.memberPlural.toLowerCase()} fall in this window right now.`}
             />
           ) : (
             <>
@@ -117,7 +126,7 @@ export default function Reminders() {
                 </span>
               </label>
               <div className="table-scroll">
-                <table className="tbl select-tbl">
+                <table className="tbl select-tbl" style={{ '--tbl-min': '400px' }}>
                   <tbody>
                     {list.map((s) => (
                       <tr key={s._id}>
@@ -158,8 +167,10 @@ export default function Reminders() {
         >
           {logsLoading ? (
             <Spinner />
+          ) : logsError ? (
+            <ErrorState title="Reminder log couldn’t load" error={logsError} onRetry={() => refetchLogs().catch(() => {})} />
           ) : (logs || []).length === 0 ? (
-            <EmptyState icon={BellRing} title="No reminders sent yet" hint="Select students and send your first nudge." />
+            <EmptyState icon={BellRing} title="No reminders sent yet" hint={`Select ${labels.memberPlural.toLowerCase()} and send your first nudge.`} />
           ) : (
             <div style={{ maxHeight: 520, overflowY: 'auto' }}>
               {logs.map((l) => (

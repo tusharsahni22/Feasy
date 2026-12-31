@@ -5,10 +5,13 @@ import {
   updateSubject,
   deleteSubject,
 } from '../controllers/subjectController.js';
+import { requireRoles } from '../middleware/auth.js';
 
 const router = Router();
 
-router.route('/').get(listSubjects).post(createSubject);
-router.route('/:id').put(updateSubject).delete(deleteSubject);
+// Fee add-ons: writes owner/admin only.
+const ownerAdmin = requireRoles(['owner', 'admin']);
+router.route('/').get(listSubjects).post(ownerAdmin, createSubject);
+router.route('/:id').put(ownerAdmin, updateSubject).delete(ownerAdmin, deleteSubject);
 
 export default router;

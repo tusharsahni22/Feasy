@@ -1,0 +1,516 @@
+/* Feasy admin mobile UI — pixel-perfect port of the approved prototype
+   (feasy-admin-mobile-ui.html). Declarations below are the prototype's
+   verbatim, selectors scoped under .aapp (like member .mapp) so the
+   desktop staff UI / landing / member app are unaffected. The phone
+   frame becomes the app column; adaptation + global-CSS neutralisation
+   overrides follow at the bottom. */
+.aapp, .aapp *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.aapp{--bg:#0e1220;--card:#161d31;--card2:#1a2238;--line:rgba(148,163,205,.16);--text:#f2f5ff;--muted:#9aa7c7;--muted2:#7482a3;--amber:#f6a93b;--amber2:#ffb84d;--green:#2ee6a8;--coral:#ff6b6b;--violet:#a78bfa;--sky:#38bdf8}
+.aapp{margin:0;min-height:100%;background:#070a14;color:var(--text);font-family:Inter,system-ui,sans-serif}
+.aapp{background:radial-gradient(900px 600px at 15% 0%,rgba(246,169,59,.14),transparent 60%),radial-gradient(900px 700px at 90% 100%,rgba(56,189,248,.10),transparent 60%),#070a14}
+.aapp button, .aapp input, .aapp select, .aapp textarea{font:inherit}
+.aapp button{cursor:pointer;border:0;color:inherit;background:none;min-height:36px}
+.aapp .stage{min-height:100dvh;display:flex;align-items:center;justify-content:center;gap:56px;padding:28px}
+.aapp .intro{max-width:380px}
+.aapp .intro .mark{width:58px;height:58px;border-radius:18px;background:linear-gradient(145deg,#ffc15c,#f0931f);display:grid;place-items:center;font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:30px;font-weight:700;color:#171006;box-shadow:0 18px 44px rgba(246,169,59,.35)}
+.aapp .intro h1{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:44px;line-height:1.05;margin:22px 0 12px;letter-spacing:-.02em}
+.aapp .intro p{color:var(--muted);line-height:1.65;margin:0}
+.aapp .intro ul{list-style:none;padding:0;margin:24px 0 0;display:grid;gap:10px;color:#c6d0ea;font-size:14px}
+.aapp .intro li{display:flex;gap:10px;align-items:center}
+.aapp .intro li i{width:7px;height:7px;border-radius:50%;background:var(--amber);flex:none}
+.aapp{position:relative;width:min(430px,100vw);height:min(932px,100dvh);background:radial-gradient(620px 420px at 50% -8%,#1d2745 0%,transparent 62%),linear-gradient(180deg,#10162a,#0e1220 42%);border-radius:46px;border:1px solid rgba(170,185,225,.22);box-shadow:0 40px 100px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.06);overflow:hidden;flex:none}
+.aapp .screen{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;padding:26px 20px 128px;scrollbar-width:none;display:none}
+.aapp .screen::-webkit-scrollbar{display:none}
+.aapp .screen.on{display:block;animation:aapp-fade .28s ease}
+@keyframes aapp-fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){
+.aapp .screen.on{animation:none}
+}
+.aapp h1, .aapp h2, .aapp h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;letter-spacing:-.01em;margin:0}
+.aapp .muted{color:var(--muted)}
+.aapp .small{font-size:12.5px}
+.aapp .row{display:flex;align-items:center;gap:12px}
+.aapp .grow{flex:1;min-width:0}
+.aapp .between{justify-content:space-between}
+.aapp .logo{width:84px;height:84px;border-radius:26px;margin:34px auto 22px;background:linear-gradient(145deg,#ffc15c,#f0931f);display:grid;place-items:center;font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:44px;font-weight:700;color:#171006;box-shadow:0 22px 52px rgba(246,169,59,.38)}
+.aapp .login{text-align:center;padding-top:18px}
+.aapp .login h1{font-size:32px}
+.aapp .login .sub{color:var(--muted);line-height:1.6;margin:12px 8px 30px}
+.aapp .field{text-align:left;margin-bottom:16px}
+.aapp .field label{display:block;font-size:13.5px;font-weight:600;color:#c6d0ea;margin:0 0 8px 2px}
+.aapp .input{width:100%;min-height:56px;border-radius:18px;border:1px solid var(--line);background:#151c30;color:var(--text);padding:0 16px;outline:none;font-size:16px}
+.aapp .input:focus{border-color:rgba(246,169,59,.65);box-shadow:0 0 0 3px rgba(246,169,59,.15)}
+.aapp .pwwrap{position:relative}
+.aapp .pwwrap .input{padding-right:54px}
+.aapp .eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:42px;height:42px;display:grid;place-items:center;color:var(--muted);border-radius:12px}
+.aapp .check{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px;padding:6px 2px;cursor:pointer;min-height:40px}
+.aapp .check input{appearance:none;width:24px;height:24px;border-radius:8px;border:1px solid var(--line);background:#151c30;display:grid;place-items:center;flex:none;margin:0}
+.aapp .check input:checked{background:var(--amber);border-color:var(--amber)}
+.aapp .check input:checked::after{content:"✓";color:#171006;font-weight:800;font-size:15px}
+.aapp .btn{width:100%;min-height:58px;border-radius:18px;background:linear-gradient(145deg,#ffb84d,#f0931f);color:#1a1002;font-weight:800;font-size:16.5px;box-shadow:0 16px 36px rgba(246,169,59,.30)}
+.aapp .btn:active{transform:scale(.985)}
+.aapp .btn.ghost{background:#1a2238;color:var(--text);box-shadow:none;border:1px solid var(--line)}
+.aapp .btn.danger{background:rgba(255,107,107,.12);color:#ff8585;border:1px solid rgba(255,107,107,.35);box-shadow:none}
+.aapp .link{color:var(--amber2);font-weight:600;padding:10px}
+.aapp .head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.aapp .avatar{width:50px;height:50px;border-radius:17px;background:linear-gradient(145deg,#ffc15c,#f0931f);color:#171006;display:grid;place-items:center;font-weight:800;font-family:"Space Grotesk",Inter,system-ui,sans-serif;flex:none}
+.aapp .head h2{font-size:21px}
+.aapp .head .gym{color:var(--muted);font-size:13px;margin-top:2px}
+.aapp .iconbtn{width:46px;height:46px;border-radius:16px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;position:relative;flex:none;color:#dbe4fb}
+.aapp .badge{position:absolute;top:-5px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--coral);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;border:2px solid #0e1220}
+.aapp .sec{display:flex;align-items:center;justify-content:space-between;margin:26px 2px 12px}
+.aapp .sec h3{font-size:18px}
+.aapp .sec button{color:var(--amber2);font-size:13.5px;font-weight:700;padding:6px}
+.aapp .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.aapp .stat{background:linear-gradient(160deg,#1a2238,#141b2e);border:1px solid var(--line);border-radius:22px;padding:16px;text-align:left;width:100%}
+.aapp .stat .ic, .aapp .qa .ic, .aapp .tile .ic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;margin-bottom:12px}
+.aapp .stat b{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:24px;display:block}
+.aapp .stat span{color:var(--muted);font-size:12.5px;display:block;margin-top:3px;line-height:1.4}
+.aapp .stat em{font-style:normal;font-size:11.5px;font-weight:700}
+.aapp .up{color:var(--green)}
+.aapp .warn{color:var(--amber2)}
+.aapp .a-amber{background:rgba(246,169,59,.16);color:var(--amber2)}
+.aapp .a-green{background:rgba(46,230,168,.14);color:var(--green)}
+.aapp .a-sky{background:rgba(56,189,248,.14);color:var(--sky)}
+.aapp .a-violet{background:rgba(167,139,250,.16);color:var(--violet)}
+.aapp .a-coral{background:rgba(255,107,107,.14);color:#ff8585}
+.aapp .qa-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.aapp .qa{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px 4px 12px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;font-weight:600;color:#dbe4fb;position:relative}
+.aapp .qa .ic{margin:0 0 7px;width:44px;height:44px;border-radius:15px}
+.aapp .card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:6px 16px}
+.aapp .listrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 0;border-bottom:1px solid var(--line)}
+.aapp .listrow:last-child{border-bottom:0}
+.aapp .ini{width:46px;height:46px;border-radius:16px;display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+.aapp .listrow b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aapp .listrow span{color:var(--muted);font-size:12.5px;display:block;margin-top:2px;line-height:1.45}
+.aapp .pill{font-size:11px;font-weight:800;padding:5px 10px;border-radius:999px;white-space:nowrap;flex:none}
+.aapp .p-green{background:rgba(46,230,168,.14);color:var(--green)}
+.aapp .p-amber{background:rgba(246,169,59,.16);color:var(--amber2)}
+.aapp .p-coral{background:rgba(255,107,107,.14);color:#ff8585}
+.aapp .p-sky{background:rgba(56,189,248,.14);color:var(--sky)}
+.aapp .p-violet{background:rgba(167,139,250,.16);color:var(--violet)}
+.aapp .amt{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;white-space:nowrap}
+.aapp .qrbanner{margin-top:14px;width:100%;text-align:left;border-radius:24px;padding:18px;background:linear-gradient(135deg,rgba(246,169,59,.22),rgba(246,169,59,.06));border:1px solid rgba(246,169,59,.35);display:flex;gap:14px;align-items:center}
+.aapp .qrbanner b{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:17px;display:block}
+.aapp .qrbanner span{color:#d8c9ae;font-size:13px;line-height:1.5;display:block;margin-top:3px}
+.aapp .search{position:relative;margin-bottom:14px}
+.aapp .search svg{position:absolute;left:16px;top:50%;transform:translateY(-50%);color:var(--muted2)}
+.aapp .search .input{padding-left:48px;border-radius:18px}
+.aapp .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.aapp .chip{min-height:38px;padding:0 16px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-weight:700;font-size:13.5px}
+.aapp .chip.on{background:var(--amber);color:#1a1002;border-color:var(--amber)}
+.aapp .pagehead{margin-bottom:18px}
+.aapp .pagehead h2{font-size:27px}
+.aapp .pagehead p{color:var(--muted);margin:6px 0 0;font-size:13.5px;line-height:1.55}
+.aapp .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.aapp .tile{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;text-align:left;position:relative}
+.aapp .tile b{display:block;font-size:15px}
+.aapp .tile span{color:var(--muted);font-size:12px;display:block;margin-top:3px;line-height:1.45}
+.aapp .tile .badge{top:12px;right:12px;border:0}
+.aapp .summary{border-radius:26px;padding:20px;background:linear-gradient(140deg,#2a2113,#1a2238 62%);border:1px solid rgba(246,169,59,.32);margin-bottom:14px}
+.aapp .summary .big{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:34px;font-weight:700;margin:6px 0 2px}
+.aapp .mini{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px}
+.aapp .mini .stat b{font-size:21px}
+.aapp .nav{position:absolute;left:14px;right:14px;bottom:max(14px,env(safe-area-inset-bottom));height:74px;border-radius:28px;background:rgba(26,34,56,.96);border:1px solid rgba(170,185,225,.20);display:none;align-items:stretch;padding:8px;box-shadow:0 22px 48px rgba(0,0,0,.5);z-index:30;backdrop-filter:blur(14px)}
+.aapp .nav.on{display:flex}
+.aapp .nav button{flex:1;border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-size:11px;font-weight:600}
+.aapp .nav button.on{color:var(--amber2);background:rgba(246,169,59,.13)}
+.aapp .nav .fab{flex:none;width:62px;height:62px;border-radius:50%;background:linear-gradient(145deg,#ffc15c,#f0931f);color:#171006;align-self:flex-start;transform:translateY(-26px);border:6px solid #0e1220;box-shadow:0 16px 34px rgba(246,169,59,.42);display:grid;place-items:center}
+.aapp .sheetwrap{position:absolute;inset:0;background:rgba(4,6,12,.66);z-index:40;display:none;align-items:flex-end}
+.aapp .sheetwrap.on{display:flex}
+.aapp .sheet{width:100%;max-height:88%;overflow-y:auto;background:#171f35;border-radius:30px 30px 0 0;border-top:1px solid var(--line);padding:14px 20px calc(26px + env(safe-area-inset-bottom));animation:aapp-up .3s ease;scrollbar-width:none}
+.aapp .sheet::-webkit-scrollbar{display:none}
+@keyframes aapp-up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.aapp .grab{width:44px;height:5px;border-radius:99px;background:#39466b;margin:0 auto 18px}
+.aapp .sheet h3{font-size:21px}
+.aapp .sheet .sub{color:var(--muted);font-size:13.5px;line-height:1.55;margin:6px 0 18px}
+.aapp .actionrow{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:14px 2px;border-bottom:1px solid var(--line)}
+.aapp .actionrow:last-of-type{border-bottom:0}
+.aapp .actionrow b{display:block;font-size:15.5px}
+.aapp .actionrow span{color:var(--muted);font-size:12.5px;display:block;margin-top:2px}
+.aapp .kv{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.aapp .kv span{color:var(--muted)}
+.aapp .kv b{text-align:right}
+.aapp .btnrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.aapp .btnrow .btn{min-height:52px;font-size:15px}
+.aapp .methods{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 18px}
+.aapp .method{min-height:52px;border-radius:16px;background:#11182b;border:1px solid var(--line);font-weight:700;color:var(--muted)}
+.aapp .method.on{background:rgba(246,169,59,.16);border-color:var(--amber);color:var(--amber2)}
+.aapp .toast{position:absolute;left:20px;right:20px;bottom:104px;z-index:60;background:#222d4d;border:1px solid rgba(170,185,225,.3);border-radius:18px;padding:14px 16px;font-size:14px;font-weight:600;display:none;align-items:center;gap:10px;box-shadow:0 20px 44px rgba(0,0,0,.5)}
+.aapp .toast.on{display:flex;animation:aapp-fade .25s ease}
+.aapp .toast i{width:26px;height:26px;border-radius:50%;background:rgba(46,230,168,.18);color:var(--green);display:grid;place-items:center;font-style:normal;flex:none}
+.aapp .qrbox{background:#fff;border-radius:26px;padding:22px;width:262px;margin:8px auto 16px}
+.aapp .count{text-align:center;color:var(--muted);font-size:13.5px}
+.aapp .count b{color:var(--amber2);font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:17px}
+.aapp .backrow{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.aapp .backrow h2{font-size:22px}
+.aapp .empty{text-align:center;color:var(--muted);padding:34px 12px;line-height:1.6}
+.aapp select.input{appearance:none}
+.aapp textarea.input{min-height:86px;padding:14px 16px;resize:vertical}
+.aapp .btn:disabled{opacity:.5;box-shadow:none;cursor:not-allowed}
+.aapp .studentrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 4px;border-bottom:1px solid var(--line);border-radius:14px}
+.aapp .studentrow:last-child{border-bottom:0}
+.aapp .studentrow:active{background:rgba(246,169,59,.08)}
+.aapp .studentrow b{display:block;font-size:15px}
+.aapp .studentrow span{color:var(--muted);font-size:12.5px;display:block;margin-top:2px}
+.aapp .selectedcard{display:flex;align-items:center;gap:12px;background:rgba(246,169,59,.10);border:1px solid rgba(246,169,59,.4);border-radius:20px;padding:14px;margin-bottom:16px}
+.aapp .selectedcard b{display:block;font-size:15.5px}
+.aapp .selectedcard span{color:var(--muted);font-size:12.5px;display:block;margin-top:2px}
+.aapp .changebtn{color:var(--amber2);font-weight:700;font-size:13.5px;padding:8px 4px;flex:none}
+.aapp .picklabel{font-size:12px;font-weight:700;color:var(--muted2);margin:2px 2px 6px}
+.aapp .notice{padding:16px 0;border-bottom:1px solid var(--line)}
+.aapp .notice:last-child{border-bottom:0}
+.aapp .notice b{font-size:15.5px;display:block;line-height:1.4}
+.aapp .notice p{color:var(--muted);font-size:13.5px;line-height:1.6;margin:8px 0 12px}
+.aapp .notice .meta{color:var(--muted2);font-size:12px;display:block;margin-top:3px}
+.aapp .delbtn{width:38px;height:38px;border-radius:12px;background:rgba(255,107,107,.12);color:#ff8585;display:grid;place-items:center;flex:none}
+.aapp .pillrow{display:flex;gap:8px;flex-wrap:wrap}
+.aapp .expnote{background:#11182b;border:1px solid var(--line);border-radius:16px;padding:13px 15px;font-size:13px;line-height:1.6;color:#c6d0ea;margin-bottom:14px}
+.aapp .expnote b{color:var(--amber2)}
+.aapp .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media(max-width:900px){
+.aapp .intro{display:none}
+.aapp .stage{padding:0}
+.aapp{width:100vw;height:100dvh;border-radius:0;border:0}
+}
+
+/* ===== Real-app adaptation (frame -> app column) ===== */
+.aapp{position:relative;width:100%;max-width:430px;margin:0 auto;height:auto;min-height:100dvh;border:0;border-radius:0;box-shadow:none;overflow-x:hidden;overflow-y:visible;flex:none;
+  background:radial-gradient(620px 420px at 50% -8%,#1d2745 0%,transparent 62%),linear-gradient(180deg,#10162a,#0e1220 42%);
+  font-family:Inter,system-ui,sans-serif;color:var(--text);font-size:16px;line-height:normal}
+@media(min-width:480px){.aapp{border-left:1px solid rgba(170,185,225,.22);border-right:1px solid rgba(170,185,225,.22);box-shadow:0 0 80px rgba(0,0,0,.5)}}
+.aapp .screen{position:relative;inset:auto;overflow:visible;min-height:100dvh;
+  padding:calc(26px + env(safe-area-inset-top,0px)) 20px calc(128px + env(safe-area-inset-bottom,0px))}
+.aapp .screen.on{display:block}
+.aapp .nav{position:fixed;left:50%;right:auto;transform:translateX(-50%);width:calc(min(430px,100vw) - 28px);
+  bottom:max(14px,env(safe-area-inset-bottom,0px))}
+.aapp .nav.on{display:flex}
+.aapp .sheetwrap{position:fixed;inset:0;justify-content:center;z-index:70}
+.aapp .sheet{width:100%;max-width:430px;max-height:88dvh}
+.aapp .toast{position:fixed;left:50%;right:auto;transform:translateX(-50%);width:calc(min(430px,100vw) - 40px);
+  bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:80}
+.aapp .toast.on{display:flex}
+/* member-app interaction behaviour: no text select / callout / double-tap zoom */
+.aapp,.aapp *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.aapp input,.aapp textarea,.aapp select,.aapp [contenteditable="true"]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.aapp img{-webkit-user-drag:none}
+.aapp h1,.aapp h2,.aapp h3{font-weight:700}
+.aapp p{margin:0}
+.aapp a{color:inherit;text-decoration:none}
+.aapp button{font-family:inherit}
+.aapp button:focus-visible,.aapp a:focus-visible,.aapp input:focus-visible,.aapp select:focus-visible,.aapp textarea:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.aapp .qrbox img{display:block;width:100%;height:auto}
+/* ===== Neutralise index.css global leaks inside .aapp ===== */
+.aapp .card{box-shadow:none;min-width:0}
+.aapp .stat::before{content:none}
+.aapp .stat{box-shadow:none}
+.aapp .badge{border:2px solid #0e1220}
+.aapp .tile .badge{border:0}
+.aapp .chip{display:inline-block;max-width:none;overflow-wrap:normal}
+.aapp .btn{display:block;padding:0;white-space:normal;gap:0;transition:none}
+.aapp .btn:active{transform:scale(.985)}
+.aapp .field{display:block}
+.aapp .field>label{font-size:13.5px;color:#c6d0ea}
+.aapp .input,.aapp select.input,.aapp textarea.input{font-size:16px;line-height:normal;box-shadow:none}
+.aapp .search{display:block}
+.aapp .search svg{left:16px;pointer-events:none}
+.aapp .check{justify-content:flex-start;background:none;border:0;border-radius:0}
+.aapp .check:hover{background:none}
+.aapp .avatar{border-radius:17px}
+.aapp .kv{flex-direction:row;min-width:0}
+.aapp .kv .k,.aapp .kv .v{overflow-wrap:normal}
+.aapp .empty .ic{display:none}
+.aapp .link{white-space:normal}
+.aapp .row{flex-wrap:nowrap}
+@media(max-width:380px){.aapp .screen{padding-left:16px;padding-right:16px}}
+
+/* Bottom nav: global .nav is a sidebar column — force prototype row */
+.aapp .nav{flex-direction:row;gap:0;margin-top:0;align-items:stretch}
+.aapp .nav button{flex:1 1 0;min-width:0;width:auto;padding:0}
+.aapp .nav .fab{flex:none}
+
+/* Avatar initials + row icons centred (listrow span display:block leak) */
+.aapp .listrow .ini,.aapp .ini{display:grid;place-items:center;text-align:center;line-height:1}
+.aapp .listrow .ic{display:grid;place-items:center}
+.aapp .avatar{display:grid;place-items:center;text-align:center;line-height:1}
+
+/* Popup/action-row icons centred (actionrow span leak) */
+.aapp .actionrow .ini,.aapp .actionrow .ic{display:grid;place-items:center;width:46px;height:46px;border-radius:16px;flex:none;margin:0}
+.aapp .stat .ic,.aapp .qa .ic,.aapp .tile .ic{display:grid;place-items:center}
+
+/* Gym QR poster (screen + print) */
+.aapp .gym-poster{background:radial-gradient(120% 90% at 50% 0%,#2a2113 0%,#141b2e 55%,#0e1220 100%);border:1px solid rgba(246,169,59,.45);border-radius:26px;padding:26px 22px;width:min(340px,100%);margin:8px auto 16px;text-align:center;color:#f4f6ff;box-shadow:0 18px 44px rgba(0,0,0,.45);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.aapp .gym-poster *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.aapp .gym-poster-badge{display:inline-block;background:linear-gradient(145deg,#ffc15c,#f0931f);color:#171006;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;border-radius:999px;padding:6px 14px;margin-bottom:14px}
+.aapp .gym-poster-qr{background:#fff;border-radius:20px;padding:16px;margin:16px 0 4px}
+.aapp .gym-poster img{display:block;width:100%;height:auto}
+.aapp .gym-poster-name{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:26px;font-weight:800;color:#fff}
+.aapp .gym-poster-title{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:28px;font-weight:800;margin-top:14px;color:#ffb84d}
+.aapp .gym-poster-sub{color:#aebadd;font-size:13.5px;margin-top:6px;line-height:1.5}
+
+/* ===== Detailed polish: match member UI tokens + kill remaining leaks ===== */
+/* Member tokens: --surface #161d2e, border-soft #1e2740, radius 20, radial bg */
+.aapp{background-image:radial-gradient(1200px 600px at 78% -8%,#1a2136 0%,rgba(26,33,54,0) 60%),radial-gradient(900px 500px at 0% 0%,#16223a 0%,rgba(22,34,58,0) 55%),linear-gradient(180deg,#10162a,#0e1220 42%)}
+.aapp .card,.aapp .qa,.aapp .tile,.aapp .iconbtn{background:#161d2e;border-color:#1e2740;box-shadow:0 14px 34px -22px rgba(0,0,0,.75)}
+.aapp .stat{border-color:#1e2740;box-shadow:0 14px 34px -22px rgba(0,0,0,.75)}
+.aapp .sec h3{font-size:17px}
+.aapp .sec button{font-weight:600;padding:6px 2px}
+/* Global leaks, systematically (index.css class collisions) */
+.aapp .badge{display:grid;place-items:center;padding:0 5px;font-size:11px;line-height:1}
+.aapp .chip{display:inline-flex;align-items:center;justify-content:center;gap:0;border-radius:999px;padding:0 16px;font-size:13.5px}
+.aapp .btn{display:grid;place-items:center;text-align:center;border:0;border-radius:18px;font-size:16.5px;font-weight:800;padding:0 16px;transition:transform .1s,filter .15s}
+.aapp .btn:hover{filter:brightness(1.05)}
+.aapp .btn.ghost{border:1px solid var(--line)}
+.aapp a.btn{text-decoration:none}
+.aapp .field{display:block;min-width:0;margin-bottom:16px}
+.aapp .input,.aapp select.input,.aapp textarea.input{width:100%;max-width:100%;min-width:0;box-sizing:border-box;background:#151c30;border:1px solid var(--line);border-radius:18px;padding:0 16px;font-size:16px;color:var(--text)}
+.aapp textarea.input{padding:14px 16px}
+.aapp input[type="date"].input{-webkit-appearance:none;appearance:none;text-align:left}
+.aapp .search{display:block;position:relative}
+.aapp .check{display:flex;justify-content:flex-start}
+.aapp .avatar{width:50px;height:50px;font-size:16px}
+.aapp .empty{display:block;padding:30px 14px}
+.aapp .kv{display:flex;flex-direction:row;align-items:center}
+.aapp .kv>span{min-width:0}
+.aapp .link{background:none;border:0}
+.aapp .row{flex-wrap:nowrap;min-width:0}
+.aapp .nav{margin:0;gap:0}
+/* Icon tiles centred everywhere, whatever the parent span rules say */
+.aapp .ic,.aapp .ini{display:grid;place-items:center;flex:none;line-height:1}
+.aapp .listrow .ini,.aapp .studentrow .ini,.aapp .selectedcard .ini,.aapp .actionrow .ini,.aapp .install-hint .ini{margin:0}
+.aapp .tile .ic,.aapp .stat .ic,.aapp .qa .ic{margin-bottom:12px}
+.aapp .qa .ic{margin-bottom:7px}
+.aapp .qrbanner .ic{margin:0}
+/* Press states + rhythm */
+.aapp .listrow,.aapp .actionrow,.aapp .qa,.aapp .tile,.aapp .stat,.aapp .chip,.aapp .method,.aapp .iconbtn,.aapp .nav button{transition:transform .1s,background .15s,border-color .15s}
+.aapp .qa:active,.aapp .tile:active,.aapp .stat:active,.aapp .iconbtn:active{transform:scale(.97)}
+.aapp .listrow:active,.aapp .actionrow:active{background:rgba(246,169,59,.06);border-radius:14px}
+.aapp .chip:active,.aapp .method:active{transform:scale(.96)}
+.aapp .nav button:active{transform:scale(.94)}
+.aapp .nav .fab:active{transform:translateY(-26px) scale(.94)}
+.aapp .sheet{box-shadow:0 -24px 60px rgba(0,0,0,.55)}
+.aapp .hint{display:block;color:var(--muted2);font-size:12.5px;margin:7px 2px 0;line-height:1.5}
+.aapp .field .hint{margin-top:7px}
+/* Fee summary (edit member) */
+.aapp .feesummary{background:#11182b;border:1px solid var(--line);border-radius:20px;padding:16px;margin:4px 0 18px}
+.aapp .feesummary-title{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:16px;display:block}
+.aapp .feesummary .kv{padding:11px 0}
+.aapp .feesummary .kv.total{border-bottom:0;padding-bottom:2px}
+.aapp .feesummary .kv.total span{color:var(--text);font-weight:700}
+.aapp .feesummary .kv.total b{color:var(--amber2);font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:19px}
+/* Install hint + update bar (member PWA pattern) */
+.aapp .install-hint{display:flex;align-items:center;gap:13px;width:100%;text-align:left;background:linear-gradient(135deg,rgba(246,169,59,.16),rgba(246,169,59,.05));border:1px solid rgba(246,169,59,.35);border-radius:20px;padding:14px 16px;margin-bottom:16px;color:var(--text)}
+.aapp .install-hint .ini{width:44px;height:44px;border-radius:14px}
+.aapp .install-hint b{display:block;font-size:14.5px;line-height:1.4}
+.aapp .install-hint .grow>span{display:block;color:var(--muted);font-size:12.5px;line-height:1.5;margin-top:2px}
+.aapp .updatebar{position:fixed;left:50%;transform:translateX(-50%);width:calc(min(430px,100vw) - 28px);bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:90;display:flex;align-items:center;gap:10px;background:#222d4d;border:1px solid rgba(170,185,225,.3);border-radius:20px;padding:14px 16px;box-shadow:0 20px 44px rgba(0,0,0,.5)}
+.aapp .updatebar b{display:block;font-size:14.5px}
+.aapp .updatebar .grow>span{display:block;color:var(--muted);font-size:12.5px;margin-top:2px;line-height:1.45}
+.aapp .updatebar .later{color:var(--muted);font-weight:700;font-size:13.5px;padding:8px 4px;flex:none}
+.aapp .updatebar .now{background:linear-gradient(145deg,#ffb84d,#f0931f);color:#1a1002;font-weight:800;font-size:13.5px;border-radius:12px;padding:10px 14px;flex:none}
+/* Loading skeletons */
+.aapp .skl{padding:16px 0}
+.aapp .skl-row{display:flex;align-items:center;gap:12px;padding:10px 0}
+.aapp .skl-tile{width:46px;height:46px;border-radius:16px;flex:none}
+.aapp .skl-lines{flex:1;min-width:0}
+.aapp .skl-line{height:12px;border-radius:6px;margin:6px 0}
+.aapp .skl-tile,.aapp .skl-line{background:linear-gradient(90deg,#1a2238 25%,#232e4c 50%,#1a2238 75%);background-size:200% 100%;animation:aapp-skl 1.2s ease-in-out infinite}
+@keyframes aapp-skl{from{background-position:200% 0}to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.aapp .skl-tile,.aapp .skl-line{animation:none}}
+
+/* ===== QA fixes: toast error, confirm, error cards, desktop, print scope ===== */
+.aapp .toast.err{border-color:rgba(255,107,107,.55)}
+.aapp .toast.err i{background:rgba(255,107,107,.18);color:#ff8585}
+.aapp .errorcard{padding:16px}
+.aapp .errorcard .btn{margin-top:12px}
+.aapp .confirmwrap{z-index:85;align-items:center;padding:20px}
+.aapp .confirmsheet{max-width:430px;border-radius:26px;padding:22px 20px calc(20px + env(safe-area-inset-bottom))}
+.aapp .btn.danger-solid{background:linear-gradient(145deg,#ff8585,#e5484d);color:#fff;box-shadow:0 16px 36px rgba(229,72,77,.30)}
+.aapp .fab-spacer{flex:1 1 0}
+.aapp .input:disabled,.aapp select.input:disabled,.aapp textarea.input:disabled{opacity:.55;cursor:not-allowed}
+.aapp .chip:disabled{opacity:.55;cursor:not-allowed}
+.aapp .method:disabled,.aapp .changebtn:disabled{opacity:.55;cursor:not-allowed}
+
+/* Print: only the gym poster, and only when it is actually on the page —
+   never blank other pages (desktop attendance poster etc.). */
+@media print{
+  body:has(.aapp .gym-poster) *{visibility:hidden !important}
+  body:has(.aapp .gym-poster) .aapp .gym-poster,
+  body:has(.aapp .gym-poster) .aapp .gym-poster *{visibility:visible !important}
+  body:has(.aapp .gym-poster) .aapp .gym-poster{position:fixed;inset:0;width:100%;height:100%;margin:0;border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px}
+  body:has(.aapp .gym-poster) .aapp .gym-poster img{width:min(70vw,520px)}
+  body:has(.aapp .gym-poster) .aapp .gym-poster-name{font-size:34px}
+  body:has(.aapp .gym-poster) .aapp .gym-poster-title{font-size:40px}
+  body:has(.aapp .gym-poster) .aapp .gym-poster-sub{font-size:18px}
+}
+
+/* Desktop wide: admin home/modules use the width, mobile unchanged below. */
+@media(min-width:1024px){
+  .aapp{max-width:1100px}
+  .aapp .screen{padding-left:32px;padding-right:32px}
+  .aapp .stats{grid-template-columns:repeat(4,1fr)}
+  .aapp .qa-grid{grid-template-columns:repeat(4,1fr)}
+  .aapp .tiles{grid-template-columns:repeat(4,1fr)}
+  .aapp .mini{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+  .aapp .nav{width:calc(min(1100px,100vw) - 28px)}
+  .aapp .sheet{max-width:560px}
+  .aapp .confirmsheet{max-width:480px}
+  .aapp .toast{width:calc(min(560px,100vw) - 40px)}
+  .aapp .updatebar{width:calc(min(1100px,100vw) - 28px)}
+  .aapp .login{max-width:480px;margin:0 auto}
+  .aapp .gym-poster{width:min(420px,100%)}
+}
+
+/* ===== UI-defect fixes 2026-12-31 (section 3) ===== */
+/* H1: parent-span rules (.aapp .listrow span = 0-2-1) beat accent classes
+   (.aapp .a-amber = 0-2-0), greying icons/initials/pills/amounts. Restore
+   accent colour + shape with higher-specificity scoped rules. */
+.aapp span.ic,.aapp span.ini{display:grid;place-items:center;margin-top:0;line-height:1}
+.aapp .stat span.ic,.aapp .tile span.ic{margin-bottom:12px}
+.aapp .qa span.ic{margin-bottom:7px}
+.aapp span.ic.a-amber,.aapp span.ini.a-amber{background:rgba(246,169,59,.16);color:var(--amber2)}
+.aapp span.ic.a-green,.aapp span.ini.a-green{background:rgba(46,230,168,.14);color:var(--green)}
+.aapp span.ic.a-sky,.aapp span.ini.a-sky{background:rgba(56,189,248,.14);color:var(--sky)}
+.aapp span.ic.a-violet,.aapp span.ini.a-violet{background:rgba(167,139,250,.16);color:var(--violet)}
+.aapp span.ic.a-coral,.aapp span.ini.a-coral{background:rgba(255,107,107,.14);color:#ff8585}
+.aapp span.pill{display:inline-flex;align-items:center;justify-content:center;font-size:11px;line-height:1.35;margin-top:0;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+.aapp span.pill.p-green{background:rgba(46,230,168,.14);color:var(--green)}
+.aapp span.pill.p-amber{background:rgba(246,169,59,.16);color:var(--amber2)}
+.aapp span.pill.p-coral{background:rgba(255,107,107,.14);color:#ff8585}
+.aapp span.pill.p-sky{background:rgba(56,189,248,.14);color:var(--sky)}
+.aapp span.pill.p-violet{background:rgba(167,139,250,.16);color:var(--violet)}
+.aapp span.amt{display:inline-block;color:var(--text);font-size:15px;margin-top:0}
+.aapp .stat span.up{color:var(--green)} .aapp .stat span.warn{color:var(--amber2)}
+/* H3: select chevron (appearance:none removed the native one) */
+.aapp select.input{-webkit-appearance:none;appearance:none;padding-right:46px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%239aa7c7' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 16px center}
+.aapp select.input:disabled{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%237482a3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")}
+/* Tap targets >=44px */
+.aapp .chip{min-height:44px}
+.aapp .delbtn{width:44px;height:44px}
+.aapp .eye{width:44px;height:44px;right:6px}
+.aapp .sec button{min-height:44px;padding:6px 8px;margin:-6px -8px}
+.aapp .changebtn{min-height:44px;padding:8px 10px}
+.aapp .link{min-height:44px;display:inline-flex;align-items:center}
+.aapp .check{min-height:44px}
+.aapp .updatebar .later,.aapp .updatebar .now{min-height:44px}
+.aapp .listrow .link{min-height:44px;padding:4px 2px}
+.aapp .nav button{min-height:44px}
+/* Contrast: faint text + placeholders + coral badge (white on #ff6b6b was 2.78:1) */
+.aapp{--muted2:#8b99bb}
+.aapp .input::placeholder,.aapp textarea.input::placeholder{color:#8b99bb;opacity:1}
+.aapp .badge{background:#c93a3a;color:#fff}
+.aapp .hint,.aapp .picklabel{color:var(--muted)}
+/* Truncation / overflow discipline in rows and cards */
+.aapp .studentrow b,.aapp .selectedcard b,.aapp .actionrow b,.aapp .tile b{
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aapp .studentrow span,.aapp .selectedcard span,.aapp .actionrow span{overflow-wrap:anywhere}
+.aapp .head h2,.aapp .head .gym{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aapp .head>div{min-width:0}
+.aapp .kv b{min-width:0;overflow-wrap:anywhere}
+.aapp .kv span{flex:none}
+.aapp .stat b,.aapp .summary .big{overflow-wrap:anywhere}
+.aapp .qa{overflow-wrap:anywhere}
+.aapp .notice b,.aapp .notice p{overflow-wrap:anywhere}
+.aapp .pillrow .pill{max-width:100%}
+/* Copyable text (phone/email/notice/URL) despite app-wide no-select */
+.aapp .kv b,.aapp .notice p,.aapp .notice b,.aapp .expnote,.aapp .gym-poster,
+.aapp .listrow .grow>span,.aapp .studentrow .grow>span{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+/* Sheet: scroll containment, close button, sticky grab+close row */
+.aapp .sheetwrap{overscroll-behavior:contain}
+.aapp .sheet{overscroll-behavior:contain;position:relative}
+.aapp .sheet-close{position:absolute;top:10px;right:14px;width:44px;height:44px;border-radius:14px;
+  background:#11182b;border:1px solid var(--line);color:var(--muted);display:grid;place-items:center;z-index:2}
+.aapp .sheet-close:disabled{opacity:.45;cursor:not-allowed}
+.aapp .sheet h3{padding-right:52px}
+.aapp .confirmsheet h3{padding-right:52px}
+/* Toast above confirm + update bar so errors are never hidden */
+.aapp .toast{z-index:95}
+.aapp.has-updatebar .toast{bottom:calc(196px + env(safe-area-inset-bottom,0px))}
+/* Role-gated quick grid: no empty columns when actions are hidden */
+.aapp .qa-grid{grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
+/* Login on short screens: compact logo so form + links stay reachable */
+@media(max-height:720px){
+  .aapp .logo{width:60px;height:60px;border-radius:19px;font-size:32px;margin:8px auto 14px}
+  .aapp .login h1{font-size:26px}
+  .aapp .login .sub{margin:8px 8px 18px}
+}
+/* Tablet dead zone (700-1023): use the width instead of a 430px column */
+@media(min-width:700px) and (max-width:1023px){
+  .aapp{max-width:720px}
+  .aapp .screen{padding-left:28px;padding-right:28px}
+  .aapp .tiles{grid-template-columns:repeat(3,1fr)}
+  .aapp .nav{width:calc(min(720px,100vw) - 28px)}
+  .aapp .toast{width:calc(min(560px,100vw) - 40px)}
+  .aapp .updatebar{width:calc(min(720px,100vw) - 28px)}
+  .aapp .login{max-width:480px;margin:0 auto}
+}
+/* H4 desktop-wide caps: keep wide dashboard grids, cap nav/forms/search */
+@media(min-width:1024px){
+  .aapp .nav{width:min(720px,calc(100vw - 28px))}
+  .aapp .updatebar{width:min(720px,calc(100vw - 28px))}
+  .aapp .screen>.search,.aapp .screen>.chips{max-width:720px}
+  .aapp .screen>.field,.aapp .screen>form{max-width:720px}
+  .aapp .qa-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .aapp span.pill{max-width:320px}
+}
+/* Print: never print chrome/toast/sheets (poster isolation above wins) */
+@media print{
+  .aapp .nav,.aapp .toast,.aapp .updatebar,.aapp .sheetwrap{display:none !important}
+}
+
+/* Growth line graph */
+.aapp .growth{background:linear-gradient(160deg,#1a2238,#141b2e);border:1px solid var(--line);border-radius:24px;padding:16px;margin-top:14px}
+.aapp .growth-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.aapp .growth-head b{font-size:17px;display:block}
+.aapp .growth-head span{color:var(--muted);font-size:12.5px}
+.aapp .growth-deltas{display:flex;gap:8px;font-size:12px;font-weight:800}
+.aapp .growth-deltas .up{color:var(--green)} .aapp .growth-deltas .down{color:#ff8585}
+.aapp .growth-chips{margin:12px 0 6px;flex-wrap:wrap}
+.aapp .growth-svg{width:100%;height:auto;display:block}
+.aapp .growth-grid{stroke:rgba(170,185,225,.12);stroke-width:1}
+.aapp .growth-area{fill:rgba(246,169,59,.13)}
+.aapp .growth-line{fill:none;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+.aapp .growth-line.coll{stroke:#ffb84d}.aapp .growth-line.mem{stroke:#2ee6a8}
+.aapp .growth-dot.coll{fill:#ffb84d;stroke:#141b2e;stroke-width:2}
+.aapp .growth-dot.mem{fill:#2ee6a8;stroke:#141b2e;stroke-width:2}
+.aapp .growth-x{fill:#7482a3;font-size:17px;text-anchor:middle;font-family:Inter,system-ui,sans-serif}
+.aapp .growth-legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:12.5px;margin-top:6px}
+.aapp .growth-legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.aapp .growth-legend .dot.coll{background:#ffb84d}.aapp .growth-legend .dot.mem{background:#2ee6a8}
+
+/* Poster print: full A4 page, centred, no background page showing */
+@page{size:A4;margin:0}
+@media print{
+  html:has(.aapp .gym-poster),body:has(.aapp .gym-poster){margin:0 !important;padding:0 !important;background:#0e1220 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body:has(.aapp .gym-poster) .aapp{max-width:none !important;width:100% !important;margin:0 !important;padding:0 !important;background:#0e1220 !important}
+  body:has(.aapp .gym-poster) .aapp .gym-poster{position:fixed;top:0;left:0;right:0;bottom:0;width:100vw;height:100vh;max-width:none;margin:0;border:0;border-radius:0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px;text-align:center}
+  body:has(.aapp .gym-poster) .aapp .gym-poster-qr{width:min(62vw,460px)}
+  body:has(.aapp .gym-poster) .aapp .gym-poster img{width:100%}
+}
+
+/* Growth period segmented control: 4 equal compact buttons, one row */
+.aapp .growth-chips{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#10172a;border:1px solid var(--line);border-radius:16px;padding:4px;margin:12px 0 8px}
+.aapp .growth-chips .chip{padding:9px 2px;font-size:12px;font-weight:700;border:0;border-radius:12px;background:transparent;color:var(--muted);white-space:nowrap;text-align:center;min-height:38px}
+.aapp .growth-chips .chip.on{background:linear-gradient(145deg,#ffc15c,#f0931f);color:#171006;box-shadow:0 6px 16px rgba(246,169,59,.30)}
+@media(max-width:380px){.aapp .growth-chips .chip{font-size:11px}}
+
+/* iOS print: single page only, hide everything else with display none */
+@media print{
+  body:has(.aapp .gym-poster) .aapp > *:not(.screen){display:none !important}
+  body:has(.aapp .gym-poster) .aapp .screen > *:not(.gym-poster){display:none !important}
+  body:has(.aapp .gym-poster) .aapp .screen{padding:0 !important;margin:0 !important;min-height:0 !important}
+  body:has(.aapp .gym-poster) .aapp .gym-poster{position:static;width:100%;height:100vh;page-break-after:avoid;break-after:avoid;overflow:hidden}
+}
+
+.aapp .grabzone{padding:6px 0 14px;margin:-6px 0 2px;touch-action:none;cursor:grab}
+.aapp .grabzone .grab{margin:0 auto}
+
+/* Notifications bell + More tiles: clear icon, unread count */
+.aapp .iconbtn{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;position:relative;flex:none;color:var(--text)}
+.aapp .iconbtn svg{width:24px;height:24px}
+.aapp .iconbtn .badge,.aapp .tile .badge{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--coral,#ff6b6b);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;border:2px solid #0e1220;line-height:1;z-index:2}
+.aapp .tile{position:relative}
+.aapp .tile .badge{top:12px;right:12px}
+.aapp .tile .ic svg{width:26px;height:26px}

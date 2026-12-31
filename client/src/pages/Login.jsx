@@ -34,6 +34,7 @@ export default function Login() {
 
   return (
     <div
+      className="auth-page"
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -70,9 +71,10 @@ export default function Login() {
 
         <Card>
           <form onSubmit={handleSubmit} className="stack" style={{ gap: 16 }}>
-            <Field label="Email address">
+            <Field label="Email address" htmlFor="login-email">
               <div style={{ position: 'relative' }}>
                 <input
+                  id="login-email"
                   type="email"
                   className="input"
                   style={{ paddingLeft: 38 }}
@@ -94,9 +96,10 @@ export default function Login() {
               </div>
             </Field>
 
-            <Field label="Password">
+            <Field label="Password" htmlFor="login-password">
               <div style={{ position: 'relative' }}>
                 <input
+                  id="login-password"
                   type="password"
                   className="input"
                   style={{ paddingLeft: 38 }}

@@ -13,6 +13,7 @@ import { Spinner } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import { initials } from '../lib/format.js';
+import ErrorState from './ErrorState.jsx';
 
 export default function Students() {
   const { money, labels } = useSettings();
@@ -31,14 +32,14 @@ export default function Students() {
     return () => clearTimeout(t);
   }, [q]);
 
-  const { data: classes } = useApi(() => ClassesAPI.list(), []);
+  const { data: classes, error: classesError, refetch: refetchClasses } = useApi(() => ClassesAPI.list(), []);
   const params = {
     ...(debouncedQ && { q: debouncedQ }),
     ...(classPlan && { classPlan }),
     ...(status && { status }),
     sort,
   };
-  const { data: students, loading, refetch } = useApi(
+  const { data: students, loading, error, refetch } = useApi(
     () => StudentsAPI.list(params),
     [debouncedQ, classPlan, status, sort]
   );
@@ -80,12 +81,13 @@ export default function Students() {
           <Search size={16} />
           <input
             className="input"
+            aria-label={`Search ${labels.memberPlural.toLowerCase()}`}
             placeholder={`Search by ${labels.memberSingular.toLowerCase()}, ID, ${labels.contactPersonLabel.toLowerCase()} or phone…`}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <select className="select" value={classPlan} onChange={(e) => setClassPlan(e.target.value)}>
+        <select className="select" aria-label={labels.categorySingular} value={classPlan} onChange={(e) => setClassPlan(e.target.value)}>
           <option value="">All {labels.categoryPlural.toLowerCase()}</option>
           {(classes || []).map((c) => (
             <option key={c._id} value={c._id}>
@@ -93,13 +95,13 @@ export default function Students() {
             </option>
           ))}
         </select>
-        <select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <select className="select" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Any status</option>
           <option value="active">Active</option>
           <option value="paused">On leave (Paused)</option>
           <option value="inactive">Inactive</option>
         </select>
-        <select className="select" value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select className="select" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="remaining">Sort: Expiring first</option>
           <option value="name">Sort: Name (A–Z)</option>
           <option value="recent">Sort: Recently added</option>
@@ -109,6 +111,9 @@ export default function Students() {
       <Card bodyClass="tight">
         {loading ? (
           <Spinner />
+        ) : error ? (
+          <ErrorState title={`${labels.memberPlural} couldn’t load`} error={error}
+            onRetry={() => { refetch().catch(() => {}); if (classesError) refetchClasses().catch(() => {}); }} />
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Users}

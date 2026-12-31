@@ -13,6 +13,10 @@ import auditRoutes from './auditRoutes.js';
 import attendanceRoutes from './attendanceRoutes.js';
 import discountRoutes from './discountRoutes.js';
 import dietRoutes from './dietRoutes.js';
+import memberRoutes from './memberRoutes.js';
+import publicRoutes from './publicRoutes.js';
+import enquiryRoutes from './enquiryRoutes.js';
+import noticeRoutes, { memberNoticeRoutes } from './noticeRoutes.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
@@ -24,6 +28,9 @@ router.get('/health', (req, res) =>
 // Public Auth & Desk QR Self Check-In routes
 router.use('/auth', authRoutes);
 router.use('/attendance', attendanceRoutes);
+router.use('/member/notices', memberNoticeRoutes);
+router.use('/member', memberRoutes);
+router.use('/public', publicRoutes);
 
 // Protected Tenant-scoped routes
 router.use('/students', requireAuth, studentRoutes);
@@ -38,5 +45,7 @@ router.use('/users', requireAuth, userRoutes);
 router.use('/audit-logs', requireAuth, auditRoutes);
 router.use('/discounts', requireAuth, discountRoutes);
 router.use('/diet', requireAuth, dietRoutes);
+router.use('/enquiries', requireAuth, enquiryRoutes);
+router.use('/notices', requireAuth, noticeRoutes);
 
 export default router;

@@ -14,15 +14,11 @@ import { Spinner } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import PaymentModal from '../components/students/PaymentModal.jsx';
-import { formatDate } from '../lib/format.js';
+import { formatDate, formatMonthKey } from '../lib/format.js';
+import ErrorState from './ErrorState.jsx';
 
-function monthLabel(key) {
-  if (!key) return '—';
-  const d = new Date(`${key}-01T00:00:00`);
-  return Number.isNaN(d.getTime())
-    ? key
-    : d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-}
+// forMonth keys are IST business months.
+const monthLabel = formatMonthKey;
 
 function StudentPickModal({ students, labels, onPick, onClose }) {
   const [sel, setSel] = useState('');
@@ -48,8 +44,8 @@ function StudentPickModal({ students, labels, onPick, onClose }) {
         </>
       }
     >
-      <Field label={`Which ${labels.memberSingular.toLowerCase()}?`}>
-        <select className="select" value={sel} onChange={(e) => setSel(e.target.value)}>
+      <Field label={`Which ${labels.memberSingular.toLowerCase()}?`} htmlFor="pay-pick-member">
+        <select id="pay-pick-member" className="select" value={sel} onChange={(e) => setSel(e.target.value)}>
           <option value="">Select a {labels.memberSingular.toLowerCase()}…</option>
           {students.map((s) => (
             <option key={s._id} value={s._id}>
@@ -72,14 +68,14 @@ export default function Payments() {
   const [payFor, setPayFor] = useState(null);
   const [toDelete, setToDelete] = useState(null);
 
-  const { data: students } = useApi(() => StudentsAPI.list({ sort: 'name' }), []);
+  const { data: students, error: studentsError, refetch: refetchStudents } = useApi(() => StudentsAPI.list({ sort: 'name' }), []);
   const params = {
     ...(student && { student }),
     ...(method && { method }),
     ...(from && { from }),
     ...(to && { to }),
   };
-  const { data: payments, loading, refetch } = useApi(
+  const { data: payments, loading, error, refetch } = useApi(
     () => PaymentsAPI.list(params),
     [student, method, from, to]
   );
@@ -114,7 +110,7 @@ export default function Payments() {
       </div>
 
       <div className="toolbar">
-        <select className="select" value={student} onChange={(e) => setStudent(e.target.value)}>
+        <select className="select" aria-label={labels.memberSingular} value={student} onChange={(e) => setStudent(e.target.value)}>
           <option value="">All {labels.memberPlural.toLowerCase()}</option>
           {(students || []).map((s) => (
             <option key={s._id} value={s._id}>
@@ -122,7 +118,7 @@ export default function Payments() {
             </option>
           ))}
         </select>
-        <select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>
+        <select className="select" aria-label="Payment method" value={method} onChange={(e) => setMethod(e.target.value)}>
           <option value="">Any method</option>
           <option value="cash">Cash</option>
           <option value="upi">UPI</option>
@@ -131,9 +127,9 @@ export default function Payments() {
           <option value="other">Other</option>
         </select>
         <div className="hstack" style={{ gap: 6 }}>
-          <input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} title="From" />
+          <input type="date" className="input" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} title="From" />
           <span style={{ color: 'var(--text-faint)' }}>→</span>
-          <input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} title="To" />
+          <input type="date" className="input" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} title="To" />
         </div>
         {hasFilters && (
           <Button
@@ -158,6 +154,9 @@ export default function Payments() {
       >
         {loading ? (
           <Spinner />
+        ) : error || studentsError ? (
+          <ErrorState title="Payments couldn’t load" error={error || studentsError}
+            onRetry={() => { refetch().catch(() => {}); refetchStudents().catch(() => {}); }} />
         ) : rows.length === 0 ? (
           <EmptyState
             icon={Receipt}
@@ -170,7 +169,7 @@ export default function Payments() {
               <thead>
                 <tr>
                   <th>Paid on</th>
-                  <th>Student</th>
+                  <th>{labels.memberSingular}</th>
                   <th>For month</th>
                   <th>Method</th>
                   <th className="right">Amount</th>
@@ -187,7 +186,7 @@ export default function Payments() {
                           {p.student.name}
                         </Link>
                       ) : (
-                        <span className="muted">Deleted student</span>
+                        <span className="muted">Deleted {labels.memberSingular.toLowerCase()}</span>
                       )}
                       {p.student?.classPlan?.name && (
                         <span className="tag-pill">{p.student.classPlan.name}</span>

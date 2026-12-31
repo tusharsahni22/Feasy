@@ -8,18 +8,11 @@ import { AuditLogsAPI } from '../api/endpoints.js';
 import Card from '../components/ui/Card.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import { Spinner } from '../components/ui/Loader.jsx';
+import { formatDateTime } from '../lib/format.js';
+import ErrorState from './ErrorState.jsx';
 
-function formatTimestamp(d) {
-  if (!d) return '';
-  return new Date(d).toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
+// Timestamps shown in IST, matching the server.
+const formatTimestamp = (d) => (d ? formatDateTime(d) : '');
 
 function actionTone(action) {
   if (action.includes('delete') || action.includes('remove')) return 'danger';
@@ -31,14 +24,17 @@ export default function AuditLogs() {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState('');
+  const [loadError, setLoadError] = useState(null);
 
   async function loadLogs() {
     setLoading(true);
+    setLoadError(null);
     try {
       const params = filterType ? { entityType: filterType } : {};
       const data = await AuditLogsAPI.list(params);
       setLogs(data);
     } catch (err) {
+      setLoadError(err);
       toast.error(err.message || 'Failed to load audit logs');
     } finally {
       setLoading(false);
@@ -61,7 +57,8 @@ export default function AuditLogs() {
         </div>
         <div className="hstack" style={{ gap: 10 }}>
           <select
-            className="select"
+            aria-label="Filter by entity"
+            className="select head-select"
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
           >
@@ -81,6 +78,8 @@ export default function AuditLogs() {
       >
         {loading ? (
           <Spinner />
+        ) : loadError ? (
+          <ErrorState title="Audit logs couldn’t load" error={loadError} onRetry={loadLogs} />
         ) : logs.length === 0 ? (
           <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-dim)' }}>
             No audit records found.

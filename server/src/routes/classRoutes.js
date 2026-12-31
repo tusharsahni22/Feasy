@@ -5,10 +5,13 @@ import {
   updateClass,
   deleteClass,
 } from '../controllers/classController.js';
+import { requireRoles } from '../middleware/auth.js';
 
 const router = Router();
 
-router.route('/').get(listClasses).post(createClass);
-router.route('/:id').put(updateClass).delete(deleteClass);
+// Fee plans: writes owner/admin only.
+const ownerAdmin = requireRoles(['owner', 'admin']);
+router.route('/').get(listClasses).post(ownerAdmin, createClass);
+router.route('/:id').put(ownerAdmin, updateClass).delete(ownerAdmin, deleteClass);
 
 export default router;

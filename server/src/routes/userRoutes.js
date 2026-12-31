@@ -4,15 +4,23 @@ import {
   addTeamMember,
   updateTeamMember,
   deleteTeamMember,
+  deactivateTeamMember,
+  activateTeamMember,
+  resetTeamMemberPassword,
 } from '../controllers/userController.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRoles } from '../middleware/auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, listTeamMembers);
-router.post('/', requireAuth, addTeamMember);
-router.put('/:id', requireAuth, updateTeamMember);
-router.delete('/:id', requireAuth, deleteTeamMember);
+// Team list contains staff emails/phones: owner/admin only.
+router.get('/', requireAuth, requireRoles(['owner', 'admin']), listTeamMembers);
+router.post('/', requireAuth, requireRoles(['owner', 'admin']), addTeamMember);
+router.put('/:id', requireAuth, requireRoles(['owner', 'admin']), updateTeamMember);
+router.patch('/:id', requireAuth, requireRoles(['owner', 'admin']), updateTeamMember);
+router.post('/:id/deactivate', requireAuth, requireRoles(['owner', 'admin']), deactivateTeamMember);
+router.post('/:id/activate', requireAuth, requireRoles(['owner', 'admin']), activateTeamMember);
+router.post('/:id/reset-password', requireAuth, requireRoles(['owner', 'admin']), resetTeamMemberPassword);
+router.delete('/:id', requireAuth, requireRoles(['owner', 'admin']), deleteTeamMember);
 
 export default router;
 

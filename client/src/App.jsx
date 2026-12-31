@@ -1,74 +1,194 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import Students from './pages/Students.jsx';
-import StudentForm from './pages/StudentForm.jsx';
-import StudentDetail from './pages/StudentDetail.jsx';
-import FeesPlans from './pages/FeesPlans.jsx';
-import Payments from './pages/Payments.jsx';
-import Reminders from './pages/Reminders.jsx';
-import Settings from './pages/Settings.jsx';
-import Workspaces from './pages/Workspaces.jsx';
-import Team from './pages/Team.jsx';
-import AuditLogs from './pages/AuditLogs.jsx';
-import Attendance from './pages/Attendance.jsx';
-import Discounts from './pages/Discounts.jsx';
-import DietPlans from './pages/DietPlans.jsx';
-import StudentSelfCheckIn from './pages/StudentSelfCheckIn.jsx';
+const AdminMobile = lazy(() => import('./pages/AdminMobile.jsx'));
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+import Sidebar from './components/layout/Sidebar.jsx';
+import Topbar from './components/layout/Topbar.jsx';
+const Students = lazy(() => import('./pages/Students.jsx'));
+const StudentForm = lazy(() => import('./pages/StudentForm.jsx'));
+const StudentDetail = lazy(() => import('./pages/StudentDetail.jsx'));
+const FeesPlans = lazy(() => import('./pages/FeesPlans.jsx'));
+const Payments = lazy(() => import('./pages/Payments.jsx'));
+const Reminders = lazy(() => import('./pages/Reminders.jsx'));
+const Settings = lazy(() => import('./pages/Settings.jsx'));
+const Workspaces = lazy(() => import('./pages/Workspaces.jsx'));
+const Team = lazy(() => import('./pages/Team.jsx'));
+const AuditLogs = lazy(() => import('./pages/AuditLogs.jsx'));
+const Attendance = lazy(() => import('./pages/Attendance.jsx'));
+const Discounts = lazy(() => import('./pages/Discounts.jsx'));
+const DietPlans = lazy(() => import('./pages/DietPlans.jsx'));
+const StudentSelfCheckIn = lazy(() => import('./pages/StudentSelfCheckIn.jsx'));
 import NotFound from './pages/NotFound.jsx';
-import Login from './pages/Login.jsx';
-import Register from './pages/Register.jsx';
+import Landing from './pages/Landing.jsx';
+const Register = lazy(() => import('./pages/Register.jsx'));
+const MemberLogin = lazy(() => import('./pages/Member.jsx').then(m => ({ default: m.MemberLogin })));
+const MemberHome = lazy(() => import('./pages/Member.jsx').then(m => ({ default: m.MemberHome })));
+import { isAdminHost, ADMIN_ORIGIN, MAIN_ORIGIN } from './lib/host.js';
 import { useAuth } from './context/AuthContext.jsx';
 import { Loading } from './components/ui/Loader.jsx';
 
+const RETURN_KEY = 'feasy_staff_return_to';
+
+function ExternalRedirect({ to }) {
+  const location = useLocation();
+  // Keep the query string / hash when crossing hosts (deep links, filters).
+  const suffix = to.includes('?') ? location.hash : `${location.search}${location.hash}`;
+  window.location.replace(`${to}${suffix}`);
+  return <Loading label="Redirecting…" />;
+}
+
+function useIsDesktop() {
+  const [desktop, setDesktop] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e) => setDesktop(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return desktop;
+}
+
+// Desktop (>=1024px) home: the full dashboard inside the staff shell, so
+// the sidebar Dashboard link stays in-shell. Below that, the mobile admin.
+function DesktopDashboard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="shell">
+      <Sidebar open={open} />
+      <div className={`scrim ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
+      <div className="main">
+        <Topbar onMenu={() => setOpen((v) => !v)} />
+        <main className="content">
+          <Dashboard />
+        </main>
+      </div>
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <Loading label="Loading workspace…" />;
-  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!isAuthenticated) {
+    // Remember the deep link (path + query) so login returns here.
+    const returnTo = `${location.pathname}${location.search}`;
+    try { sessionStorage.setItem(RETURN_KEY, returnTo); } catch { /* ignore */ }
+    return <Navigate to="/login" replace state={{ from: returnTo }} />;
+  }
   return children;
+}
+
+// Admin host index: the mobile admin UI (login when logged out, panel
+// when logged in). After staff login, land back on the deep link that
+// sent us to /login if one was stored.
+function StaffIndex() {
+  const { isAuthenticated, loading } = useAuth();
+  const isDesktop = useIsDesktop();
+  let returnTo = '';
+  if (!loading && isAuthenticated) {
+    try {
+      returnTo = sessionStorage.getItem(RETURN_KEY) || '';
+      if (returnTo) sessionStorage.removeItem(RETURN_KEY);
+    } catch { /* ignore */ }
+  }
+  if (returnTo && returnTo !== '/' && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
+    return <Navigate to={returnTo} replace />;
+  }
+  if (!loading && isAuthenticated && isDesktop) return <DesktopDashboard />;
+  return <AdminMobile />;
 }
 
 export default function App() {
   const { isAuthenticated, loading } = useAuth();
+  useEffect(() => {
+    if (isAdminHost) document.title = 'Feasy Admin';
+  }, []);
+  const location = useLocation();
+  const stateFrom = location.state?.from;
 
-  return (
-    <Routes>
-      {/* Public Routes */}
-      <Route
-        path="/login"
-        element={!loading && isAuthenticated ? <Navigate to="/" replace /> : <Login />}
-      />
-      <Route
-        path="/register"
-        element={!loading && isAuthenticated ? <Navigate to="/" replace /> : <Register />}
-      />
-      {/* Zero-Hardware Desk QR Self Check-In for Students */}
-      <Route path="/checkin/:slug" element={<StudentSelfCheckIn />} />
+  const staffRoutes = (
+    <Route
+      element={
+        <ProtectedRoute>
+          <AppLayout />
+        </ProtectedRoute>
+      }
+    >
+      <Route path="/students" element={<Students />} />
+      <Route path="/students/new" element={<StudentForm />} />
+      <Route path="/students/:id" element={<StudentDetail />} />
+      <Route path="/students/:id/edit" element={<StudentForm />} />
+      <Route path="/attendance" element={<Attendance />} />
+      <Route path="/diet-plans" element={<DietPlans />} />
+      <Route path="/discounts" element={<Discounts />} />
+      <Route path="/fees" element={<FeesPlans />} />
+      <Route path="/payments" element={<Payments />} />
+      <Route path="/reminders" element={<Reminders />} />
+      <Route path="/team" element={<Team />} />
+      <Route path="/audit-logs" element={<AuditLogs />} />
+      <Route path="/settings" element={<Settings />} />
+      <Route path="/workspaces" element={<Workspaces />} />
+    </Route>
+  );
 
-      <Route
-        element={
-          <ProtectedRoute>
-            <AppLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/students" element={<Students />} />
-        <Route path="/students/new" element={<StudentForm />} />
-        <Route path="/students/:id" element={<StudentDetail />} />
-        <Route path="/students/:id/edit" element={<StudentForm />} />
-        <Route path="/attendance" element={<Attendance />} />
-        <Route path="/diet-plans" element={<DietPlans />} />
-        <Route path="/discounts" element={<Discounts />} />
-        <Route path="/fees" element={<FeesPlans />} />
-        <Route path="/payments" element={<Payments />} />
-        <Route path="/reminders" element={<Reminders />} />
-        <Route path="/team" element={<Team />} />
-        <Route path="/audit-logs" element={<AuditLogs />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="/workspaces" element={<Workspaces />} />
+  // ---- Admin host (dev-admin.*): staff login + dashboard only ----
+  if (isAdminHost) {
+    return (
+      <Suspense fallback={<Loading label="Loading…" />}><Routes>
+        <Route
+          path="/login"
+          element={!loading && isAuthenticated
+            ? <Navigate to={stateFrom || '/'} replace /> : <AdminMobile />}
+        />
+        <Route
+          path="/register"
+          element={!loading && isAuthenticated ? <Navigate to="/" replace /> : <Register />}
+        />
+        <Route path="/member/*" element={<ExternalRedirect to={`${MAIN_ORIGIN}/member/login`} />} />
+        <Route path="/w/:slug/member/login" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
+        <Route path="/w/:slug/member" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
+        <Route path="/w/:slug" element={<ExternalRedirect to={`${MAIN_ORIGIN}${location.pathname}`} />} />
+        <Route path="/" element={<StaffIndex />} />
+        <Route path="/dashboard" element={<Navigate to="/" replace />} />
+        {staffRoutes}
         <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+      </Routes></Suspense>
+    );
+  }
+
+  // ---- Main/customer host: landing + member login only, NO admin login ----
+  const toAdmin = (path) => <ExternalRedirect to={`${ADMIN_ORIGIN}${path}`} />;
+  return (
+    <Suspense fallback={<Loading label="Loading…" />}><Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/w/:slug" element={<Landing />} />
+      <Route path="/landing" element={<Landing />} />
+      <Route path="/login" element={<Navigate to="/member/login" replace />} />
+      <Route path="/register" element={toAdmin('/register')} />
+      {/* Member app: default workspace + per-workspace scoped routes.
+          Unknown slug is rejected inside MemberLogin via the public
+          info API (404 -> not-found), never a fallback tenant. */}
+      <Route path="/member/login" element={<MemberLogin />} />
+      <Route path="/member" element={<MemberHome />} />
+      <Route path="/w/:slug/member/login" element={<MemberLogin />} />
+      <Route path="/w/:slug/member" element={<MemberHome />} />
+      <Route path="/checkin/:slug" element={<StudentSelfCheckIn />} />
+      {/* Staff/dashboard paths live on the admin host (keep deep link) */}
+      {['/students', '/students/*', '/attendance', '/diet-plans', '/discounts',
+        '/fees', '/payments', '/reminders', '/team', '/audit-logs', '/settings',
+        '/workspaces', '/dashboard'].map((path) => (
+        <Route
+          key={path}
+          path={path}
+          element={toAdmin(path === '/dashboard' ? `/${location.search}` : `${location.pathname}${location.search}`)}
+        />
+      ))}
+      {/* Unknown routes are a real 404 page, not a soft-404 homepage. */}
+      <Route path="*" element={<NotFound />} />
+    </Routes></Suspense>
   );
 }

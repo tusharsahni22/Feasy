@@ -12,8 +12,16 @@ import {
   startOfYear,
   endOfYear,
   lastMonths,
+  todayString,
+  addDaysToDateString,
+  monthKey,
 } from '../utils/dates.js';
 import { getSettings } from '../services/settingsService.js';
+import { computeDues, groupPaymentsByStudent, duesPaymentWindow } from '../utils/dues.js';
+import { clampLimit } from '../utils/validate.js';
+import { istParts } from '../utils/dates.js';
+
+const PRESENT_STATUSES = ['present', 'late', 'half_day'];
 
 async function sumPayments(tenantId, match) {
   const query = { ...match };
@@ -48,36 +56,30 @@ export const getSummary = asyncHandler(async (req, res) => {
   });
   const allTime = await sumPayments(tenantId, {});
 
-  // Per-student dues for the current month
-  const matchDues = {
-    paidAt: { $gte: startOfMonth(now), $lte: endOfMonth(now) },
-  };
-  if (tenantId) {
-    matchDues.tenantId = new mongoose.Types.ObjectId(String(tenantId));
-  }
-
-  const paidThisMonth = await Payment.aggregate([
-    { $match: matchDues },
-    { $group: { _id: '$student', paid: { $sum: '$amount' } } },
-  ]);
-  const paidMap = new Map(paidThisMonth.map((p) => [String(p._id), p.paid]));
+  // Per-student dues via the billing-coverage model (utils/dues):
+  // quarterly/annual members who paid for their cycle are not in dues,
+  // expired members owe the renewal fee, advance payments carry forward.
+  const duesPayments = await Payment.find({ tenantId, ...duesPaymentWindow(now) })
+    .select('student amount forMonth paidAt createdAt')
+    .lean();
+  const paymentsByStudent = groupPaymentsByStudent(duesPayments);
 
   let pendingThisMonth = 0;
   let studentsPaid = 0;
   let studentsDue = 0;
   for (const s of active) {
-    const paid = paidMap.get(String(s._id)) || 0;
-    const due = Math.max(0, (s.monthlyFee || 0) - paid);
+    const due = computeDues(s, paymentsByStudent.get(String(s._id)) || [], now).amountDue;
     pendingThisMonth += due;
     if (due === 0) studentsPaid += 1;
     else studentsDue += 1;
   }
 
-  // Subscription buckets
+  // Subscription buckets: active members only (paused/inactive are
+  // reported separately instead of inflating active/expired).
   let subActive = 0;
   let subExpiring = 0;
   let subExpired = 0;
-  for (const s of students) {
+  for (const s of active) {
     const status = subscriptionStatus(s.subscriptionEnd, leadDays);
     if (status === 'expired') subExpired += 1;
     else if (status === 'expiring') subExpiring += 1;
@@ -85,21 +87,20 @@ export const getSummary = asyncHandler(async (req, res) => {
   }
 
   // Attendance Analytics (Daily, Weekly, Monthly)
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  
-  // 7 days ago string
-  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const sevenDaysAgoStr = `${sevenDaysAgo.getFullYear()}-${String(sevenDaysAgo.getMonth() + 1).padStart(2, '0')}-${String(sevenDaysAgo.getDate()).padStart(2, '0')}`;
+  const todayStr = todayString();
+  const sevenDaysAgoStr = addDaysToDateString(todayStr, -6); // last 7 IST days incl. today
+  const monthStartStr = `${monthKey(now)}-01`;
 
-  // Start of this month string
-  const monthStartStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-
+  const presentFilter = { status: { $in: PRESENT_STATUSES } };
   const [dailyAtt, weeklyAtt, monthlyAtt, insideNow, uniqueTodayStudents] = await Promise.all([
-    Attendance.countDocuments({ tenantId, date: todayStr }),
-    Attendance.countDocuments({ tenantId, date: { $gte: sevenDaysAgoStr, $lte: todayStr } }),
-    Attendance.countDocuments({ tenantId, date: { $gte: monthStartStr, $lte: todayStr } }),
-    Attendance.countDocuments({ tenantId, date: todayStr, checkOut: { $exists: false } }),
-    Attendance.distinct('studentId', { tenantId, date: todayStr }),
+    Attendance.countDocuments({ tenantId, date: todayStr, ...presentFilter }),
+    Attendance.countDocuments({ tenantId, date: { $gte: sevenDaysAgoStr, $lte: todayStr }, ...presentFilter }),
+    Attendance.countDocuments({ tenantId, date: { $gte: monthStartStr, $lte: todayStr }, ...presentFilter }),
+    Attendance.countDocuments({
+      tenantId, date: todayStr, ...presentFilter,
+      $or: [{ checkOut: null }, { checkOut: { $exists: false } }],
+    }),
+    Attendance.distinct('studentId', { tenantId, date: todayStr, ...presentFilter }),
   ]);
 
   const uniqueTodayCount = uniqueTodayStudents ? uniqueTodayStudents.length : 0;
@@ -120,7 +121,10 @@ export const getSummary = asyncHandler(async (req, res) => {
       pendingThisMonth,
       expectedAnnual,
       collectedThisYear: year.total,
-      pendingYearly: Math.max(0, expectedAnnual - year.total),
+      // Pending for the part of the year already elapsed (was: full-year
+      // expectation minus collections, counting future months as pending).
+      pendingYearly: Math.max(0, expectedMonthly * istParts(now).month - year.total),
+      pendingAnnualFullYear: Math.max(0, expectedAnnual - year.total),
       collectedAllTime: allTime.total,
       paymentsThisMonth: month.count,
     },
@@ -132,6 +136,8 @@ export const getSummary = asyncHandler(async (req, res) => {
       active: subActive,
       expiring: subExpiring,
       expired: subExpired,
+      paused: students.filter((s) => s.status === 'paused').length,
+      inactive: students.filter((s) => s.status === 'inactive').length,
     },
     attendance: {
       daily: dailyAtt,
@@ -168,7 +174,7 @@ export const getCharts = asyncHandler(async (req, res) => {
       { $group: { _id: '$classPlan', count: { $sum: 1 } } },
     ]),
     ClassPlan.find({ tenantId }).sort({ order: 1 }).lean(),
-    Student.find({ tenantId }).select('subscriptionEnd status monthlyFee').lean(),
+    Student.find({ tenantId, status: 'active' }).select('subscriptionEnd status monthlyFee').lean(),
   ]);
   const countMap = new Map(byClass.map((b) => [String(b._id), b.count]));
   const studentsByClass = classes
@@ -184,16 +190,22 @@ export const getCharts = asyncHandler(async (req, res) => {
 
   // Attendance Trend (Last 7 Days)
   const last7Days = [];
+  const todayStr = todayString();
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const dayLabel = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    const dateStr = addDaysToDateString(todayStr, -i);
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dayLabel = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
     last7Days.push({ date: dateStr, label: dayLabel });
   }
 
   const attendanceTrend = await Promise.all(
     last7Days.map(async (day) => {
-      const count = await Attendance.countDocuments({ tenantId, date: day.date });
+      const count = await Attendance.countDocuments({ tenantId, date: day.date, status: { $in: PRESENT_STATUSES } });
       return { date: day.date, day: day.label, count };
     })
   );
@@ -216,8 +228,9 @@ export const getExpiring = asyncHandler(async (req, res) => {
   const settings = await getSettings(tenantId);
   const leadDays = settings.reminderLeadDays || 7;
   // If 'within' query param is not explicitly given, default to reminderLeadDays
-  const within = req.query.within !== undefined ? Number(req.query.within) : leadDays;
-  const limit = Number(req.query.limit) || 100;
+  const withinRaw = req.query.within !== undefined ? Number(req.query.within) : leadDays;
+  const within = Number.isFinite(withinRaw) ? Math.min(365, Math.max(0, withinRaw)) : leadDays;
+  const limit = clampLimit(req.query.limit, 100, 500);
 
   const students = await Student.find({ tenantId, status: 'active' })
     .populate('classPlan')
@@ -225,9 +238,46 @@ export const getExpiring = asyncHandler(async (req, res) => {
     .lean();
 
   let decorated = students
-    .map((s) => decorateStudent(s, leadDays))
+    .map((s) => decorateStudent(s, leadDays, { role: req.user?.role, isSuperAdmin: req.user?.isSuperAdmin }))
     .filter((s) => s.remainingDays !== null && s.remainingDays >= 0 && s.remainingDays <= within)
     .sort((a, b) => a.remainingDays - b.remainingDays);
 
   res.json(decorated.slice(0, limit));
+});
+
+// GET /api/dashboard/dues?limit=
+// Members with money due under the billing-coverage model, largest first.
+// This is the authoritative dues list (client must not recompute from a
+// truncated payments page).
+export const getDues = asyncHandler(async (req, res) => {
+  const tenantId = req.tenantId;
+  const settings = await getSettings(tenantId);
+  const limit = clampLimit(req.query.limit, 500, 2000);
+  const [students, payments] = await Promise.all([
+    Student.find({ tenantId, status: 'active' }).populate('classPlan', 'name').lean(),
+    Payment.find({ tenantId, ...duesPaymentWindow() })
+      .select('student amount forMonth paidAt createdAt')
+      .lean(),
+  ]);
+  const paymentsByStudent = groupPaymentsByStudent(payments);
+  const dues = students
+    .map((s) => {
+      const d = computeDues(s, paymentsByStudent.get(String(s._id)) || []);
+      return {
+        ...decorateStudent(s, settings.reminderLeadDays, {
+          role: req.user?.role, isSuperAdmin: req.user?.isSuperAdmin, dues: d,
+        }),
+        amountDue: d.amountDue,
+        dueLabel: d.dueLabel,
+        periodFee: d.periodFee,
+        expired: d.expired,
+      };
+    })
+    .filter((s) => s.amountDue > 0)
+    .sort((a, b) => b.amountDue - a.amountDue);
+  res.json({
+    dues: dues.slice(0, limit),
+    totalDue: dues.reduce((sum, s) => sum + s.amountDue, 0),
+    membersDue: dues.length,
+  });
 });

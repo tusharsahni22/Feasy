@@ -14,7 +14,7 @@ import {
   PlayCircle,
 } from 'lucide-react';
 import { useApi } from '../hooks/useApi.js';
-import { StudentsAPI, PaymentsAPI } from '../api/endpoints.js';
+import { StudentsAPI, PaymentsAPI, MemberPinAPI } from '../api/endpoints.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
@@ -27,25 +27,23 @@ import PaymentModal from '../components/students/PaymentModal.jsx';
 import ReminderModal from '../components/students/ReminderModal.jsx';
 import DietPlanModal from '../components/students/DietPlanModal.jsx';
 import { PLAN_LABELS, PLAN_MONTHS } from '../lib/constants.js';
-import { money as moneyFmt, formatDate, initials } from '../lib/format.js';
+import { money as moneyFmt, formatDate, formatMonthKey, initials } from '../lib/format.js';
 import { Utensils } from 'lucide-react';
+import ErrorState from './ErrorState.jsx';
 
-function monthLabel(key) {
-  if (!key) return '—';
-  const d = new Date(`${key}-01T00:00:00`);
-  if (Number.isNaN(d.getTime())) return key;
-  return d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-}
+// forMonth keys are IST business months.
+const monthLabel = formatMonthKey;
 
 export default function StudentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { money, labels } = useSettings();
 
-  const { data: student, loading, refetch } = useApi(() => StudentsAPI.get(id), [id]);
+  const { data: student, loading, error, refetch } = useApi(() => StudentsAPI.get(id), [id]);
   const {
     data: payments,
     loading: payLoading,
+    error: payError,
     refetch: refetchPayments,
   } = useApi(() => StudentsAPI.payments(id), [id]);
 
@@ -57,7 +55,13 @@ export default function StudentDetail() {
   const [payToDelete, setPayToDelete] = useState(null);
   const [confirmPause, setConfirmPause] = useState(false);
   const [togglingStatus, setTogglingStatus] = useState(false);
+  const [memberPin, setMemberPin] = useState('');
+  const [settingPin, setSettingPin] = useState(false);
 
+  if (error && !student) {
+    return <ErrorState title={`${labels.memberSingular} profile couldn’t load`} error={error}
+      onRetry={() => { refetch().catch(() => {}); refetchPayments().catch(() => {}); }} />;
+  }
   if (loading || !student) return <Loading label="Loading profile…" />;
 
   const windowDays = (PLAN_MONTHS[student.plan] || 1) * 30;
@@ -75,8 +79,8 @@ export default function StudentDetail() {
       await StudentsAPI.update(id, { status: nextStatus });
       toast.success(
         nextStatus === 'paused'
-          ? 'Membership paused (student on leave)'
-          : 'Membership resumed (student active)'
+          ? 'Membership paused (on leave)'
+          : 'Membership resumed (active)'
       );
       setConfirmPause(false);
       afterChange();
@@ -91,7 +95,7 @@ export default function StudentDetail() {
     setDeleting(true);
     try {
       await StudentsAPI.remove(id);
-      toast.success('Student deleted');
+      toast.success(`${labels.memberSingular} deleted`);
       navigate('/students');
     } catch (e) {
       toast.error(e.message || 'Could not delete');
@@ -117,7 +121,7 @@ export default function StudentDetail() {
         <div>
           <Link to="/students" className="link" style={{ fontSize: 13 }}>
             <span className="hstack" style={{ gap: 5 }}>
-              <ArrowLeft size={14} /> All ${labels.memberPlural.toLowerCase()}
+              <ArrowLeft size={14} /> All {labels.memberPlural.toLowerCase()}
             </span>
           </Link>
           <div className="hstack" style={{ gap: 14, marginTop: 8 }}>
@@ -194,6 +198,40 @@ export default function StudentDetail() {
             </div>
           </Card>
 
+          <Card title="Member login PIN">
+            <p style={{ color: 'var(--text-dim)', fontSize: 13, marginTop: 0 }}>
+              Set/reset the PIN this member uses to login on the main site with
+              their mobile number / member ID. Resetting also signs out remembered phones.
+            </p>
+            <div className="hstack" style={{ gap: 10 }}>
+              <input
+                value={memberPin}
+                onChange={(e) => setMemberPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="4-digit PIN"
+                inputMode="numeric" className="input"
+                style={{ maxWidth: 180 }}
+              />
+              <Button
+                variant="primary"
+                disabled={settingPin || memberPin.length !== 4}
+                onClick={async () => {
+                  setSettingPin(true);
+                  try {
+                    await MemberPinAPI.setPin(id, memberPin);
+                    toast.success('Member PIN set');
+                    setMemberPin('');
+                  } catch (e) {
+                    toast.error(e.message || 'Could not set PIN');
+                  } finally {
+                    setSettingPin(false);
+                  }
+                }}
+              >
+                Set PIN
+              </Button>
+            </div>
+          </Card>
+
           <Card
             title="Payment history"
             subtitle={`${(payments || []).length} payments · ${money(totalPaid)} total`}
@@ -208,6 +246,9 @@ export default function StudentDetail() {
               <div style={{ padding: 24 }}>
                 <div className="spinner" />
               </div>
+            ) : payError ? (
+              <ErrorState title="Payment history couldn’t load" error={payError}
+                onRetry={() => refetchPayments().catch(() => {})} />
             ) : (payments || []).length === 0 ? (
               <EmptyState
                 icon={Receipt}

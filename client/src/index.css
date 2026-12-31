@@ -48,6 +48,21 @@
   --font-display: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
 
+  /* Aliases used by desktop pages (Attendance/Diet/modals) — previously
+     undefined, which silently dropped those declarations. */
+  --bg-elevated: var(--surface-2);
+  --border-subtle: var(--border-soft);
+  --text-high: var(--text);
+  --rose: var(--coral);
+  --rose-soft: var(--coral-soft);
+  --amber: var(--saffron);
+  --muted: var(--text-dim);
+  --faint: var(--text-faint);
+  --panel: var(--surface);
+  --ink: var(--text);
+  --line: var(--border-soft);
+  --green: var(--emerald);
+
   --sidebar-w: 258px;
   --topbar-h: 66px;
   --maxw: 1280px;
@@ -120,6 +135,8 @@ button {
   flex-direction: column;
   padding: 20px 16px;
   z-index: 40;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .brand {
@@ -139,12 +156,17 @@ button {
   box-shadow: 0 8px 20px -8px rgba(246, 169, 59, 0.7);
   flex-shrink: 0;
 }
+.brand > div { min-width: 0; }
 .brand-name {
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 19px;
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.sidebar-foot { overflow-wrap: anywhere; }
 .brand-sub {
   font-size: 11.5px;
   color: var(--text-faint);
@@ -232,6 +254,23 @@ button {
 .topbar-sub {
   font-size: 12.5px;
   color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar-actions { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; }
+.topbar-chip {
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar-user-badge { min-width: 0; flex: none; }
+.topbar-user-name {
+  max-width: 160px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .topbar-spacer { flex: 1; }
 
@@ -304,10 +343,10 @@ button {
 .card-body.tight { padding: 8px; }
 
 /* Compact select that lives in a card header next to its action button. */
-.head-select {
-  height: 36px;
+.select.head-select {
+  height: 38px;
   padding: 6px 30px 6px 10px;
-  font-size: 11px;
+  font-size: 13.5px;
   flex: 1 1 140px;
   min-width: 0;
   max-width: 200px;
@@ -456,7 +495,7 @@ button {
   color: var(--text);
   border-radius: var(--radius-sm);
   padding: 11px 13px;
-  font-size: 11px;
+  font-size: 14px;
   font-family: inherit;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -646,8 +685,10 @@ table.tbl {
   padding: 5vh 16px;
   z-index: 60;
   overflow-y: auto;
-  animation: fade 0.15s ease;
+  animation: overlay-fade 0.15s ease;
 }
+/* A modal opened from inside another modal stacks above its parent. */
+.overlay .overlay, .overlay ~ .overlay { z-index: 70; }
 .modal {
   width: 100%;
   max-width: 560px;
@@ -665,7 +706,7 @@ table.tbl {
 .modal-head h3 { font-size: 17px; }
 .modal-body { padding: 22px; }
 .modal-foot {
-  display: flex; justify-content: flex-end; gap: 10px;
+  display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;
   padding: 16px 22px; border-top: 1px solid var(--border-soft);
 }
 .x-btn {
@@ -736,7 +777,9 @@ table.tbl {
 
 /* ── Animations ──────────────────────────────────────────────────────────── */
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes fade { from { opacity: 0; } }
+/* Renamed from `fade`: AdminMobile.css defines its own @keyframes fade
+   (with a translate), and whichever loaded last won for both. */
+@keyframes overlay-fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 .rise { animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
@@ -755,6 +798,17 @@ table.tbl {
      ≤460px   small phones — compact stat cards
    -------------------------------------------------------------------------- */
 .scrim { display: none; }
+
+@media (max-width: 1400px) {
+  /* At 1280px the content column is ~950px and half-width cards ~460px;
+     a table's comfortable floor must not force card-level scrolling. */
+  table.tbl { min-width: min(var(--tbl-min, 640px), 100%); }
+  .tbl th { padding: 11px 10px; }
+  .tbl td { padding: 11px 10px; }
+}
+@media (min-width: 861px) and (max-width: 1400px) {
+  .hide-lg { display: none; }
+}
 
 @media (max-width: 1100px) {
   .grid-kpi { grid-template-columns: repeat(2, 1fr); }
@@ -923,7 +977,7 @@ table.tbl {
   /* Filters and header controls take a full line instead of crowding. */
   .toolbar > *,
   .toolbar .grow,
-  .head-select { flex-basis: 100%; max-width: none; font-size: 10px; }
+  .select.head-select { flex-basis: 100%; max-width: none; }
   .subject-filter .select { max-width: none; }
   .overlay { padding: 3vh 12px; }
   .modal-head, .modal-foot { padding: 14px 18px; }
@@ -977,4 +1031,111 @@ table.tbl {
   .banner-responsive .btn {
     width: 100%;
   }
+}
+
+/* Mobile overflow guard (Edit member screenshot 2026-12-31): iOS date
+   inputs have a large intrinsic min-width and pushed past the card. */
+.input, .select, .textarea { box-sizing: border-box; max-width: 100%; min-width: 0; }
+input[type="date"].input, input[type="time"].input { min-width: 0; max-width: 100%; }
+.field { min-width: 0; }
+.form-grid > *, .grid-2 > *, .grid-3 > *, .grid-4 > * { min-width: 0; }
+.card { min-width: 0; }
+.content { min-width: 0; overflow-x: clip; }
+@media (max-width: 620px) {
+  .input, .select, .textarea { font-size: 16px; }
+}
+
+/* ── Print ─────────────────────────────────────────────────────────────────
+   AdminMobile.css / Member.css hide `body *` for their poster/sheet once
+   loaded, which blanked desktop printing (incl. the desk QR poster).
+   Scope the restore to the desktop shell and the desk poster. */
+@media print {
+  body:has(.shell):not(:has(#desk-qr-printable)) * {
+    visibility: visible !important;
+  }
+  body:has(.shell) .sidebar,
+  body:has(.shell) .topbar,
+  body:has(.shell) .scrim { display: none !important; }
+  body:has(.shell) .shell { display: block; }
+  body:has(.shell) .content { max-width: none; padding: 0; }
+
+  body:has(#desk-qr-printable) * { visibility: hidden !important; }
+  #desk-qr-printable,
+  #desk-qr-printable * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #desk-qr-printable {
+    position: fixed !important;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border: none !important;
+    border-radius: 0 !important;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+/* ===== UI-defect fixes 2026-12-31 (section 3, desktop shell) =====
+   Scoped to .shell/.modal so .lp/.mapp/.aapp are untouched. */
+/* Contrast: --text-faint #6b7896 was ~3.8:1 for small text */
+.shell,.modal,.overlay{--text-faint:#8593b3;--faint:#8593b3}
+.shell .input::placeholder,.shell .textarea::placeholder,
+.modal .input::placeholder,.modal .textarea::placeholder{color:#8593b3;opacity:1}
+/* iPad focus-zoom: 16px form text at/below 1024px */
+@media (max-width:1024px){
+  .shell .input,.shell .select,.shell .textarea,
+  .modal .input,.modal .select,.modal .textarea{font-size:16px}
+  .shell .select.head-select{font-size:16px;height:44px}
+  .auth-page .input,.auth-page .select,.auth-page .textarea{font-size:16px}
+}
+/* Tap targets on coarse pointers (icon buttons, modal X, hamburger, sign-out) */
+@media (pointer:coarse){
+  .shell .btn,.modal .btn{min-height:44px}
+  .shell .btn-sm{min-height:44px;min-width:44px}
+  .shell .hamburger{width:44px;height:44px}
+  .x-btn{width:44px;height:44px}
+  .shell .nav-item{min-height:44px}
+  .shell .sidebar-foot .btn,.shell .sidebar-foot button{min-height:44px}
+  .shell .chip .chip-x{padding:8px;margin:-8px -4px -8px 0}
+  .shell input[type="checkbox"]{width:20px;height:20px}
+}
+.x-btn{min-width:36px;min-height:36px}
+/* Modal: head/foot stay put, body scrolls (actions never scroll away) */
+.modal{display:flex;flex-direction:column;max-height:calc(100dvh - 10vh)}
+.modal-head,.modal-foot{flex:none}
+.modal-body{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+/* Topbar squeeze around 1024: drop secondary chip before title truncates */
+@media (max-width:1150px){
+  .topbar .topbar-chip{display:none}
+  .topbar-user-name{max-width:110px}
+}
+/* Error card (desktop API failures) */
+.error-state{border:1px solid rgba(255,107,107,.35);background:rgba(255,107,107,.06);
+  border-radius:var(--radius);padding:8px 12px}
+.error-state .empty{padding:28px 16px}
+.error-state .empty .ic{color:var(--coral);background:var(--coral-soft)}
+/* Long unbroken names/values in tables + kv */
+.tbl td{overflow-wrap:anywhere}
+.person .who .nm{overflow-wrap:anywhere}
+/* Print desktop: real table (not phone cards), no chrome/modal/toaster */
+@media print{
+  body:has(.shell) .overlay,body:has(.shell) .toolbar,
+  body:has(.shell) .page-head .btn,body:has(.shell) .row-actions,
+  body:has(.shell) [class*="toast"]{display:none !important}
+  body:has(.shell) table.tbl{display:table !important;min-width:0 !important;width:100%}
+  body:has(.shell) .tbl thead{display:table-header-group !important}
+  body:has(.shell) .tbl tbody{display:table-row-group !important}
+  body:has(.shell) .tbl tr{display:table-row !important;border:0 !important;padding:0 !important}
+  body:has(.shell) .tbl td{display:table-cell !important;padding:6px 8px !important;
+    border-bottom:1px solid #ccc !important;color:#111 !important}
+  body:has(.shell) .tbl td::before{content:none !important}
+  body:has(.shell) .tbl th{color:#333 !important;padding:6px 8px !important}
+  body:has(.shell) .card{box-shadow:none !important;border-color:#ccc !important}
+  body:has(.shell) .content{color:#111}
 }

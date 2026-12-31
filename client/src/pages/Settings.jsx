@@ -156,16 +156,16 @@ export default function Settings() {
           {/* Organization & Details */}
           <Card title="Organization Branding">
             <div className="form-grid">
-              <Field label={currentPreset.labels.orgNameLabel || 'Organization / Business Name'} className="full">
-                <input
+              <Field label={currentPreset.labels.orgNameLabel || 'Organization / Business Name'} className="full" htmlFor="fld-settings-1">
+                <input id="fld-settings-1"
                   className="input"
                   value={form.instituteName}
                   onChange={set('instituteName')}
                   placeholder="e.g. Iron Gym, Apex Academy, City Library"
                 />
               </Field>
-              <Field label="Currency">
-                <select className="select" value={form.currency} onChange={set('currency')}>
+              <Field label="Currency" htmlFor="fld-settings-2">
+                <select id="fld-settings-2" className="select" value={form.currency} onChange={set('currency')}>
                   {CURRENCY_OPTIONS.map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
@@ -173,8 +173,8 @@ export default function Settings() {
                   ))}
                 </select>
               </Field>
-              <Field label="Reminder lead time" hint="Days before expiry to flag as ‘expiring’">
-                <input
+              <Field label="Reminder lead time" hint="Days before expiry to flag as ‘expiring’" htmlFor="fld-settings-3">
+                <input id="fld-settings-3"
                   type="number"
                   className="input"
                   min={1}
@@ -192,80 +192,80 @@ export default function Settings() {
             subtitle="Rename any term below to customize your exact business words (e.g., Member, Tier, Personal Trainer, Gym pass)"
           >
             <div className="form-grid">
-              <Field label="Member Singular (e.g. Member, Client, Student)">
-                <input
+              <Field label="Member Singular (e.g. Member, Client, Student)" htmlFor="fld-settings-4">
+                <input id="fld-settings-4"
                   className="input"
                   value={form.customLabels.memberSingular ?? currentPreset.labels.memberSingular}
                   onChange={setCustomLabel('memberSingular')}
                   placeholder={currentPreset.labels.memberSingular}
                 />
               </Field>
-              <Field label="Member Plural (e.g. Members, Clients, Students)">
-                <input
+              <Field label="Member Plural (e.g. Members, Clients, Students)" htmlFor="fld-settings-5">
+                <input id="fld-settings-5"
                   className="input"
                   value={form.customLabels.memberPlural ?? currentPreset.labels.memberPlural}
                   onChange={setCustomLabel('memberPlural')}
                   placeholder={currentPreset.labels.memberPlural}
                 />
               </Field>
-              <Field label="Category / Tier Singular (e.g. Tier, Batch, Class, Seat)">
-                <input
+              <Field label="Category / Tier Singular (e.g. Tier, Batch, Class, Seat)" htmlFor="fld-settings-6">
+                <input id="fld-settings-6"
                   className="input"
                   value={form.customLabels.categorySingular ?? currentPreset.labels.categorySingular}
                   onChange={setCustomLabel('categorySingular')}
                   placeholder={currentPreset.labels.categorySingular}
                 />
               </Field>
-              <Field label="Category / Tier Plural (e.g. Tiers, Batches, Classes)">
-                <input
+              <Field label="Category / Tier Plural (e.g. Tiers, Batches, Classes)" htmlFor="fld-settings-7">
+                <input id="fld-settings-7"
                   className="input"
                   value={form.customLabels.categoryPlural ?? currentPreset.labels.categoryPlural}
                   onChange={setCustomLabel('categoryPlural')}
                   placeholder={currentPreset.labels.categoryPlural}
                 />
               </Field>
-              <Field label="Add-on Singular (e.g. Add-on, Personal Training, Locker, Subject)">
-                <input
+              <Field label="Add-on Singular (e.g. Add-on, Personal Training, Locker, Subject)" htmlFor="fld-settings-8">
+                <input id="fld-settings-8"
                   className="input"
                   value={form.customLabels.itemSingular ?? currentPreset.labels.itemSingular}
                   onChange={setCustomLabel('itemSingular')}
                   placeholder={currentPreset.labels.itemSingular}
                 />
               </Field>
-              <Field label="Add-on Plural (e.g. Add-ons, Facilities, Subjects)">
-                <input
+              <Field label="Add-on Plural (e.g. Add-ons, Facilities, Subjects)" htmlFor="fld-settings-9">
+                <input id="fld-settings-9"
                   className="input"
                   value={form.customLabels.itemPlural ?? currentPreset.labels.itemPlural}
                   onChange={setCustomLabel('itemPlural')}
                   placeholder={currentPreset.labels.itemPlural}
                 />
               </Field>
-              <Field label="Subscription / Plan Title (e.g. Membership, Subscription, Pass)">
-                <input
+              <Field label="Subscription / Plan Title (e.g. Membership, Subscription, Pass)" htmlFor="fld-settings-10">
+                <input id="fld-settings-10"
                   className="input"
                   value={form.customLabels.subscriptionLabel ?? currentPreset.labels.subscriptionLabel}
                   onChange={setCustomLabel('subscriptionLabel')}
                   placeholder={currentPreset.labels.subscriptionLabel}
                 />
               </Field>
-              <Field label="Fee Label (e.g. Membership fee, Subscription fee, Dues)">
-                <input
+              <Field label="Fee Label (e.g. Membership fee, Subscription fee, Dues)" htmlFor="fld-settings-11">
+                <input id="fld-settings-11"
                   className="input"
                   value={form.customLabels.feeLabel ?? currentPreset.labels.feeLabel}
                   onChange={setCustomLabel('feeLabel')}
                   placeholder={currentPreset.labels.feeLabel}
                 />
               </Field>
-              <Field label="Contact Person / Sponsor Label (e.g. Emergency Contact, Parent, Billing Contact)">
-                <input
+              <Field label="Contact Person / Sponsor Label (e.g. Emergency Contact, Parent, Billing Contact)" htmlFor="fld-settings-12">
+                <input id="fld-settings-12"
                   className="input"
                   value={form.customLabels.contactPersonLabel ?? currentPreset.labels.contactPersonLabel}
                   onChange={setCustomLabel('contactPersonLabel')}
                   placeholder={currentPreset.labels.contactPersonLabel}
                 />
               </Field>
-              <Field label="Add/Enroll Button Action (e.g. Register member, Enroll student)">
-                <input
+              <Field label="Add/Enroll Button Action (e.g. Register member, Enroll student)" htmlFor="fld-settings-13">
+                <input id="fld-settings-13"
                   className="input"
                   value={form.customLabels.enrollAction ?? currentPreset.labels.enrollAction}
                   onChange={setCustomLabel('enrollAction')}
