@@ -34,6 +34,10 @@ const planName = (k) => k ? k.charAt(0).toUpperCase() + k.slice(1) : '—';
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const inr = (v) => `₹${num(v).toLocaleString('en-IN')}`;
 const fmtDate = (v) => v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—';
+const fmtDateTime = (v) => v ? new Date(v).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : 'Never';
+const ROLE_NAMES = { owner: 'Owner', admin: 'Admin', staff: 'Staff', accountant: 'Accountant', readonly: 'Read-only' };
+const roleName = (r) => ROLE_NAMES[String(r || 'admin').toLowerCase()] || planName(String(r || 'admin'));
+const adminDisabled = (a) => Boolean(a?.disabled || a?.isActive === false || a?.active === false || (a?.status && a.status !== 'active'));
 const dateInput = (v) => v ? new Date(v).toISOString().slice(0, 10) : '';
 const istToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 function addMonthsInput(dateStr, months) {
@@ -132,6 +136,7 @@ const ICONS = {
   alert: <><path d="M12 4 2.5 20h19Z" /><path d="M12 10v4m0 3v.5" /></>,
   ext: <path d="M14 4h6v6M20 4 11 13M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6" />,
   key: <><circle cx="8" cy="14" r="4.5" /><path d="m11.5 10.5 8-8m-3 3 3 3m-6 0 2.5 2.5" /></>,
+  edit: <><path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z" /><path d="m14.5 6.5 3 3" /></>,
 };
 const Ic = ({ n, sm }) => <svg className={`sa-ic${sm ? ' sm' : ''}`} viewBox="0 0 24 24" aria-hidden="true">{ICONS[n]}</svg>;
 
@@ -661,6 +666,34 @@ function Dashboard({ greeting, firstName, d, plans, workspaces, openDetail, go }
   );
 }
 
+/* Full admin/owner details: stacked label/value rows, values wrap —
+   never truncated (phone/email/joined were clipped in the old card). */
+function AdminDetailRows({ a, workspaceName }) {
+  const disabled = adminDisabled(a);
+  const rows = [
+    ['Name', a.name || '—'],
+    ['Role', roleName(a.role)],
+    ['Phone', a.phone || 'Not set'],
+    ['Email (login ID)', a.email || '—'],
+    ['Workspace', workspaceName || '—'],
+    ['Joined', fmtDate(a.createdAt || a.joinedAt)],
+    ['Last login', fmtDateTime(a.lastLoginAt)],
+    ['Account status', disabled ? 'Disabled' : 'Active'],
+  ];
+  return (
+    <div className="sa-detail-rows">
+      {rows.map(([label, value]) => (
+        <div className="sa-detail-row" key={label}>
+          <span className="sa-caption">{label}</span>
+          {label === 'Account status'
+            ? <span className={`sa-pill ${disabled ? 'red' : 'green'}`}><i />{value}</span>
+            : <b>{value}</b>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspace, reload, setDetail, setWorkspaces, cnameTarget }) {
   const id = idOf(w);
   const [tab, setTab] = useState('overview');
@@ -752,6 +785,44 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
     setAdmins((l) => l.map((x) => idOf(x) === idOf(a) ? { ...x, ...upd } : x));
     toast(disabled ? 'Admin disabled' : 'Admin enabled');
   });
+  /* edit owner/admin sheet */
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({ name: '', phone: '', email: '', role: 'admin', active: true });
+  const openEdit = (a) => {
+    setEditTarget(a);
+    setEditForm({
+      name: a.name || '', phone: a.phone || '', email: a.email || '',
+      role: String(a.role || 'admin').toLowerCase(), active: !adminDisabled(a),
+    });
+  };
+  const saveEdit = (e) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    run(`edit-${idOf(editTarget)}`, async () => {
+      const d = await req(`/super/workspaces/${id}/admins/${idOf(editTarget)}`, {
+        method: 'PATCH',
+        body: {
+          name: editForm.name.trim(), phone: editForm.phone.trim(),
+          email: editForm.email.trim(), role: editForm.role,
+          status: editForm.active ? 'active' : 'inactive',
+        },
+      });
+      const upd = d.admin || d.user || {};
+      const merged = { ...editTarget, ...upd };
+      setAdmins((l) => l.map((x) => idOf(x) === idOf(editTarget) ? merged : x));
+      // Keep the Owner card / workspace list in sync when the owner changed.
+      if (merged.role === 'owner' || editTarget.role === 'owner') {
+        setDetail((cur) => cur && idOf(cur) === id
+          ? { ...cur, owner: { ...(cur.owner || {}), ...merged }, ownerName: merged.name, ownerEmail: merged.email }
+          : cur);
+        setWorkspaces((l) => l.map((x) => idOf(x) === id
+          ? { ...x, owner: { ...(x.owner || {}), ...merged }, ownerName: merged.name, ownerEmail: merged.email }
+          : x));
+      }
+      setEditTarget(null);
+      toast(`${roleName(merged.role)} details saved`);
+    });
+  };
 
   /* domains */
   const [domForm, setDomForm] = useState({ host: '', type: 'main' });
@@ -871,7 +942,9 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
   const adminDomain = domainsOf(w).find((d) => d.type === 'admin' && d.verified);
   const openAsAdmin = adminDomain ? `https://${adminDomain.host}/` : `${ADMIN_ORIGIN}/`;
   const days = daysLeftOf(w);
-  const owner = w.owner || (w.ownerName || w.ownerEmail ? { name: w.ownerName, email: w.ownerEmail, phone: '' } : null);
+  const ownerAdmin = admins.find((a) => String(a.role || '').toLowerCase() === 'owner');
+  const owner = ownerAdmin || w.owner
+    || (w.ownerName || w.ownerEmail ? { name: w.ownerName, email: w.ownerEmail, phone: '', role: 'owner' } : null);
   const usageRow = (label, used, max) => {
     const pct = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
     return (
@@ -926,18 +999,27 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
             )}
           </div>
           <div className="sa-card">
-            <p className="sa-label" style={{ marginBottom: 16 }}>Owner</p>
+            <div className="sa-row sa-between" style={{ marginBottom: 16 }}>
+              <p className="sa-label">Owner</p>
+              {owner && idOf(owner) && (
+                <button type="button" className="sa-btn ghost small" onClick={() => openEdit(owner)}>
+                  <Ic n="edit" sm />Edit
+                </button>
+              )}
+            </div>
             {owner ? (<>
               <div className="sa-row">
                 <div className="sa-avatar" style={{ background: 'linear-gradient(140deg,#64748b,#334155)' }}>{initials(owner.name || owner.email)}</div>
                 <div className="sa-grow">
-                  <b className="sa-trunc sa-block">{owner.name || owner.email}</b>
-                  <span className="sa-caption sa-trunc sa-block">
-                    {[owner.phone, owner.email, w.createdAt ? `Joined ${fmtDate(w.createdAt)}` : ''].filter(Boolean).join(' · ')}
+                  <b className="sa-block" style={{ overflowWrap: 'anywhere' }}>{owner.name || owner.email}</b>
+                  <span className="sa-row sa-wrap sa-mt8" style={{ gap: 8 }}>
+                    <span className="sa-pill violet">{roleName(owner.role || 'owner')}</span>
+                    <span className={`sa-pill ${adminDisabled(owner) ? 'red' : 'green'}`}><i />{adminDisabled(owner) ? 'Disabled' : 'Active'}</span>
                   </span>
                 </div>
               </div>
-              <div className="sa-row sa-mt16" style={{ gap: 8 }}>
+              <AdminDetailRows a={owner} workspaceName={w.name} />
+              <div className="sa-row sa-wrap sa-mt16" style={{ gap: 8 }}>
                 {owner.phone && <a className="sa-btn ghost sa-grow" href={`tel:${owner.phone.replace(/[^+\d]/g, '')}`}><Ic n="phone" /> Call</a>}
                 {owner.phone && (
                   <a className="sa-btn ghost sa-grow" target="_blank" rel="noreferrer"
@@ -945,6 +1027,11 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
                 )}
                 {!owner.phone && owner.email && (
                   <button type="button" className="sa-btn ghost sa-grow" onClick={() => copy(owner.email)}><Ic n="mail" /> Copy email</button>
+                )}
+                {idOf(owner) && (
+                  <button type="button" className="sa-btn ghost sa-grow" disabled={busy === `reset-${idOf(owner)}`} onClick={() => resetAdmin(owner)}>
+                    <Ic n="key" sm />Reset password
+                  </button>
                 )}
               </div>
             </>) : <p className="sa-caption">No owner account returned for this workspace.</p>}
@@ -976,20 +1063,36 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
             </form>
           )}
           {admins.map((a) => {
-            const disabled = a.disabled || a.isActive === false || a.active === false;
+            const disabled = adminDisabled(a);
             return (
-              <div className="sa-list-row sa-wrap" key={idOf(a) || a.email}>
-                <span className={`sa-avatar ${avatarCls(a.name || a.email)}`}>{initials(a.name || a.email)}</span>
-                <span className="sa-grow" style={{ minWidth: 160 }}>
-                  <b className="sa-trunc sa-block">{a.name || a.email}</b>
-                  <span className="sa-caption sa-trunc sa-block">{planName(String(a.role || 'admin'))} · {a.email}{disabled ? ' · disabled' : ''}</span>
-                </span>
-                <button type="button" className="sa-btn ghost small" disabled={busy === `reset-${idOf(a)}`} onClick={() => resetAdmin(a)}>
-                  <Ic n="key" sm />Reset password
-                </button>
-                <button type="button" className={`sa-btn small ${disabled ? 'ghost' : 'danger'}`} disabled={busy === `dis-${idOf(a)}`} onClick={() => toggleAdmin(a)}>
-                  {disabled ? 'Enable' : 'Disable'}
-                </button>
+              <div className="sa-admin-item" key={idOf(a) || a.email}>
+                <div className="sa-row">
+                  <span className={`sa-avatar ${avatarCls(a.name || a.email)}`}>{initials(a.name || a.email)}</span>
+                  <span className="sa-grow">
+                    <b className="sa-block" style={{ overflowWrap: 'anywhere' }}>{a.name || a.email}</b>
+                    <span className="sa-row sa-wrap sa-mt8" style={{ gap: 8 }}>
+                      <span className={`sa-pill ${String(a.role).toLowerCase() === 'owner' ? 'violet' : ''}`}>{roleName(a.role)}</span>
+                      <span className={`sa-pill ${disabled ? 'red' : 'green'}`}><i />{disabled ? 'Disabled' : 'Active'}</span>
+                    </span>
+                  </span>
+                  <button type="button" className="sa-btn ghost small" onClick={() => openEdit(a)}>
+                    <Ic n="edit" sm />Edit
+                  </button>
+                </div>
+                <AdminDetailRows a={a} workspaceName={w.name} />
+                <div className="sa-row sa-wrap sa-mt16" style={{ gap: 8 }}>
+                  {a.phone && <a className="sa-btn ghost small" href={`tel:${a.phone.replace(/[^+\d]/g, '')}`}><Ic n="phone" sm />Call</a>}
+                  {a.phone && (
+                    <a className="sa-btn ghost small" target="_blank" rel="noreferrer"
+                      href={`https://wa.me/${a.phone.replace(/\D/g, '')}`}><Ic n="chat" sm />WhatsApp</a>
+                  )}
+                  <button type="button" className="sa-btn ghost small" disabled={busy === `reset-${idOf(a)}`} onClick={() => resetAdmin(a)}>
+                    <Ic n="key" sm />Reset password
+                  </button>
+                  <button type="button" className={`sa-btn small ${disabled ? 'ghost' : 'danger'}`} disabled={busy === `dis-${idOf(a)}`} onClick={() => toggleAdmin(a)}>
+                    {disabled ? 'Enable' : 'Disable'}
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -1234,6 +1337,53 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
           <Ic n="globe" /> Manage all domains
         </button>
       </>)}
+
+      <div className={`sa-scrim${editTarget ? ' show' : ''}`} onClick={() => setEditTarget(null)} />
+      <div className={`sa-sheet${editTarget ? ' show' : ''}`} role="dialog" aria-modal="true"
+        aria-label={editTarget ? `Edit ${roleName(editTarget.role)}` : 'Edit admin'}>
+        <div className="sa-grab" />
+        {editTarget && (
+          <form onSubmit={saveEdit}>
+            <h2 className="sa-title" style={{ marginBottom: 8 }}>
+              Edit {roleName(editTarget.role).toLowerCase()} — {editTarget.name || editTarget.email}
+            </h2>
+            <p className="sa-caption" style={{ marginBottom: 16 }}>
+              {w.name} · joined {fmtDate(editTarget.createdAt || editTarget.joinedAt)} · last login {fmtDateTime(editTarget.lastLoginAt)}
+            </p>
+            <div className="sa-field"><label htmlFor="sa-edit-name">Name</label>
+              <input id="sa-edit-name" required maxLength={120} value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} /></div>
+            <div className="sa-field"><label htmlFor="sa-edit-phone">Phone (WhatsApp)</label>
+              <input id="sa-edit-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98765 43210"
+                value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} /></div>
+            <div className="sa-field"><label htmlFor="sa-edit-email">Email (login ID)</label>
+              <input id="sa-edit-email" required type="email" autoComplete="off" autoCapitalize="none"
+                value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
+              <p className="sa-hint">Changing the login ID signs this account out everywhere.</p></div>
+            <div className="sa-field"><label htmlFor="sa-edit-role">Role</label>
+              <select id="sa-edit-role" value={editForm.role}
+                onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}>
+                <option value="owner">Owner</option><option value="admin">Admin</option>
+                <option value="staff">Staff</option><option value="accountant">Accountant</option>
+                <option value="readonly">Read-only</option>
+              </select></div>
+            <div className="sa-row sa-between" style={{ marginBottom: 16 }}>
+              <span>
+                <b className="sa-block">Account active</b>
+                <span className="sa-caption">{editForm.active ? 'Can sign in to the admin panel' : 'Disabled — sign-in blocked'}</span>
+              </span>
+              <button type="button" className={`sa-switch${editForm.active ? ' on' : ''}`}
+                aria-label="Account active" aria-pressed={editForm.active}
+                onClick={() => setEditForm({ ...editForm, active: !editForm.active })}><i /></button>
+            </div>
+            <button type="submit" className="sa-btn primary full" disabled={busy === `edit-${idOf(editTarget)}`}>
+              {busy === `edit-${idOf(editTarget)}` ? 'Saving…' : 'Save changes'}
+            </button>
+            <button type="button" className="sa-btn ghost full sa-mt8" onClick={() => setEditTarget(null)}>Cancel</button>
+            <p className="sa-caption sa-mt16">Password is separate — use Reset password on the card.</p>
+          </form>
+        )}
+      </div>
     </section>
   );
 }

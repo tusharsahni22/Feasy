@@ -36,6 +36,19 @@ import {
 export const CNAME_TARGET = 'teamironchamps.in';
 const BUSINESS_TYPES = ['education', 'gym', 'library', 'general'];
 const ADMIN_ROLES = ['owner', 'admin', 'accountant', 'staff', 'readonly'];
+
+// '' clears the phone; otherwise digits with optional +/spaces/dashes,
+// 7-15 digits total (E.164-ish). Returns the trimmed value to store.
+function cleanPhone(raw) {
+  if (typeof raw !== 'string') throw new ApiError(400, 'Phone must be text');
+  const phone = raw.trim();
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (!/^[+\d][\d\s()-]*$/.test(phone) || digits.length < 7 || digits.length > 15) {
+    throw new ApiError(400, 'Enter a valid phone number (7-15 digits, optional +country code)');
+  }
+  return phone;
+}
 const BRANDING_FIELDS = ['primaryColor', 'contactPhone', 'contactEmail', 'address', 'logoUrl', 'receiptHeader'];
 // The superadmin's own seeded home workspace is the platform tenant, not
 // a client workspace: exclude it from every Super Admin list/count.
@@ -228,7 +241,9 @@ function adminView(u) {
     isActive: u.status === 'active',
     isSuperAdmin: Boolean(u.isSuperAdmin),
     createdAt: u.createdAt,
+    joinedAt: u.createdAt,
     updatedAt: u.updatedAt,
+    lastLoginAt: u.lastLoginAt || null,
   };
 }
 
@@ -286,7 +301,14 @@ function workspaceView(tenant, { members = 0, staff = 0, owner = null } = {}) {
     memberCount: members,
     staff,
     staffCount: staff,
-    owner: owner ? { id: owner._id, name: owner.name, email: owner.email, phone: owner.phone || '' } : null,
+    owner: owner ? {
+      id: owner._id, _id: owner._id, name: owner.name, email: owner.email,
+      phone: owner.phone || '', role: owner.role || 'owner',
+      status: owner.status || 'active', disabled: owner.status !== 'active',
+      isActive: owner.status === 'active',
+      createdAt: owner.createdAt || null, joinedAt: owner.createdAt || null,
+      updatedAt: owner.updatedAt || null, lastLoginAt: owner.lastLoginAt || null,
+    } : null,
     ownerName: owner?.name || '',
     ownerEmail: owner?.email || '',
     createdAt: t.createdAt,
@@ -305,7 +327,7 @@ async function countsFor(tenantIds) {
       { $group: { _id: '$tenantId', count: { $sum: 1 } } },
     ]),
     User.find({ tenantId: { $in: tenantIds }, role: 'owner', isSuperAdmin: { $ne: true } })
-      .select('name email phone tenantId createdAt')
+      .select('name email phone tenantId role status createdAt updatedAt lastLoginAt')
       .sort({ createdAt: 1 })
       .lean(),
   ]);
@@ -793,9 +815,7 @@ export const createAdmin = asyncHandler(async (req, res) => {
   if (role !== undefined && !ADMIN_ROLES.includes(role)) {
     throw new ApiError(400, `role must be one of: ${ADMIN_ROLES.join(', ')}`);
   }
-  if (phone !== undefined && phone !== '' && (typeof phone !== 'string' || phone.trim().length > 20)) {
-    throw new ApiError(400, 'Phone must be text of 20 characters or less');
-  }
+  const cleanPhoneValue = phone === undefined ? '' : cleanPhone(phone);
 
   const { maxStaff } = effectiveLimits(tenant);
   if (maxStaff !== null) {
@@ -818,7 +838,7 @@ export const createAdmin = asyncHandler(async (req, res) => {
     name: name.trim(),
     email: normalizedEmail,
     passwordHash: await bcrypt.hash(password, await bcrypt.genSalt(10)),
-    phone: typeof phone === 'string' ? phone.trim() : '',
+    phone: cleanPhoneValue,
     role: role || 'admin',
     status: 'active',
   });
@@ -837,18 +857,18 @@ async function loadAdmin(tenant, userId) {
   return user;
 }
 
-// PATCH /api/super/workspaces/:id/admins/:userId {name, role, status, phone}
+// PATCH /api/super/workspaces/:id/admins/:userId {name, email, role, status, phone}
 export const updateAdmin = asyncHandler(async (req, res) => {
   const tenant = await loadWorkspace(req.params.id);
   const target = await loadAdmin(tenant, req.params.userId);
-  const { name, role, phone } = req.body || {};
+  const { name, email, role, phone } = req.body || {};
   let { status } = req.body || {};
   if (status === undefined) {
     if (typeof req.body?.disabled === 'boolean') status = req.body.disabled ? 'inactive' : 'active';
     else if (typeof req.body?.isActive === 'boolean') status = req.body.isActive ? 'active' : 'inactive';
     else if (typeof req.body?.active === 'boolean') status = req.body.active ? 'active' : 'inactive';
   }
-  const before = { name: target.name, role: target.role, status: target.status };
+  const before = { name: target.name, email: target.email, phone: target.phone || '', role: target.role, status: target.status };
 
   if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 120)) {
     throw new ApiError(400, 'Name must be text of 120 characters or less');
@@ -859,8 +879,20 @@ export const updateAdmin = asyncHandler(async (req, res) => {
   if (status !== undefined && !['active', 'inactive'].includes(status)) {
     throw new ApiError(400, "status must be 'active' or 'inactive'");
   }
-  if (phone !== undefined && (typeof phone !== 'string' || phone.trim().length > 20)) {
-    throw new ApiError(400, 'Phone must be text of 20 characters or less');
+  const cleanPhoneValue = phone === undefined ? undefined : cleanPhone(phone);
+  let normalizedEmail;
+  if (email !== undefined) {
+    if (typeof email !== 'string' || !EMAIL_RE.test(email.trim())) {
+      throw new ApiError(400, 'A valid email address is required');
+    }
+    normalizedEmail = email.toLowerCase().trim();
+    if (normalizedEmail !== target.email) {
+      const clash = await User.findOne({ email: normalizedEmail, _id: { $ne: target._id } }).select('_id');
+      if (clash) throw new ApiError(409, 'An account with this email already exists');
+    }
+  }
+  if (target.isSuperAdmin) {
+    throw new ApiError(400, 'The super admin account cannot be edited from a workspace');
   }
   if (status === 'inactive' && String(target._id) === String(req.user._id)) {
     throw new ApiError(400, 'You cannot deactivate your own account');
@@ -880,18 +912,23 @@ export const updateAdmin = asyncHandler(async (req, res) => {
   }
 
   if (name !== undefined) target.name = name.trim();
+  if (normalizedEmail !== undefined && normalizedEmail !== target.email) {
+    target.email = normalizedEmail;
+    // Login ID changed: revoke sessions issued to the old identity.
+    target.tokenVersion = (target.tokenVersion || 0) + 1;
+  }
   if (role !== undefined) target.role = role;
   if (status !== undefined) {
     target.status = status;
     if (status === 'inactive') target.tokenVersion = (target.tokenVersion || 0) + 1;
   }
-  if (phone !== undefined) target.phone = phone.trim();
+  if (cleanPhoneValue !== undefined) target.phone = cleanPhoneValue;
   await target.save();
 
   await auditSuper(
     req, tenant, 'super.admin.update',
     `Super Admin updated ${target.name} (${target.email}) in "${tenant.name}"`,
-    { before, after: { name: target.name, role: target.role, status: target.status } }
+    { before, after: { name: target.name, email: target.email, phone: target.phone || '', role: target.role, status: target.status } }
   );
   res.json({ ok: true, admin: adminView(target) });
 });
