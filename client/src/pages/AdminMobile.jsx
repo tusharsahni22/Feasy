@@ -290,7 +290,7 @@ const ADMIN_INSTALL_DISMISS_KEY = 'feasy_admin_install_dismissed';
 let adminSwRegistered = false;
 function isAdminPwaHost() {
   const h = window.location.hostname;
-  return h.split('.')[0].endsWith('-admin') || h === 'localhost';
+  return h.split('.')[0].endsWith('-admin') || host.split('.')[0] === 'admin' || h === 'localhost';
 }
 function setupAdminPwa() {
   if (!isAdminPwaHost()) return;
