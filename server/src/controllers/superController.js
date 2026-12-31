@@ -32,6 +32,12 @@ export const CNAME_TARGET = 'teamironchamps.in';
 const BUSINESS_TYPES = ['education', 'gym', 'library', 'general'];
 const ADMIN_ROLES = ['owner', 'admin', 'accountant', 'staff', 'readonly'];
 const BRANDING_FIELDS = ['primaryColor', 'contactPhone', 'contactEmail', 'address', 'logoUrl', 'receiptHeader'];
+// The superadmin's own seeded home workspace is the platform tenant, not
+// a client workspace: exclude it from every Super Admin list/count.
+// Explicit slug covers existing DBs where isPlatform was never set.
+export const PLATFORM_SLUG = 'feasy-main';
+export const clientTenantFilter = { slug: { $ne: PLATFORM_SLUG }, isPlatform: { $ne: true } };
+export const isPlatformTenant = (t) => Boolean(t) && (t.slug === PLATFORM_SLUG || t.isPlatform === true);
 
 // ---------- validation helpers ----------
 
@@ -257,10 +263,10 @@ async function countsFor(tenantIds) {
       { $group: { _id: '$tenantId', count: { $sum: 1 } } },
     ]),
     User.aggregate([
-      { $match: { tenantId: { $in: tenantIds } } },
+      { $match: { tenantId: { $in: tenantIds }, isSuperAdmin: { $ne: true } } },
       { $group: { _id: '$tenantId', count: { $sum: 1 } } },
     ]),
-    User.find({ tenantId: { $in: tenantIds }, role: 'owner' })
+    User.find({ tenantId: { $in: tenantIds }, role: 'owner', isSuperAdmin: { $ne: true } })
       .select('name email phone tenantId createdAt')
       .sort({ createdAt: 1 })
       .lean(),
@@ -312,7 +318,7 @@ async function auditSuper(req, tenant, action, description, changes = null) {
 
 // GET /api/super/overview
 export const getOverview = asyncHandler(async (req, res) => {
-  const tenants = await Tenant.find().lean();
+  const tenants = await Tenant.find(clientTenantFilter).lean();
   const now = new Date();
   const in30d = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
@@ -348,8 +354,9 @@ export const getOverview = asyncHandler(async (req, res) => {
   }
   expiringSoon.sort((a, b) => new Date(a.planExpiresAt) - new Date(b.planExpiresAt));
 
-  const totalMembers = await Student.countDocuments();
-  const totalStaff = await User.countDocuments();
+  const clientIds = tenants.map((t) => t._id);
+  const totalMembers = await Student.countDocuments({ tenantId: { $in: clientIds } });
+  const totalStaff = await User.countDocuments({ tenantId: { $in: clientIds }, isSuperAdmin: { $ne: true } });
   const overview = {
     workspaces,
     totalWorkspaces: workspaces.total,
@@ -377,7 +384,7 @@ export const getPlans = asyncHandler(async (req, res) => {
 
 // GET /api/super/workspaces
 export const listWorkspaces = asyncHandler(async (req, res) => {
-  const tenants = await Tenant.find().sort({ createdAt: 1 }).lean();
+  const tenants = await Tenant.find(clientTenantFilter).sort({ createdAt: 1 }).lean();
   const { members, staff, ownerByTenant } = await countsFor(tenants.map((t) => t._id));
   const workspaces = tenants.map((t) =>
     workspaceView(t, {
@@ -450,7 +457,7 @@ export const createSuperWorkspace = asyncHandler(async (req, res) => {
 // GET /api/super/workspaces/:id
 export const getWorkspace = asyncHandler(async (req, res) => {
   const tenant = await loadWorkspace(req.params.id);
-  const admins = await User.find({ tenantId: tenant._id })
+  const admins = await User.find({ tenantId: tenant._id, isSuperAdmin: { $ne: true } })
     .select('-passwordHash')
     .sort({ createdAt: 1 })
     .lean();
@@ -552,7 +559,7 @@ export const activateWorkspace = asyncHandler(async (req, res) => {
 // GET /api/super/workspaces/:id/admins
 export const listAdmins = asyncHandler(async (req, res) => {
   const tenant = await loadWorkspace(req.params.id);
-  const admins = await User.find({ tenantId: tenant._id })
+  const admins = await User.find({ tenantId: tenant._id, isSuperAdmin: { $ne: true } })
     .select('-passwordHash')
     .sort({ createdAt: 1 })
     .lean();
