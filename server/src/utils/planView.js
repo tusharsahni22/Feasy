@@ -1,7 +1,11 @@
 import {
   effectiveFeatures,
   effectiveLimits,
+  featureRequiredPlans,
+  featureSources,
   getPlan,
+  overrideFeatures,
+  planCatalogue,
   workspaceState,
 } from '../config/plans.js';
 
@@ -56,6 +60,9 @@ export function tenantPlanView(tenant, { members = 0, staff = 0 } = {}) {
     limits: effectiveLimits(t),
     usage: { members, staff },
     features: effectiveFeatures(t),
+    featuresOverride: overrideFeatures(t),
+    featureSources: featureSources(t),
+    featureRequiredPlan: featureRequiredPlans(),
     domains: (t.domains || []).map((d) => ({
       host: d.host,
       type: d.type || 'main',
@@ -66,5 +73,6 @@ export function tenantPlanView(tenant, { members = 0, staff = 0 } = {}) {
       contactEmail: t.branding?.contactEmail || '',
     },
     planPayments: planPaymentsView(t),
+    availablePlans: planCatalogue(),
   };
 }

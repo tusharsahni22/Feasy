@@ -9,6 +9,7 @@ import { remainingDays } from '../utils/subscription.js';
 import { assertCanCheckIn, toggleCheckIn, markPresentCheckIn, membershipWarning } from '../utils/checkin.js';
 import { logAudit } from '../services/auditService.js';
 import { makeDeskToken, makeGymToken } from '../utils/deskToken.js';
+import { assertFeature } from '../middleware/requireFeature.js';
 import {
   esc,
   pinLimiter,
@@ -42,6 +43,8 @@ function requireDateString(value, field = 'date') {
  */
 export const scanAttendance = asyncHandler(async (req, res) => {
   const { code, method = 'barcode', action: requestedAction, force } = req.body || {};
+  // Barcode/manual desk attendance is core; QR scanning is plan-gated.
+  if (method === 'qr' && !req.user?.isSuperAdmin) assertFeature(req.tenant, 'qrAttendance');
   // 'present'/'checkin' = mark-present only (never toggles checkout).
   // Default (no action) keeps the desk scan toggle behaviour.
   const markPresentOnly =
@@ -456,6 +459,7 @@ export const selfCheckIn = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Enter your registered phone number or Member ID');
   }
   const tenant = await resolvePublicTenant(req.params.slug);
+  assertFeature(tenant, 'qrAttendance');
   const { student } = await findMemberByIdentifier(tenant, identifier.trim());
   const key = pinLimiterKey(tenant, student, identifier);
   pinLimiter.check(key);

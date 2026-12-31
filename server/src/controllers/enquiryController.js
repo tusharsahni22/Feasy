@@ -6,7 +6,8 @@ import { normalizeIndianMobile } from '../utils/memberSecurity.js';
 import { createWindowLimiter } from '../utils/rateLimit.js';
 import { todayString, parseDateString, addDaysToDateString } from '../utils/dates.js';
 import { logAudit } from '../services/auditService.js';
-import { hasFeature, isWorkspaceBlocked } from '../config/plans.js';
+import { isWorkspaceBlocked } from '../config/plans.js';
+import { assertFeature } from '../middleware/requireFeature.js';
 
 // Max 5 enquiry submissions per hour per IP+mobile pair.
 const enquiryLimiter = createWindowLimiter({ limit: 5, windowMs: 60 * 60 * 1000 });
@@ -44,9 +45,9 @@ export const createEnquiry = asyncHandler(async (req, res) => {
   // Unknown or blocked (suspended/expired) workspace: same 404 as before
   // so the public form does not leak workspace state.
   if (!tenant || isWorkspaceBlocked(tenant)) throw new ApiError(404, 'Workspace not found');
-  if (!hasFeature(tenant, 'enquiries')) {
-    throw new ApiError(403, 'Online enquiries are not enabled for this workspace.');
-  }
+  // Public submit is gated too: locked enquiries/landing lead capture
+  // must not collect leads the workspace cannot see or manage.
+  assertFeature(tenant, 'enquiries');
 
   const { name, mobile, goal, date, time, message } = req.body || {};
   const cleanName = validateName(name);
@@ -121,9 +122,7 @@ const STAFF_SOURCES = ['staff', 'walkin', 'phone', 'whatsapp', 'referral'];
  * not apply. Date/time default to today/now IST when omitted.
  */
 export const createStaffEnquiry = asyncHandler(async (req, res) => {
-  if (!hasFeature(req.tenant, 'enquiries')) {
-    throw new ApiError(403, 'Enquiries are not included in your current plan. Please upgrade to use enquiries.');
-  }
+  assertFeature(req.tenant, 'enquiries');
   const { name, goal, date, time, message, source, status } = req.body || {};
   const mobile = req.body?.mobile || req.body?.phone;
   const cleanName = validateName(name);

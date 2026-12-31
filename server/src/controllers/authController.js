@@ -13,7 +13,8 @@ import crypto from 'node:crypto';
 import { logAudit } from '../services/auditService.js';
 import { EMAIL_RE } from '../utils/validate.js';
 import {
-  PLAN_IDS, PLAN_STATUSES, effectiveFeatures, effectiveLimits, isWorkspaceBlocked,
+  PLAN_IDS, PLAN_STATUSES, effectiveFeatures, effectiveLimits, featureRequiredPlans,
+  featureSources, isWorkspaceBlocked, overrideFeatures,
 } from '../config/plans.js';
 
 const BUSINESS_TYPES = ['education', 'gym', 'library', 'general'];
@@ -40,9 +41,7 @@ function signToken(user) {
 
 /** Tenant shape returned to staff clients (login / register / me). */
 export function tenantView(tenant) {
-  const overrides = tenant.features instanceof Map
-    ? Object.fromEntries(tenant.features)
-    : tenant.features || {};
+  const overrides = overrideFeatures(tenant);
   return {
     id: tenant._id,
     _id: tenant._id,
@@ -57,7 +56,10 @@ export function tenantView(tenant) {
     planStatus: tenant.planStatus || 'active',
     planExpiresAt: tenant.planExpiresAt || null,
     features: effectiveFeatures(tenant),
+    featuresOverride: overrides,
     featureOverrides: overrides,
+    featureSources: featureSources(tenant),
+    featureRequiredPlan: featureRequiredPlans(),
     limits: effectiveLimits(tenant),
     limitOverrides: {
       maxMembers: tenant.limits?.maxMembers ?? null,
@@ -102,7 +104,7 @@ function validateWorkspaceInput({ orgName, name, email, password, phone, busines
 export async function createWorkspace(input, { actor = null, ip = '', isSuperAdminOwner = false } = {}) {
   const {
     orgName, slug, name, email, password, phone, businessType,
-    plan, planStatus, planExpiresAt, features, limits, domains, branding,
+    plan, planStatus, planExpiresAt, features, featuresOverride, limits, domains, branding,
   } = input || {};
   validateWorkspaceInput({ orgName, name, email, password, phone, businessType });
   if (plan !== undefined && !PLAN_IDS.includes(plan)) {
@@ -149,6 +151,7 @@ export async function createWorkspace(input, { actor = null, ip = '', isSuperAdm
       ...(planStatus !== undefined ? { planStatus } : {}),
       ...(planExpiresAt !== undefined ? { planExpiresAt } : {}),
       ...(features !== undefined ? { features } : {}),
+      ...(featuresOverride !== undefined ? { featuresOverride } : {}),
       ...(limits !== undefined ? { limits } : {}),
       ...(domains !== undefined ? { domains } : {}),
       ...(branding !== undefined ? { branding } : {}),

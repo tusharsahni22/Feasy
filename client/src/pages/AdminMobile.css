@@ -546,3 +546,24 @@
   .aapp .myplan-features{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
   .aapp .myplan-feature:nth-last-child(-n+2){border-bottom:0}
 }
+
+/* My Plan — available / upgrade plans */
+.aapp .myplan-billing{display:flex;gap:6px;padding:5px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid var(--line);margin-bottom:14px}
+.aapp .myplan-billing button{flex:1;min-height:44px;border-radius:12px;font-weight:700;font-size:14px;color:var(--muted);background:transparent;border:0;cursor:pointer}
+.aapp .myplan-billing button.on{background:linear-gradient(90deg,#ffc15c,#f0931f);color:#171006}
+.aapp .myplan-plans{display:grid;grid-template-columns:1fr;gap:14px;margin-bottom:8px}
+.aapp .myplan-plan{display:flex;flex-direction:column;gap:10px;padding:18px}
+.aapp .myplan-plan.current{border-color:rgba(46,230,168,.55);box-shadow:0 0 0 1px rgba(46,230,168,.35)}
+.aapp .myplan-plan-name{font-size:19px}
+.aapp .myplan-plan-price{font-size:30px;font-weight:800;letter-spacing:-.02em}
+.aapp .myplan-plan-feats{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin:4px 0 8px}
+.aapp .myplan-plan-feat{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--text)}
+.aapp .myplan-plan-feat svg{flex:none;color:#2ee6a8}
+.aapp .myplan-plan-feat.off{color:var(--muted)}
+.aapp .myplan-plan-feat.off svg{color:#ff9d9d}
+.aapp .myplan-plan .btn{margin-top:auto;width:100%;min-height:48px;text-align:center}
+@media(min-width:700px){.aapp .myplan-plans{grid-template-columns:1fr 1fr}}
+
+/* Plan-locked modules */
+.aapp .tile-locked{opacity:.75}
+.aapp .lockbadge{position:absolute;top:12px;right:12px;display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:999px;background:rgba(255,184,77,.16);border:1px solid rgba(255,184,77,.45);color:#ffb84d;font-size:11px;font-weight:800}

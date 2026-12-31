@@ -20,6 +20,7 @@ import noticeRoutes, { memberNoticeRoutes } from './noticeRoutes.js';
 import superRoutes from './superRoutes.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { getTenantPlan } from '../controllers/tenantPlanController.js';
+import { requireFeature } from '../middleware/requireFeature.js';
 
 const router = Router();
 
@@ -40,15 +41,15 @@ router.use('/classes', requireAuth, classRoutes);
 router.use('/subjects', requireAuth, subjectRoutes);
 router.use('/payments', requireAuth, paymentRoutes);
 router.use('/dashboard', requireAuth, dashboardRoutes);
-router.use('/reminders', requireAuth, reminderRoutes);
+router.use('/reminders', requireAuth, requireFeature('reminders'), reminderRoutes);
 router.use('/settings', requireAuth, settingsRoutes);
 router.use('/workspaces', requireAuth, workspaceRoutes);
 router.use('/users', requireAuth, userRoutes);
-router.use('/audit-logs', requireAuth, auditRoutes);
-router.use('/discounts', requireAuth, discountRoutes);
-router.use('/diet', requireAuth, dietRoutes);
-router.use('/enquiries', requireAuth, enquiryRoutes);
-router.use('/notices', requireAuth, noticeRoutes);
+router.use('/audit-logs', requireAuth, requireFeature('audit'), auditRoutes);
+router.use('/discounts', requireAuth, requireFeature('discounts'), discountRoutes);
+router.use('/diet', requireAuth, requireFeature('diet'), dietRoutes);
+router.use('/enquiries', requireAuth, requireFeature('enquiries'), enquiryRoutes);
+router.use('/notices', requireAuth, requireFeature('notices'), noticeRoutes);
 
 // Workspace admin: own SaaS plan, dates, features, payment history
 router.get('/tenant/plan', requireAuth, requireRoles(['owner', 'admin']), getTenantPlan);

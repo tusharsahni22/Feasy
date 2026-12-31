@@ -727,6 +727,18 @@ const NAV = [
 const NAV_FOR = { home: 'home', attendance: 'attendance', scan: 'scan', payments: 'payments', profile: 'profile', diet: null, notices: null };
 
 const TAB_IDS = ['home', 'attendance', 'scan', 'payments', 'profile', 'diet', 'notices'];
+
+// Effective plan features from the member payload (plan OR super-admin
+// override, computed server-side). Locked features are hidden from
+// members entirely — no upgrade prompts in the member app. A payload
+// without features (older server) keeps everything visible.
+function memberFeatures(member) {
+  return member?.features || member?.workspace?.features || null;
+}
+function hasMemberFeature(member, feature) {
+  const features = memberFeatures(member);
+  return !features || features[feature] !== false;
+}
 export function MemberHome() {
   useMemberViewportLock();
   const navigate = useNavigate();
@@ -784,11 +796,13 @@ export function MemberHome() {
     setMember(me.member);
     setSummary(me.summary || {});
     lastLoadRef.current = Date.now();
+    const noticesLocked = !hasMemberFeature(me.member, 'notices');
+    if (noticesLocked) setNotices([]);
     const [a, p, sup, not] = await Promise.allSettled([
       memberFetch('/attendance', { token: t }),
       memberFetch('/payments', { token: t }),
       memberFetch('/support', { token: t }),
-      memberFetch('/notices', { token: t }),
+      noticesLocked ? Promise.resolve({ notices: [] }) : memberFetch('/notices', { token: t }),
     ]);
     if (a.status === 'fulfilled') setAttendance(a.value.attendance || []);
     if (p.status === 'fulfilled') setPayments(p.value.payments || []);
@@ -893,7 +907,20 @@ export function MemberHome() {
     };
   }, [load, boot]);
 
-  const ctx = { member, summary, attendance, payments, support, notices, unreadNotices, markNoticesRead, dataErrors, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
+  const features = memberFeatures(member);
+  const canScan = hasMemberFeature(member, 'qrAttendance');
+  const canDiet = hasMemberFeature(member, 'diet');
+  const canNotices = hasMemberFeature(member, 'notices');
+
+  // A deep-linked / stale tab for a locked feature falls back home.
+  useEffect(() => {
+    if (!member) return;
+    if ((tab === 'scan' && !canScan) || (tab === 'diet' && !canDiet) || (tab === 'notices' && !canNotices)) {
+      setTab('home');
+    }
+  }, [member, tab, canScan, canDiet, canNotices, setTab]);
+
+  const ctx = { member, features, summary, attendance, payments, support, notices, unreadNotices, markNoticesRead, dataErrors, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
 
   async function logout() {
     // Always clear local state and go to login, even if the server call
@@ -934,15 +961,15 @@ export function MemberHome() {
         <div className="screens">
           {tab === 'home' && <HomeTab {...ctx} />}
           {tab === 'attendance' && <AttendanceTab {...ctx} />}
-          {tab === 'scan' && <ScanTab {...ctx} />}
+          {tab === 'scan' && canScan && <ScanTab {...ctx} />}
           {tab === 'payments' && <PaymentsTab {...ctx} />}
-          {tab === 'diet' && <DietTab {...ctx} />}
-          {tab === 'notices' && <NoticesTab {...ctx} />}
+          {tab === 'diet' && canDiet && <DietTab {...ctx} />}
+          {tab === 'notices' && canNotices && <NoticesTab {...ctx} />}
           {tab === 'profile' && <ProfileTab {...ctx} />}
         </div>
         <nav className="bottom-nav" aria-label="Member app navigation">
           <div className="nav-bar">
-            {NAV.map((t) => t.center ? (
+            {NAV.filter((t) => t.id !== 'scan' || canScan).map((t) => t.center ? (
               <button key={t.id} type="button" className={`nav-scan${NAV_FOR[tab] === t.id ? ' active' : ''}`} aria-label="Scan desk code to check in" aria-current={NAV_FOR[tab] === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
                 <span className="scan-fab"><Ic name={t.icon} /></span>{t.label}
               </button>
@@ -1003,6 +1030,9 @@ function isStaleOpenVisit(a) {
 }
 
 function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go, setSheet, showAmounts, toggleAmounts }) {
+  const canScan = hasMemberFeature(member, 'qrAttendance');
+  const canDiet = hasMemberFeature(member, 'diet');
+  const canNotices = hasMemberFeature(member, 'notices');
   const st = statusOf(member);
   const start = member.subscriptionStart ? new Date(member.subscriptionStart) : null;
   const end = member.subscriptionEnd ? new Date(member.subscriptionEnd) : null;
@@ -1031,10 +1061,12 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
           <p className="gym">{member.workspace?.name}</p>
           <h2>Namaste, {member.name?.split(' ')[0]}</h2>
         </div>
+        {canNotices && (
         <button type="button" className="icon-btn bell-btn" aria-label={unreadNotices.length ? `Notices, ${unreadNotices.length} unread` : 'Notices'} onClick={() => go('notices')}>
           <Ic name="bell" />
           {unreadNotices.length > 0 && <span className="bell-count" aria-hidden="true">{unreadNotices.length > 9 ? '9+' : unreadNotices.length}</span>}
         </button>
+        )}
       </div>
 
       <div className="member-card">
@@ -1058,11 +1090,11 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
       </div>
 
       <div className="stat-grid">
-        <button type="button" className="stat-card" onClick={() => go('scan')}>
+        <button type="button" className="stat-card" onClick={() => go(canScan ? 'scan' : 'attendance')}>
           <span className="lab" style={{ color: 'var(--sky)' }}><Ic name="clock" />TODAY</span>
           <span className="big" style={{ display: 'block' }}>{today ? (today.checkOut ? 'Checked out' : todayStale ? 'No check-out' : 'Checked in') : 'Not in yet'}</span>
           <span className="sub" style={{ display: 'block' }}>
-            {today ? `In ${fmtTime(today.checkIn)}${today.checkOut ? ` · Out ${fmtTime(today.checkOut)}` : todayStale ? ' · no check-out recorded' : ' · have a great workout'}` : 'Tap Scan at the desk to check in'}
+            {today ? `In ${fmtTime(today.checkIn)}${today.checkOut ? ` · Out ${fmtTime(today.checkOut)}` : todayStale ? ' · no check-out recorded' : ' · have a great workout'}` : canScan ? 'Tap Scan at the desk to check in' : 'Ask reception to mark your attendance'}
           </span>
         </button>
         <button type="button" className="stat-card" onClick={() => go('attendance')}>
@@ -1077,6 +1109,7 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
             <span className="sub" style={{ display: 'block' }}>{summary.amountDue == null ? 'Could not load — reopen the app' : summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
           </button>
         </div>
+        {canDiet && (
         <button type="button" className="stat-card" onClick={() => go('diet')}>
           <span className="lab" style={{ color: 'var(--emerald)' }}><Ic name="food" />DIET PLAN</span>
           <span className="big" style={{ display: 'block' }}>
@@ -1084,17 +1117,18 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
           </span>
           <span className="sub" style={{ display: 'block' }}>{diet?.title || 'Ask your trainer for a plan'}</span>
         </button>
+        )}
       </div>
 
       <div className="section-head"><h3>Quick actions</h3></div>
-      <div className="quick-grid">
-        <button type="button" className="quick" onClick={() => go('scan')} aria-label="Scan gym QR to check in"><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span>Scan QR</button>
-        <button type="button" className="quick" onClick={() => go('diet')} aria-label="Diet plan"><span className="tile" style={{ color: 'var(--emerald)' }}><Ic name="food" /></span>Diet</button>
+      <div className="quick-grid" style={{ gridTemplateColumns: `repeat(${1 + (canScan ? 1 : 0) + (canDiet ? 1 : 0) + (canNotices ? 1 : 0)}, 1fr)` }}>
+        {canScan && <button type="button" className="quick" onClick={() => go('scan')} aria-label="Scan gym QR to check in"><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span>Scan QR</button>}
+        {canDiet && <button type="button" className="quick" onClick={() => go('diet')} aria-label="Diet plan"><span className="tile" style={{ color: 'var(--emerald)' }}><Ic name="food" /></span>Diet</button>}
         <button type="button" className="quick" onClick={() => go('profile')} aria-label="My ID card"><span className="tile" style={{ color: 'var(--sky)' }}><Ic name="qr" /></span>ID card</button>
-        <button type="button" className="quick" onClick={() => go('notices')}><span className="tile" style={{ color: 'var(--violet)' }}><Ic name="chat" /></span>Contact</button>
+        {canNotices && <button type="button" className="quick" onClick={() => go('notices')}><span className="tile" style={{ color: 'var(--violet)' }}><Ic name="chat" /></span>Contact</button>}
       </div>
 
-      <div className="section-head"><h3>For you</h3><button type="button" onClick={() => go('notices')}>See all</button></div>
+      <div className="section-head"><h3>For you</h3>{canNotices && <button type="button" onClick={() => go('notices')}>See all</button>}</div>
       <button
         type="button" className={`offer-card${member.expired ? ' expired' : ''}`}
         onClick={() => setSheet({
@@ -1260,7 +1294,7 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
       <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
         {attendance.length === 0 && (dataErrors?.attendance
           ? <div className="empty-note"><p>Attendance could not load — this does not mean you have no visits.</p><button type="button" className="btn-ghost retry-btn" onClick={reload}>Try again</button></div>
-          : <p className="empty-note">No attendance yet. Scan the gym QR at the entrance to check in.</p>)}
+          : <p className="empty-note">{hasMemberFeature(member, 'qrAttendance') ? 'No attendance yet. Scan the gym QR at the entrance to check in.' : 'No attendance yet. Ask reception to mark your attendance.'}</p>)}
         {attendance.slice(0, 10).map((a) => {
           const absent = a.status === 'absent';
           const isToday = a.date === todayKey;
@@ -1777,7 +1811,7 @@ function DietTab({ member, go, toast }) {
                 <span className="row" style={{ justifyContent: 'center', gap: 9 }}><Ic name="doc" />Ask trainer for plan PDF</span>
               </button>
             )}
-            <button type="button" className="btn-ghost" onClick={() => go('notices')}>Ask trainer for a change</button>
+            {hasMemberFeature(member, 'notices') && <button type="button" className="btn-ghost" onClick={() => go('notices')}>Ask trainer for a change</button>}
           </div>
         </>
       ) : (
@@ -1791,7 +1825,7 @@ function DietTab({ member, go, toast }) {
             <p className="empty-note">No diet plan assigned yet. Your trainer can add calories, meals and a PDF here.</p>
           </div>
           <div style={{ display: 'grid', gap: 11, marginTop: 18 }}>
-            <button type="button" className="btn-ghost" onClick={() => go('notices')}>Ask trainer for a plan</button>
+            {hasMemberFeature(member, 'notices') && <button type="button" className="btn-ghost" onClick={() => go('notices')}>Ask trainer for a plan</button>}
           </div>
         </>
       )}
@@ -1918,6 +1952,8 @@ function NoticesTab({ member, support, notices: gymNotices, setSheet, go, dataEr
 }
 
 function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, reload }) {
+  const canDiet = hasMemberFeature(member, 'diet');
+  const canNotices = hasMemberFeature(member, 'notices');
   const st = statusOf(member);
   const ws = support?.workspace || member.workspace || {};
   const pref = (key, fallback) => {
@@ -1981,7 +2017,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
 
       <div className="section-head">
         <h3>My details</h3>
-        <button type="button" onClick={() => go('notices')}>Request change</button>
+        {canNotices && <button type="button" onClick={() => go('notices')}>Request change</button>}
       </div>
       <div className="card" style={{ paddingTop: 8, paddingBottom: 8 }}>
         <div className="kv"><span className="k">Mobile</span><span className="v">{member.phone || '—'}</span></div>
@@ -1994,21 +2030,25 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
 
       <div className="section-head"><h3>My gym</h3></div>
       <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
-        <button type="button" className="list-row" onClick={() => go('notices')}>
+        <button type="button" className="list-row" onClick={canNotices ? () => go('notices') : undefined}>
           <span className="tile sky"><Ic name="pin" /></span>
-          <span className="grow"><b style={{ fontSize: 15 }}>{member.workspace?.name}</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>{ws.address || 'Tap for contact details'}</span></span>
-          <span className="chev"><Ic name="chev" /></span>
+          <span className="grow"><b style={{ fontSize: 15 }}>{member.workspace?.name}</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>{ws.address || (canNotices ? 'Tap for contact details' : '')}</span></span>
+          {canNotices && <span className="chev"><Ic name="chev" /></span>}
         </button>
+        {canNotices && (
         <button type="button" className="list-row" onClick={() => go('notices')}>
           <span className="tile violet"><Ic name="bell" /></span>
           <span className="grow"><b style={{ fontSize: 15 }}>Notices &amp; support</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>Announcements, offers, requests</span></span>
           <span className="chev"><Ic name="chev" /></span>
         </button>
+        )}
+        {canDiet && (
         <button type="button" className="list-row" onClick={() => go('diet')}>
           <span className="tile green"><Ic name="food" /></span>
           <span className="grow"><b style={{ fontSize: 15 }}>Diet plan</b><span className="small muted" style={{ display: 'block', marginTop: 2 }}>{member.dietPlan?.title || 'Ask your trainer'}</span></span>
           <span className="chev"><Ic name="chev" /></span>
         </button>
+        )}
       </div>
 
       <div className="section-head"><h3>Account &amp; security</h3></div>
