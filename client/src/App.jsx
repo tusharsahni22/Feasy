@@ -25,7 +25,7 @@ import Landing from './pages/Landing.jsx';
 const Register = lazy(() => import('./pages/Register.jsx'));
 const MemberLogin = lazy(() => import('./pages/Member.jsx').then(m => ({ default: m.MemberLogin })));
 const MemberHome = lazy(() => import('./pages/Member.jsx').then(m => ({ default: m.MemberHome })));
-import { isAdminHost, ADMIN_ORIGIN, MAIN_ORIGIN } from './lib/host.js';
+import { isAdminHost, isSuperHost, ADMIN_ORIGIN, MAIN_ORIGIN } from './lib/host.js';
 import { useAuth } from './context/AuthContext.jsx';
 import { Loading } from './components/ui/Loader.jsx';
 
@@ -106,7 +106,8 @@ function StaffIndex() {
 export default function App() {
   const { isAuthenticated, loading } = useAuth();
   useEffect(() => {
-    if (isAdminHost) document.title = 'Feasy Admin';
+    if (isSuperHost) document.title = 'Feasy Super Admin';
+    else if (isAdminHost) document.title = 'Feasy Admin';
   }, []);
   const location = useLocation();
   const stateFrom = location.state?.from;
@@ -135,6 +136,18 @@ export default function App() {
       <Route path="/workspaces" element={<Workspaces />} />
     </Route>
   );
+
+  // ---- Super host (superadmin.* / dev-superadmin.*): Super Admin only ----
+  if (isSuperHost) {
+    return (
+      <Suspense fallback={<Loading label="Loading…" />}><Routes>
+        <Route path="/" element={<SuperAdmin />} />
+        <Route path="/super-admin" element={<Navigate to="/" replace />} />
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes></Suspense>
+    );
+  }
 
   // ---- Admin host (dev-admin.*): staff login + dashboard only ----
   if (isAdminHost) {
