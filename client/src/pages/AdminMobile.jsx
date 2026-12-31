@@ -387,7 +387,7 @@ function AdminInstallHint() {
    so refresh restores the screen and the back button navigates in-app. */
 const ADMIN_TABS = ['home', 'members', 'payments', 'more'];
 const ADMIN_SUBS = ['notices', 'enquiries', 'deskqr', 'attendance', 'plans', 'discounts',
-  'diet', 'reminders', 'team', 'workspaces', 'landing', 'audit', 'settings', 'reports'];
+  'diet', 'reminders', 'team', 'workspaces', 'landing', 'audit', 'settings', 'reports', 'myplan'];
 function parseAdminHash() {
   const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'more' && ADMIN_SUBS.includes(parts[1])) return { tab: 'more', sub: parts[1] };
@@ -1014,7 +1014,7 @@ export default function AdminMobile() {
       attendance: ['attendance', 'attendanceTotal'], plans: ['planClasses', 'planSubjects'],
       discounts: ['discounts'], reminders: ['reminderList', 'reminderLogs'],
       team: ['team'], workspaces: ['workspaces'], audit: ['audit'],
-      settings: ['settingsData'], reports: ['charts'],
+      settings: ['settingsData'], reports: ['charts'], myplan: ['myPlan'],
     };
     try {
       let patch = {};
@@ -1066,6 +1066,8 @@ export default function AdminMobile() {
         setSettingsLoaded(true);
       } else if (key === 'reports') {
         patch = { charts: await DashboardAPI.charts() };
+      } else if (key === 'myplan') {
+        patch = { myPlan: (await api.get('/tenant/plan')).data };
       }
       if (gen !== subGenRef.current) return;
       setSubData((d) => ({ ...d, ...patch, loading: false }));
@@ -1074,7 +1076,12 @@ export default function AdminMobile() {
       /* Fail closed: clear this module's data, show error + retry. */
       if (key === 'settings') { setSettingsLoaded(false); settingsSnapshotRef.current = null; }
       setSubData((d) => {
-        const next = { ...d, loading: false, error: errMsg(e, 'Could not load this module'), errorKey: key };
+        const next = {
+          ...d, loading: false, errorKey: key,
+          error: key === 'myplan' && e?.status === 403
+            ? 'Your plan details are available to the workspace owner and admins only.'
+            : errMsg(e, 'Could not load this module'),
+        };
         for (const k of MODULE_KEYS[key] || []) delete next[k];
         return next;
       });
@@ -1529,6 +1536,7 @@ export default function AdminMobile() {
       ...(isSuperAdmin ? [['workspaces', 'building', 'a-sky', 'Workspaces', 'Client gyms', '']] : []),
       ['landing', 'globe', 'a-green', 'Landing Page', 'Workspace website', ''],
       ...(canOwnerAdmin ? [['audit', 'list', 'a-coral', 'Audit Logs', 'Admin activity', '']] : []),
+      ...(canOwnerAdmin ? [['myplan', 'wallet', 'a-amber', 'My Plan', 'Feasy subscription & billing', '']] : []),
       ['settings', 'gear', 'a-amber', 'Settings', 'Branding & contact', ''],
     ];
     return (
@@ -1582,7 +1590,7 @@ export default function AdminMobile() {
     const SUB_TITLES = {
       attendance: 'Attendance', plans: 'Fees & Plans', discounts: 'Discounts',
       reminders: 'Reminders', team: 'Team & Staff', workspaces: 'Workspaces',
-      audit: 'Audit Logs', settings: 'Settings', reports: 'Reports',
+      audit: 'Audit Logs', settings: 'Settings', reports: 'Reports', myplan: 'My Plan',
     };
     if (d.error && d.errorKey === sub && SUB_TITLES[sub]) {
       return (
@@ -2321,6 +2329,201 @@ export default function AdminMobile() {
           <p className="small muted" style={{ lineHeight: 1.6, marginTop: 14 }}>
             Derived live from payments, members and attendance — no sample numbers.
           </p>
+        </section>
+      );
+    }
+    if (sub === 'myplan') {
+      const p = d.myPlan;
+      if (!p) {
+        return (
+          <section className="screen on">
+            {subHead('My Plan', 'Your Feasy subscription')}
+            {d.loading ? loadingCard() : (
+              <div className="card errorcard" role="alert">
+                <div className="empty"><b>Couldn’t load My Plan</b><br />{d.error || 'Please retry.'}</div>
+                <button type="button" className="btn" onClick={() => loadSub('myplan')}>Retry</button>
+              </div>
+            )}
+          </section>
+        );
+      }
+      const planCur = p.currency || currency;
+      const planMoney = (a) => moneyFmt(a, planCur);
+      const monthly = p.priceMonthly ?? p.price;
+      const statusRaw = String(
+        (p.state && p.state !== 'active' ? p.state : p.planStatus || p.state || 'active')
+      ).toLowerCase();
+      const statusLabel = statusRaw.split(/[\s_-]+/).map(cap).join(' ');
+      const statusClass = ['active', 'paid'].includes(statusRaw) ? 'p-green'
+        : ['expired', 'suspended', 'cancelled', 'canceled', 'inactive'].includes(statusRaw) ? 'p-coral'
+          : 'p-amber';
+      const daysLeft = p.daysLeft == null ? null : Number(p.daysLeft);
+      const needsRenewal = ['expired', 'suspended'].includes(statusRaw)
+        || (daysLeft != null && Number.isFinite(daysLeft) && daysLeft <= 7);
+      const daysText = daysLeft == null || !Number.isFinite(daysLeft) ? null
+        : daysLeft < 0 ? `Expired ${Math.abs(daysLeft)} ${Math.abs(daysLeft) === 1 ? 'day' : 'days'} ago`
+          : daysLeft === 0 ? 'Expires today'
+            : `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left`;
+      const FEATURE_LABELS = [
+        ['landing', 'Landing page'], ['memberApp', 'Member app'],
+        ['qrAttendance', 'QR attendance'], ['gpsCheckin', 'GPS check-in'],
+        ['notices', 'Notices'], ['enquiries', 'Enquiries'],
+        ['diet', 'Diet plans'], ['discounts', 'Discounts'],
+        ['reminders', 'Reminders'], ['whatsapp', 'WhatsApp messaging'],
+        ['reports', 'Reports'], ['audit', 'Audit logs'],
+        ['customDomain', 'Custom domain'], ['doorUnlock', 'QR door unlock'],
+        ['multiBranch', 'Multi-branch'], ['whiteLabel', 'White label'],
+      ];
+      const knownKeys = new Set(FEATURE_LABELS.map(([k]) => k));
+      const extraFeatures = Object.keys(p.features || {})
+        .filter((k) => !knownKeys.has(k))
+        .map((k) => [k, cap(k.replace(/([a-z0-9])([A-Z])/g, '$1 $2'))]);
+      const featureRows = [...FEATURE_LABELS, ...extraFeatures];
+      const usageBar = (label, used, limit) => {
+        const usedN = Number(used) || 0;
+        const unlimited = limit == null;
+        const limitN = unlimited ? null : Number(limit);
+        const pct = unlimited || !limitN ? (unlimited ? 100 : 0)
+          : Math.min(100, Math.round((usedN / limitN) * 100));
+        const over = !unlimited && limitN != null && usedN > limitN;
+        const near = !unlimited && pct >= 90;
+        return (
+          <div className="myplan-usage" key={label}>
+            <div className="row between">
+              <b>{label}</b>
+              <span className="small muted">
+                {usedN.toLocaleString('en-IN')} / {unlimited ? 'Unlimited' : limitN.toLocaleString('en-IN')}
+              </span>
+            </div>
+            <div className="myplan-bar" role="progressbar" aria-label={`${label} usage`}
+              aria-valuenow={unlimited ? undefined : usedN}
+              aria-valuemax={unlimited ? undefined : limitN}>
+              <span className={over ? 'over' : near ? 'near' : unlimited ? 'unlimited' : ''}
+                style={{ width: `${pct}%` }} />
+            </div>
+            <span className="small muted">
+              {unlimited ? 'No limit on your plan'
+                : over ? `Over the limit by ${(usedN - limitN).toLocaleString('en-IN')}`
+                  : `${Math.max(0, limitN - usedN).toLocaleString('en-IN')} remaining`}
+            </span>
+          </div>
+        );
+      };
+      const domains = p.domains || [];
+      const planPayments = [...(p.planPayments || [])]
+        .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+      const contactPhone = p.branding?.contactPhone || '';
+      const contactEmail = p.branding?.contactEmail || '';
+      const renewMsg = `Hi Feasy, I'd like to renew / upgrade the Feasy plan for ${p.workspace?.name || gymName}.`;
+      return (
+        <section className="screen on">
+          {subHead('My Plan', 'Your Feasy subscription & billing')}
+          <div className="myplan-wrap">
+            <div className="summary myplan-hero">
+              <div className="row between" style={{ alignItems: 'flex-start' }}>
+                <span className="small muted">
+                  {p.workspace?.name || gymName}
+                  {p.workspace?.slug ? ` · ${p.workspace.slug}` : ''}
+                </span>
+                <span className={`pill ${statusClass}`}>{statusLabel}</span>
+              </div>
+              <div className="big">{p.planName || cap(p.plan) || 'Feasy plan'}</div>
+              <span className="small muted">
+                {monthly != null ? `${planMoney(monthly)}/month` : 'Price on request'}
+                {p.priceYearly != null ? ` · ${planMoney(p.priceYearly)}/year` : ''}
+              </span>
+              <div className="pillrow" style={{ marginTop: 14 }}>
+                <span className="pill p-sky">
+                  {p.planExpiresAt ? `Expires ${fmtD(p.planExpiresAt)}` : 'No expiry date set'}
+                </span>
+                {daysText && (
+                  <span className={`pill ${needsRenewal ? 'p-coral' : 'p-green'}`}>{daysText}</span>
+                )}
+              </div>
+            </div>
+            {needsRenewal && (
+              <div className="myplan-warn" role="alert">
+                <Ic n="alert" s={20} />
+                <span>
+                  <b>{statusRaw === 'suspended' ? 'Your workspace is suspended.'
+                    : statusRaw === 'expired' || (daysLeft != null && daysLeft < 0)
+                      ? 'Your Feasy plan has expired.'
+                      : daysLeft === 0 ? 'Your Feasy plan expires today.'
+                        : `Your Feasy plan renews in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}.`}</b>{' '}
+                  Contact Feasy to renew so your workspace keeps running without interruption.
+                </span>
+              </div>
+            )}
+            <div className="sec"><h3>Usage</h3></div>
+            <div className="card myplan-usages">
+              {usageBar('Members', p.usage?.members, p.limits?.maxMembers)}
+              {usageBar('Staff', p.usage?.staff, p.limits?.maxStaff)}
+            </div>
+            <div className="sec"><h3>Features</h3></div>
+            <div className="card myplan-features">
+              {featureRows.map(([key, label]) => {
+                const on = Boolean(p.features?.[key]);
+                return (
+                  <div className={`myplan-feature ${on ? '' : 'locked'}`} key={key}>
+                    <span className={`ini ${on ? 'a-green' : 'a-coral'}`}>
+                      <Ic n={on ? 'check' : 'lock'} s={20} />
+                    </span>
+                    <span className="grow">
+                      <b>{label}</b>
+                      <span>{on ? 'Included in your plan' : 'Upgrade to unlock'}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="sec"><h3>Domains</h3></div>
+            {domains.length ? (
+              <div className="card">
+                {domains.map((dom, i) => genericRow(
+                  dom.host || 'Domain',
+                  cap(dom.type || 'Domain'),
+                  <span className={`pill ${dom.verified ? 'p-green' : 'p-amber'}`}>
+                    {dom.verified ? 'Verified' : 'Pending'}
+                  </span>, 'globe', i
+                ))}
+              </div>
+            ) : emptyCard('No domains connected yet.')}
+            <div className="sec"><h3>Payment history</h3></div>
+            {planPayments.length ? (
+              <div className="card">
+                {planPayments.map((pay, i) => genericRow(
+                  fmtD(pay.date),
+                  `${cap(pay.method || 'Payment')}${pay.periodFrom || pay.periodTo
+                    ? ` · ${fmtD(pay.periodFrom)} – ${fmtD(pay.periodTo)}` : ''}${pay.note ? ` · ${pay.note}` : ''}`,
+                  <span className="amt">{planMoney(pay.amount)}</span>, 'wallet', i
+                ))}
+              </div>
+            ) : emptyCard('No payments recorded yet — contact Feasy to renew')}
+            {(contactPhone || contactEmail) && (
+              <div className="btnrow myplan-contact"
+                style={contactPhone ? undefined : { gridTemplateColumns: '1fr' }}>
+                {contactPhone && (
+                  <a className="btn" style={{ display: 'grid', placeItems: 'center' }}
+                    href={`https://wa.me/${waNumber(contactPhone)}?text=${encodeURIComponent(renewMsg)}`}
+                    target="_blank" rel="noreferrer">WhatsApp Feasy</a>
+                )}
+                {contactPhone && (
+                  <a className="btn ghost" style={{ display: 'grid', placeItems: 'center' }}
+                    href={`tel:+${waNumber(contactPhone)}`}>Call {contactPhone}</a>
+                )}
+                {!contactPhone && contactEmail && (
+                  <a className="btn" style={{ display: 'grid', placeItems: 'center' }}
+                    href={`mailto:${contactEmail}?subject=${encodeURIComponent('Feasy plan renewal')}&body=${encodeURIComponent(renewMsg)}`}>
+                    Email Feasy
+                  </a>
+                )}
+              </div>
+            )}
+            <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+              disabled={d.loading} onClick={() => loadSub('myplan')}>
+              {d.loading ? 'Refreshing…' : 'Refresh plan details'}
+            </button>
+          </div>
         </section>
       );
     }

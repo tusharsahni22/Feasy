@@ -183,6 +183,7 @@
 .sapp .sa-bar i{display:block; height:100%; border-radius:8px; background:linear-gradient(90deg,#ffa040,var(--sa-accent))}
 .sapp .sa-kv{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 0; min-width:0}
 .sapp .sa-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:var(--sa-fs-1); word-break:break-all; min-width:0}
+.sapp .sa-divider{border-top:1px solid var(--sa-line)}
 .sapp .sa-feat{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
 .sapp .sa-feat .sa-inner{display:flex; align-items:center; gap:10px}
 .sapp .sa-switch{width:46px;height:28px;flex:none;border-radius:999px;background:var(--sa-track);position:relative;transition:background .2s ease}
