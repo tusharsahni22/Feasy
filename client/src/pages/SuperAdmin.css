@@ -388,3 +388,14 @@
 .sapp .sa-bottomnav{box-sizing:border-box;left:16px;right:16px;transform:none;width:auto}
 .sapp .sa-loginwrap{padding-top:calc(24px + env(safe-area-inset-top,0px))}
 @media (min-width:769px){.sapp .sa-bottomnav{display:none}}
+
+/* owner/admin full-detail rows + admin list items */
+.sapp .sa-detail-rows{margin-top:16px;border-top:1px solid var(--sa-border)}
+.sapp .sa-detail-row{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;align-items:center;
+  padding:8px 0;border-bottom:1px solid var(--sa-border);min-width:0}
+.sapp .sa-detail-row:last-child{border-bottom:0}
+.sapp .sa-detail-row b{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.sapp .sa-detail-row .sa-pill{justify-self:start}
+.sapp .sa-admin-item{padding:16px 0;min-width:0}
+.sapp .sa-admin-item+.sa-admin-item{border-top:1px solid var(--sa-border)}
+.sapp .sa-admin-item:first-of-type{padding-top:0}

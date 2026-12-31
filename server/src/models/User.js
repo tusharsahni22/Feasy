@@ -29,6 +29,8 @@ const userSchema = new mongoose.Schema(
     },
     // Bumped on password change/reset to revoke all outstanding JWTs.
     tokenVersion: { type: Number, default: 0 },
+    // Set on every successful staff login; null = never signed in.
+    lastLoginAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
