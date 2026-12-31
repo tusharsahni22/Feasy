@@ -438,6 +438,9 @@ export default function AdminMobile() {
 
   const [tab, setTab] = useState(() => parseAdminHash().tab);
   const [planBilling, setPlanBilling] = useState('monthly');
+  /* Appearance theme: switched only in Settings > Appearance, persisted. */
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('feasy-admin-theme') || 'dark'; } catch { return 'dark'; } });
+  useEffect(() => { try { localStorage.setItem('feasy-admin-theme', theme); } catch { /* private mode */ } }, [theme]);
   const [sub, setSub] = useState(() => parseAdminHash().sub);
   const [sheet, setSheet] = useState(null);
   const sheetLockedRef = useRef(false);
@@ -2283,6 +2286,12 @@ export default function AdminMobile() {
           {subHead('Settings', 'Branding & contact')}
           {!settingsLoaded && d.loading ? loadingCard() : null}
           {!canOwnerAdmin && readOnlyNote('settings (owner/admin only)')}
+          <div className="sec"><h3>Appearance</h3></div>
+          <div className="appearance-seg" role="group" aria-label="Appearance theme">
+            <button type="button" className={theme === 'dark' ? 'on' : ''} aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}>Linear Dark</button>
+            <button type="button" className={theme === 'light' ? 'on' : ''} aria-pressed={theme === 'light'} onClick={() => setTheme('light')}>Apple Light</button>
+          </div>
+          <div className="sec"><h3>Branding &amp; contact</h3></div>
           <div className="field"><label htmlFor="set-name">Gym name</label>
             <input id="set-name" className="input" disabled={disabled} value={settingsForm.instituteName} onChange={set('instituteName')} /></div>
           <div className="field"><label htmlFor="set-phone">Contact / WhatsApp</label>
@@ -2994,7 +3003,7 @@ export default function AdminMobile() {
               value={noticeForm.message}
               onChange={(e) => setNoticeForm((f) => ({ ...f, message: e.target.value }))} /></div>
           <p className="hint" style={{ margin: '0 2px 16px' }}>Audience: all members — targeted audiences are not supported yet.</p>
-          <div className="field"><span style={{ display: 'block', fontSize: 13.5, fontWeight: 600, color: '#c6d0ea', margin: '0 0 8px 2px' }}>
+          <div className="field"><span style={{ display: 'block', fontSize: 13.5, fontWeight: 600, color: 'var(--muted)', margin: '0 0 8px 2px' }}>
             Expiry — when should it auto-delete? *</span>
             <div className="chips" style={{ marginBottom: 4 }}>
               {[1, 3, 7, 30].map((days) => (
@@ -3367,7 +3376,7 @@ export default function AdminMobile() {
 
   if (authLoading) {
     return (
-      <div className="aapp">
+      <div className="aapp" data-theme={theme}>
         <section className="screen on"><div className="login">
           <div className="logo">F</div><h1>Feasy Admin</h1>
           <p className="sub">Loading workspace…</p>
@@ -3377,7 +3386,7 @@ export default function AdminMobile() {
   }
   if (!isAuthenticated) {
     return (
-      <div className={`aapp${updateWorker ? ' has-updatebar' : ''}`}>
+      <div className={`aapp${updateWorker ? ' has-updatebar' : ''}`} data-theme={theme}>
         {renderLogin()}
         {updateBar}
         {toastEl}
@@ -3385,7 +3394,7 @@ export default function AdminMobile() {
     );
   }
   return (
-    <div className={`aapp${updateWorker ? ' has-updatebar' : ''}`}>
+    <div className={`aapp${updateWorker ? ' has-updatebar' : ''}`} data-theme={theme}>
       {sub ? renderSub()
         : tab === 'members' ? renderMembers()
           : tab === 'payments' ? renderPayments()
