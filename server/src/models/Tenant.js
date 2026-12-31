@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { PLAN_IDS, PLAN_STATUSES, DEFAULT_PLAN } from '../config/plans.js';
 
 const tenantSchema = new mongoose.Schema(
   {
@@ -32,9 +33,63 @@ const tenantSchema = new mongoose.Schema(
       enum: ['active', 'suspended', 'trial'],
       default: 'active',
     },
+    // --- SaaS plan (Super Admin). Existing tenants need no migration:
+    // defaults put them on growth/active with no expiry. ---
+    plan: {
+      type: String,
+      enum: PLAN_IDS,
+      default: DEFAULT_PLAN,
+    },
+    planStatus: {
+      type: String,
+      enum: PLAN_STATUSES,
+      default: 'active',
+    },
+    planExpiresAt: { type: Date, default: null },
+    // Per-tenant feature overrides over the plan (feature -> boolean).
+    features: { type: Map, of: Boolean, default: {} },
+    // Per-tenant limit overrides; null falls back to the plan limit.
+    limits: {
+      maxMembers: { type: Number, default: null, min: 0 },
+      maxStaff: { type: Number, default: null, min: 0 },
+    },
+    // Custom domains pointing at this workspace (landing = main,
+    // admin panel = admin). Host uniqueness across tenants is enforced
+    // in the Super Admin controller.
+    domains: [
+      {
+        host: { type: String, required: true, lowercase: true, trim: true },
+        type: { type: String, enum: ['main', 'admin'], default: 'main' },
+        verified: { type: Boolean, default: false },
+        addedAt: { type: Date, default: () => new Date() },
+      },
+    ],
   },
   { timestamps: true }
 );
+
+// Keep legacy `status` and `planStatus` in sync, whichever one was
+// changed. Only the changed field drives the other, so a legacy tenant
+// with status 'trial' and the default planStatus 'active' is not
+// silently flipped on an unrelated save.
+tenantSchema.pre('validate', function syncStatus(next) {
+  if (this.isModified('planStatus')) {
+    if (this.planStatus === 'suspended' || this.planStatus === 'expired') {
+      this.status = 'suspended';
+    } else if (this.planStatus === 'trial') {
+      this.status = 'trial';
+    } else if (this.planStatus === 'active') {
+      this.status = 'active';
+    }
+  } else if (this.isModified('status')) {
+    if (this.status === 'suspended') this.planStatus = 'suspended';
+    else if (this.status === 'trial') this.planStatus = 'trial';
+    else if (this.status === 'active' && ['suspended', 'expired'].includes(this.planStatus)) {
+      this.planStatus = 'active';
+    }
+  }
+  next();
+});
 
 export default mongoose.model('Tenant', tenantSchema);
 

@@ -12,6 +12,9 @@ import { createFailLimiter } from '../utils/rateLimit.js';
 import crypto from 'node:crypto';
 import { logAudit } from '../services/auditService.js';
 import { EMAIL_RE } from '../utils/validate.js';
+import {
+  PLAN_IDS, PLAN_STATUSES, effectiveFeatures, effectiveLimits, isWorkspaceBlocked,
+} from '../config/plans.js';
 
 const BUSINESS_TYPES = ['education', 'gym', 'library', 'general'];
 const RESERVED_SLUGS = new Set([
@@ -35,14 +38,36 @@ function signToken(user) {
   );
 }
 
-// POST /api/auth/register
-// Restricted: superadmin-only once the first user exists (the very first
-// registration bootstraps the platform superadmin). Workspace owners
-// cannot provision new tenants. The new owner's token is NOT returned
-// to the provisioning admin.
-export const register = asyncHandler(async (req, res) => {
-  const { orgName, slug, name, email, password, phone, businessType } = req.body || {};
+/** Tenant shape returned to staff clients (login / register / me). */
+export function tenantView(tenant) {
+  const overrides = tenant.features instanceof Map
+    ? Object.fromEntries(tenant.features)
+    : tenant.features || {};
+  return {
+    id: tenant._id,
+    _id: tenant._id,
+    name: tenant.name,
+    slug: tenant.slug,
+    businessType: tenant.businessType,
+    currency: tenant.currency,
+    customLabels: tenant.customLabels || {},
+    branding: tenant.branding,
+    status: tenant.status,
+    plan: tenant.plan || 'growth',
+    planStatus: tenant.planStatus || 'active',
+    planExpiresAt: tenant.planExpiresAt || null,
+    features: effectiveFeatures(tenant),
+    featureOverrides: overrides,
+    limits: effectiveLimits(tenant),
+    limitOverrides: {
+      maxMembers: tenant.limits?.maxMembers ?? null,
+      maxStaff: tenant.limits?.maxStaff ?? null,
+    },
+    domains: tenant.domains || [],
+  };
+}
 
+function validateWorkspaceInput({ orgName, name, email, password, phone, businessType }) {
   if (
     typeof orgName !== 'string' || typeof name !== 'string' ||
     typeof email !== 'string' || typeof password !== 'string' ||
@@ -65,11 +90,30 @@ export const register = asyncHandler(async (req, res) => {
   if (businessType !== undefined && !BUSINESS_TYPES.includes(businessType)) {
     throw new ApiError(400, `businessType must be one of: ${BUSINESS_TYPES.join(', ')}`);
   }
+}
 
-  const userCount = await User.countDocuments();
-  const isBootstrap = userCount === 0;
-  if (!isBootstrap && !req.user?.isSuperAdmin) {
-    throw new ApiError(403, 'Public registration is disabled. Only platform administrators can provision new workspaces.');
+/**
+ * Create a workspace (tenant + owner + seeded tiers/add-ons) with full
+ * rollback on failure. Shared by POST /auth/register and the Super
+ * Admin POST /super/workspaces. Extra plan/domain/branding fields are
+ * optional; callers validate feature/limit/domain shapes.
+ * Returns { tenant, user }.
+ */
+export async function createWorkspace(input, { actor = null, ip = '', isSuperAdminOwner = false } = {}) {
+  const {
+    orgName, slug, name, email, password, phone, businessType,
+    plan, planStatus, planExpiresAt, features, limits, domains, branding,
+  } = input || {};
+  validateWorkspaceInput({ orgName, name, email, password, phone, businessType });
+  if (plan !== undefined && !PLAN_IDS.includes(plan)) {
+    throw new ApiError(400, `plan must be one of: ${PLAN_IDS.join(', ')}`);
+  }
+  if (planStatus !== undefined && !PLAN_STATUSES.includes(planStatus)) {
+    throw new ApiError(400, `planStatus must be one of: ${PLAN_STATUSES.join(', ')}`);
+  }
+  if (planExpiresAt !== undefined && planExpiresAt !== null &&
+      Number.isNaN(new Date(planExpiresAt).getTime())) {
+    throw new ApiError(400, 'planExpiresAt must be a valid date or null');
   }
 
   const existingUser = await User.findOne({ email: email.toLowerCase().trim() });
@@ -101,6 +145,13 @@ export const register = asyncHandler(async (req, res) => {
       name: orgName.trim(),
       slug: finalSlug,
       businessType: businessType || env.businessType || 'gym',
+      ...(plan !== undefined ? { plan } : {}),
+      ...(planStatus !== undefined ? { planStatus } : {}),
+      ...(planExpiresAt !== undefined ? { planExpiresAt } : {}),
+      ...(features !== undefined ? { features } : {}),
+      ...(limits !== undefined ? { limits } : {}),
+      ...(domains !== undefined ? { domains } : {}),
+      ...(branding !== undefined ? { branding } : {}),
     });
 
     const salt = await bcrypt.genSalt(10);
@@ -113,7 +164,7 @@ export const register = asyncHandler(async (req, res) => {
       phone: typeof phone === 'string' ? phone.trim() : '',
       tenantId: tenant._id,
       role: 'owner',
-      isSuperAdmin: isBootstrap, // First ever user becomes superadmin
+      isSuperAdmin: isSuperAdminOwner, // First ever user becomes superadmin
     });
 
 // Automatically seed default starter tiers / plans & add-ons for the new workspace
@@ -193,24 +244,48 @@ export const register = asyncHandler(async (req, res) => {
     throw err;
   }
 
+
   await logAudit({
     tenantId: tenant._id,
-    user: req.user || user,
+    user: actor || user,
     action: 'workspace.create',
     entityType: 'Tenant',
     entityId: tenant._id,
     description: `Created workspace "${tenant.name}" (${tenant.slug}) with owner ${user.email}`,
     changes: { slug: tenant.slug, businessType: tenant.businessType, ownerEmail: user.email },
-    ip: req.ip,
+    ip,
   });
-  if (req.user && String(req.tenantId) !== String(tenant._id)) {
+  if (actor && String(actor.tenantId) !== String(tenant._id)) {
     await logAudit({
-      tenantId: req.tenantId, user: req.user, action: 'workspace.create',
+      tenantId: actor.tenantId, user: actor, action: 'workspace.create',
       entityType: 'Tenant', entityId: tenant._id,
       description: `Provisioned workspace "${tenant.name}" (${tenant.slug})`,
-      changes: { slug: tenant.slug, ownerEmail: user.email }, ip: req.ip,
+      changes: { slug: tenant.slug, ownerEmail: user.email }, ip,
     });
   }
+
+  return { tenant, user };
+}
+
+// POST /api/auth/register
+// Restricted: superadmin-only once the first user exists (the very first
+// registration bootstraps the platform superadmin). Workspace owners
+// cannot provision new tenants. The new owner's token is NOT returned
+// to the provisioning admin.
+export const register = asyncHandler(async (req, res) => {
+  const { orgName, slug, name, email, password, phone, businessType } = req.body || {};
+  validateWorkspaceInput({ orgName, name, email, password, phone, businessType });
+
+  const userCount = await User.countDocuments();
+  const isBootstrap = userCount === 0;
+  if (!isBootstrap && !req.user?.isSuperAdmin) {
+    throw new ApiError(403, 'Public registration is disabled. Only platform administrators can provision new workspaces.');
+  }
+
+  const { tenant, user } = await createWorkspace(
+    { orgName, slug, name, email, password, phone, businessType },
+    { actor: req.user || null, ip: req.ip, isSuperAdminOwner: isBootstrap }
+  );
 
   // Only the bootstrap registration returns a session token. A superadmin
   // provisioning someone else's workspace never receives the owner's token.
@@ -224,13 +299,7 @@ export const register = asyncHandler(async (req, res) => {
       role: user.role,
       isSuperAdmin: Boolean(user.isSuperAdmin),
     },
-    tenant: {
-      id: tenant._id,
-      name: tenant.name,
-      slug: tenant.slug,
-      businessType: tenant.businessType,
-      branding: tenant.branding,
-    },
+    tenant: tenantView(tenant),
   });
 });
 
@@ -262,7 +331,9 @@ export const login = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Your account is deactivated');
   }
 
-  if (!user.tenantId || !['active', 'trial'].includes(user.tenantId.status)) {
+  // Blocked (suspended/expired) workspace: 403, except super admins who
+  // must always be able to sign in to unsuspend/renew workspaces.
+  if (!user.tenantId || (isWorkspaceBlocked(user.tenantId) && !user.isSuperAdmin)) {
     throw new ApiError(403, 'Your workspace is inactive or suspended');
   }
   res.setHeader('Cache-Control', 'no-store');
@@ -284,13 +355,7 @@ export const login = asyncHandler(async (req, res) => {
       role: user.role,
       isSuperAdmin: Boolean(user.isSuperAdmin),
     },
-    tenant: {
-      id: user.tenantId._id,
-      name: user.tenantId.name,
-      slug: user.tenantId.slug,
-      businessType: user.tenantId.businessType,
-      branding: user.tenantId.branding,
-    },
+    tenant: tenantView(user.tenantId),
   });
 });
 
@@ -305,15 +370,7 @@ export const getMe = asyncHandler(async (req, res) => {
       phone: req.user.phone,
       isSuperAdmin: Boolean(req.user.isSuperAdmin),
     },
-    tenant: {
-      id: req.tenant._id,
-      name: req.tenant.name,
-      slug: req.tenant.slug,
-      businessType: req.tenant.businessType,
-      currency: req.tenant.currency,
-      customLabels: req.tenant.customLabels || {},
-      branding: req.tenant.branding,
-    },
+    tenant: tenantView(req.tenant),
   });
 });
 

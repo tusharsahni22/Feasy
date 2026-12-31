@@ -17,6 +17,7 @@ import memberRoutes from './memberRoutes.js';
 import publicRoutes from './publicRoutes.js';
 import enquiryRoutes from './enquiryRoutes.js';
 import noticeRoutes, { memberNoticeRoutes } from './noticeRoutes.js';
+import superRoutes from './superRoutes.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
@@ -47,5 +48,8 @@ router.use('/discounts', requireAuth, discountRoutes);
 router.use('/diet', requireAuth, dietRoutes);
 router.use('/enquiries', requireAuth, enquiryRoutes);
 router.use('/notices', requireAuth, noticeRoutes);
+
+// Platform Super Admin (requireAuth + requireSuperAdmin inside)
+router.use('/super', superRoutes);
 
 export default router;
