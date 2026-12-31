@@ -383,3 +383,8 @@
   .sapp .sa-toast{left:auto;right:24px;bottom:24px;max-width:420px}
   .sapp .sa-loginwrap{width:min(440px,100%)}
 }
+
+/* iPhone safe-area/nav audit 2027-01-01 */
+.sapp .sa-bottomnav{box-sizing:border-box;left:16px;right:16px;transform:none;width:auto}
+.sapp .sa-loginwrap{padding-top:calc(24px + env(safe-area-inset-top,0px))}
+@media (min-width:769px){.sapp .sa-bottomnav{display:none}}
