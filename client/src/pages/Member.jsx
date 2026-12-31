@@ -225,7 +225,7 @@ function Barcode({ value, height = 44, dark = '#141a2c' }) {
   const width = x + 9;
   return (
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Member ID barcode ${text}`}
-      style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="xMidYMid meet">
+      style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="none">
       <rect x={0} y={0} width={width} height={height} fill="#f4f6fc" />
       {rects}
     </svg>

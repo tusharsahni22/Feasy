@@ -653,3 +653,7 @@ html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
 .mapp .digital-id-side .val{font-size:13.5px;line-height:1.35;white-space:normal;overflow-wrap:break-word}
 .mapp .digital-id .pill{white-space:nowrap}
 @media(max-width:360px){.mapp .digital-id .row{grid-template-columns:1fr}.mapp .digital-id-side{text-align:left}}
+
+.mapp .barcode-real{height:64px;padding:8px 14px}
+.mapp .profile-screen .barcode-real{height:64px}
+.mapp .barcode-real svg{width:100%;height:100%}
