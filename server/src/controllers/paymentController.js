@@ -92,6 +92,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     renew,
     renewPlan,
     restartDate,
+    renewUntil,
     discountCode,
   } = body;
 
@@ -112,6 +113,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     throw new ApiError(400, `renewPlan must be one of: ${Object.keys(PLAN_MONTHS).join(', ')}`);
   }
   const restart = restartDate ? requireValidDate(restartDate, 'restart date') : null;
+  const renewUntilDate = renewUntil ? requireValidDate(renewUntil, 'renew until date') : null;
 
   const rawKey = req.headers['idempotency-key'] || body.idempotencyKey || body.clientRequestId || '';
   const idempotencyKey = typeof rawKey === 'string' ? rawKey.trim().slice(0, 128) : '';
@@ -222,7 +224,9 @@ export const createPayment = asyncHandler(async (req, res) => {
     });
 
     if (shouldRenew) {
-      if (restart) {
+      if (renewUntilDate) {
+        student.subscriptionEnd = renewUntilDate;
+      } else if (restart) {
         student.subscriptionStart = restart;
         student.subscriptionEnd = addMonths(restart, planMonths, istParts(restart).day);
       } else {

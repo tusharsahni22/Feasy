@@ -712,7 +712,7 @@ export default function AdminMobile() {
 
   /* ---------- record fee sheet (busy-locked, idempotent) ---------- */
   const [collect, setCollect] = useState({
-    q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '',
+    q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '', paidDate: '', extendMode: 'auto', renewUntil: '',
   });
   const collectBusyRef = useRef(false);
   const [collectServerResults, setCollectServerResults] = useState(null);
@@ -725,6 +725,7 @@ export default function AdminMobile() {
       q: '', selId: student?._id || '', selStudent: student || null,
       amount: student ? (dueFor(student) || student.monthlyFee || '') : '',
       method: 'upi', busy: false, idemKey: newIdempotencyKey(),
+      paidDate: todayStr(), extendMode: 'auto', renewUntil: '',
     });
     setSheet({ kind: 'collect' });
   };
@@ -768,7 +769,10 @@ export default function AdminMobile() {
          editing student/amount/method mints a fresh key (see sheet). */
       await api.post('/payments', {
         student: collectSel._id, amount, method: collect.method,
-        forMonth: curMonth, paidAt: todayStr(),
+        forMonth: (collect.paidDate || todayStr()).slice(0, 7), paidAt: collect.paidDate || todayStr(),
+        ...(collect.extendMode === 'none' ? { renew: false } : {}),
+        ...(collect.extendMode === 'custom' && collect.renewUntil
+          ? { renew: true, renewUntil: collect.renewUntil } : {}),
         originalAmount: collectSel.monthlyFee || amount,
         idempotencyKey: collect.idemKey,
       }, { headers: { 'Idempotency-Key': collect.idemKey } });
@@ -2503,6 +2507,33 @@ export default function AdminMobile() {
               </span>
             )}
           </div>
+          <div className="field"><label htmlFor="collect-date">Payment date</label>
+            <input id="collect-date" type="date" className="input" disabled={collect.busy}
+              value={collect.paidDate || ''} max={todayStr()}
+              onChange={(e) => setCollect((c) => ({ ...c, paidDate: e.target.value, idemKey: newIdempotencyKey() }))} /></div>
+          <span className="small muted" style={{ fontWeight: 600 }}>Extend membership</span>
+          <div className="methods">
+            {[['auto', 'Auto extend'], ['custom', 'Till date'], ['none', 'No extend']].map(([value, label]) => (
+              <button key={value} type="button" disabled={collect.busy || !collectSel}
+                className={`method${collect.extendMode === value ? ' on' : ''}`}
+                onClick={() => setCollect((c) => ({ ...c, extendMode: value, idemKey: newIdempotencyKey(),
+                  renewUntil: c.renewUntil || (collectSel?.subscriptionEnd ? String(collectSel.subscriptionEnd).slice(0, 10) : todayStr()) }))}>{label}</button>
+            ))}
+          </div>
+          {collectSel && (
+            <span className="small muted" style={{ display: 'block', margin: '2px 2px 12px' }}>
+              Current expiry: <b>{fmtD(collectSel.subscriptionEnd)}</b>
+              {collect.extendMode === 'auto' ? ' · Auto: extends by plan duration when full fee paid near/after expiry.'
+                : collect.extendMode === 'none' ? ' · Membership date will not change.'
+                : ' · Membership will be valid till the date you select below.'}
+            </span>
+          )}
+          {collect.extendMode === 'custom' && (
+            <div className="field"><label htmlFor="collect-until">Renewed till (membership valid till)</label>
+              <input id="collect-until" type="date" className="input" disabled={collect.busy}
+                value={collect.renewUntil || ''}
+                onChange={(e) => setCollect((c) => ({ ...c, renewUntil: e.target.value, idemKey: newIdempotencyKey() }))} /></div>
+          )}
           <span className="small muted" style={{ fontWeight: 600 }}>Payment method</span>
           <div className="methods">
             {[['upi', 'UPI'], ['cash', 'Cash'], ['card', 'Card']].map(([value, label]) => (
