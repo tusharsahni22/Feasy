@@ -4,6 +4,7 @@ import User from '../models/User.js';
 import Tenant from '../models/Tenant.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { isWorkspaceBlocked } from '../config/plans.js';
 
 /**
  * Protect routes: verify JWT bearer token, load user & tenant into req.
@@ -35,7 +36,9 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
     throw new ApiError(401, 'Session expired. Please login again.');
   }
 
-  if (!user.tenantId || !['active', 'trial'].includes(user.tenantId.status)) {
+  // Suspended/expired workspace blocks everyone except super admins,
+  // who must retain access to unsuspend/renew workspaces.
+  if (!user.tenantId || (isWorkspaceBlocked(user.tenantId) && !user.isSuperAdmin)) {
     throw new ApiError(403, 'Workspace suspended or inactive');
   }
 
@@ -62,7 +65,8 @@ export const optionalAuth = asyncHandler(async (req, res, next) => {
     if (
       user && user.status === 'active' &&
       (decoded.tv || 0) === (user.tokenVersion || 0) &&
-      ['active', 'trial'].includes(user.tenantId?.status)
+      user.tenantId &&
+      (!isWorkspaceBlocked(user.tenantId) || user.isSuperAdmin)
     ) {
       req.user = user;
       req.tenant = user.tenantId;

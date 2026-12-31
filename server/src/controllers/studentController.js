@@ -15,6 +15,7 @@ import { esc } from '../utils/memberSecurity.js';
 import { PLAN_MONTHS } from '../utils/subscription.js';
 import { computeDues, groupPaymentsByStudent, duesPaymentWindow } from '../utils/dues.js';
 import { clampLimit, clampOffset, requireValidDate } from '../utils/validate.js';
+import { effectiveLimits, getPlan } from '../config/plans.js';
 
 const STUDENT_STATUSES = ['active', 'inactive', 'paused'];
 const GENDERS = ['male', 'female', 'other'];
@@ -215,6 +216,17 @@ export const getStudent = asyncHandler(async (req, res) => {
 
 // POST /api/students
 export const createStudent = asyncHandler(async (req, res) => {
+  // Plan member cap (tenant limit override wins over plan limit).
+  const { maxMembers } = effectiveLimits(req.tenant);
+  if (maxMembers !== null) {
+    const memberCount = await Student.countDocuments({ tenantId: req.tenantId });
+    if (memberCount >= maxMembers) {
+      throw new ApiError(
+        403,
+        `Plan limit reached: this workspace allows ${maxMembers} members on the ${getPlan(req.tenant?.plan).name} plan. Upgrade the plan to add more members.`
+      );
+    }
+  }
   const { name, parentName, parentPhone } = req.body || {};
   if (typeof name !== 'string' || typeof parentName !== 'string' || !name.trim() || !parentName.trim() || !parentPhone) {
     throw new ApiError(400, 'Name, parent/contact name and phone are required');

@@ -4,6 +4,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { logAudit } from '../services/auditService.js';
 import { EMAIL_RE } from '../utils/validate.js';
+import { effectiveLimits, getPlan } from '../config/plans.js';
 
 const TEAM_ROLES = ['admin', 'accountant', 'staff', 'readonly'];
 
@@ -46,6 +47,18 @@ export const addTeamMember = asyncHandler(async (req, res) => {
   }
   if (phone !== undefined && phone !== '' && (typeof phone !== 'string' || phone.trim().length > 20)) {
     throw new ApiError(400, 'Phone must be text of 20 characters or less');
+  }
+
+  // Plan staff cap (tenant limit override wins over plan limit).
+  const { maxStaff } = effectiveLimits(req.tenant);
+  if (maxStaff !== null) {
+    const staffCount = await User.countDocuments({ tenantId: req.tenantId });
+    if (staffCount >= maxStaff) {
+      throw new ApiError(
+        403,
+        `Plan limit reached: this workspace allows ${maxStaff} staff on the ${getPlan(req.tenant?.plan).name} plan. Upgrade the plan to add more staff.`
+      );
+    }
   }
 
   const normalizedEmail = email.toLowerCase().trim();

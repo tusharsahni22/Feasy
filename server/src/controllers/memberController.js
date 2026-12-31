@@ -24,6 +24,7 @@ import { todayString } from '../utils/dates.js';
 import { remainingDays } from '../utils/subscription.js';
 import { computeDues } from '../utils/dues.js';
 import { logAudit } from '../services/auditService.js';
+import { effectiveFeatures, isWorkspaceBlocked } from '../config/plans.js';
 
 // Member session: auto-logout 10 minutes after PIN login (user decision).
 const SESSION_SECONDS = 10 * 60;
@@ -59,18 +60,18 @@ function safePdfUrl(url) {
 async function resolveTenant(slug) {
   if (slug !== undefined && slug !== null && slug !== '') {
     if (typeof slug !== 'string') throw new ApiError(400, 'Invalid workspace');
-    const tenant = await Tenant.findOne({
-      slug: slug.toLowerCase().trim(),
-      status: { $in: ['active', 'trial'] },
-    });
+    const tenant = await Tenant.findOne({ slug: slug.toLowerCase().trim() });
     if (!tenant) throw new ApiError(404, 'Workspace not found');
+    if (isWorkspaceBlocked(tenant)) {
+      throw new ApiError(403, 'Workspace inactive. Please contact your gym.');
+    }
     return tenant;
   }
-  const tenant = await Tenant.findOne({
-    slug: DEFAULT_SLUG,
-    status: { $in: ['active', 'trial'] },
-  });
+  const tenant = await Tenant.findOne({ slug: DEFAULT_SLUG });
   if (!tenant) throw new ApiError(404, 'Workspace not found');
+  if (isWorkspaceBlocked(tenant)) {
+    throw new ApiError(403, 'Workspace inactive. Please contact your gym.');
+  }
   return tenant;
 }
 
@@ -100,6 +101,9 @@ function memberView(student, tenant) {
       name: tenant.name,
       slug: tenant.slug,
       businessType: tenant.businessType,
+      plan: tenant.plan || 'growth',
+      planStatus: tenant.planStatus || 'active',
+      features: effectiveFeatures(tenant),
       contactPhone: tenant.branding?.contactPhone || '',
       contactEmail: tenant.branding?.contactEmail || '',
       address: tenant.branding?.address || '',
@@ -243,7 +247,7 @@ export const memberRememberedSession = asyncHandler(async (req, res) => {
   const device = student.memberDevices.find((d) => d.tokenHash === sha(token));
   if (!device || device.expiresAt <= new Date()) throw new ApiError(401, 'Remembered device expired');
   const tenant = await Tenant.findById(student.tenantId);
-  if (!tenant || !['active', 'trial'].includes(tenant.status)) {
+  if (!tenant || isWorkspaceBlocked(tenant)) {
     throw new ApiError(403, 'Workspace inactive');
   }
   device.lastUsedAt = new Date();
