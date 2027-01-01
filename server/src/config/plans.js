@@ -44,7 +44,7 @@ export const FEATURE_META = {
   customDomain: { label: 'Custom domain' },
   doorUnlock: { label: 'Door unlock' },
   multiBranch: { label: 'Multi-branch' },
-  whiteLabel: { label: 'White label' },
+  whiteLabel: { label: 'White label', description: 'White-label — remove Feasy branding, use your own logo/name/colours in member & admin apps' },
 };
 export const featureLabel = (feature) => FEATURE_META[feature]?.label || feature;
 
