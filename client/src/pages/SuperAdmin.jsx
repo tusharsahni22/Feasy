@@ -168,7 +168,7 @@ export default function SuperAdmin() {
   useEffect(() => { localStorage.setItem('feasy-super-theme', theme); }, [theme]);
   useEffect(() => {
     document.title = 'Feasy Super Admin';
-    for (const [rel, href] of [['icon', '/icons/super-s1.svg'], ['apple-touch-icon', '/icons/super-s1.svg']]) {
+    for (const [rel, href] of [['icon', '/icons/super-s1.svg'], ['apple-touch-icon', '/icons/super-s1-180.png']]) {
       let link = document.querySelector(`link[rel="${rel}"]`);
       if (!link) { link = document.createElement('link'); link.rel = rel; document.head.appendChild(link); }
       link.type = 'image/svg+xml'; link.href = href;
