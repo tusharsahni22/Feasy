@@ -208,7 +208,7 @@ export default function Payments() {
                     <td className="muted" data-label="Fee for month">{monthLabel(p.forMonth)}</td>
                     <td data-label="Tag"><PaymentTagPill payment={p} /></td>
                     <td data-label="Method">
-                      <Badge tone="neutral">{p.method}</Badge>
+                      <Badge tone="neutral">{p.method || 'none'}</Badge>
                     </td>
                     <td className="right num" data-label="Amount">{money(p.amount)}</td>
                     <td className="right cell-actions">

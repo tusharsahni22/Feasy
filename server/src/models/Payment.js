@@ -18,7 +18,8 @@ const paymentSchema = new mongoose.Schema(
     amount: { type: Number, required: true, min: 0 },
     method: {
       type: String,
-      enum: ['cash', 'upi', 'card', 'bank', 'other'],
+      // '' = no money moved (extension without fee).
+      enum: ['cash', 'upi', 'card', 'bank', 'other', ''],
       default: 'cash',
     },
     // The month this deposit is meant to cover, as "YYYY-MM".
