@@ -7,7 +7,6 @@ import { PaymentsAPI, StudentsAPI } from '../api/endpoints.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
-import Badge from '../components/ui/Badge.jsx';
 import Field from '../components/ui/Field.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import { Spinner } from '../components/ui/Loader.jsx';
@@ -112,7 +111,7 @@ export default function Payments() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Ledger</div>
-          <p>Members who paid, newest first. ₹0 extensions without fee are tagged and never counted as collected.</p>
+          <p>Members who paid, newest first.</p>
         </div>
         <Button variant="primary" icon={IndianRupee} onClick={() => setPicking(true)}>
           Record payment
@@ -190,7 +189,6 @@ export default function Payments() {
                   <th>{labels.memberSingular}</th>
                   <th>Fee for month</th>
                   <th>Tag</th>
-                  <th>Method</th>
                   <th className="right">Amount</th>
                   <th />
                 </tr>
@@ -207,15 +205,9 @@ export default function Payments() {
                       ) : (
                         <span className="muted">Deleted {labels.memberSingular.toLowerCase()}</span>
                       )}
-                      {p.student?.classPlan?.name && (
-                        <span className="tag-pill">{p.student.classPlan.name}</span>
-                      )}
                     </td>
                     <td className="muted" data-label="Fee for month">{monthLabel(p.forMonth)}</td>
                     <td data-label="Tag"><PaymentTagPill payment={p} /></td>
-                    <td data-label="Method">
-                      <Badge tone="neutral">{p.method || 'none'}</Badge>
-                    </td>
                     <td className="right num" data-label="Amount">{money(p.amount)}</td>
                     <td className="right cell-actions">
                       <Button
