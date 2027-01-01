@@ -27,6 +27,9 @@ import SubscriptionDonut from '../components/charts/SubscriptionDonut.jsx';
 import AttendanceBarChart from '../components/charts/AttendanceBarChart.jsx';
 import { initials } from '../lib/format.js';
 import ErrorState from './ErrorState.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { lockedFeature } from '../lib/featureGate.js';
+import { LockedPage } from '../components/layout/FeatureGate.jsx';
 
 function ExpiringRow({ s }) {
   const overdueDays = s.duesOverdueDays != null
@@ -63,8 +66,10 @@ function ExpiringRow({ s }) {
 
 export default function Dashboard() {
   const { money, labels } = useSettings();
+  const { tenant, user } = useAuth();
+  const reportsLocked = lockedFeature(tenant, user, 'reports');
   const { data: summary, loading, error, refetch } = useApi(() => DashboardAPI.summary(), []);
-  const { data: charts, error: chartsError, refetch: refetchCharts } = useApi(() => DashboardAPI.charts(), []);
+  const { data: charts, error: chartsError, refetch: refetchCharts } = useApi(() => DashboardAPI.charts(), [Boolean(reportsLocked)], { immediate: !reportsLocked });
   const { data: expiring, error: expiringError, refetch: refetchExpiring } = useApi(() => DashboardAPI.expiring({ within: 30, limit: 7 }), []);
   const retryAll = () => { refetch().catch(() => {}); refetchCharts().catch(() => {}); refetchExpiring().catch(() => {}); };
 
@@ -91,9 +96,9 @@ export default function Dashboard() {
         </Link>
       </div>
 
-      {(chartsError || expiringError) && (
+      {((chartsError && !reportsLocked) || expiringError) && (
         <div style={{ marginBottom: 18 }}>
-          <ErrorState title="Some dashboard data couldn’t load" error={chartsError || expiringError} onRetry={retryAll} />
+          <ErrorState title="Some dashboard data couldn’t load" error={expiringError || chartsError} onRetry={retryAll} />
         </div>
       )}
       <div className="grid grid-kpi" style={{ marginBottom: 18 }}>
@@ -208,6 +213,9 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {reportsLocked ? (
+        <LockedPage locked={reportsLocked} />
+      ) : (<>
       <div className="grid dash-cols" style={{ marginBottom: 18 }}>
         <Card title="Attendance trend" subtitle="Daily student / member footfall over the last 7 days">
           <AttendanceBarChart data={charts?.attendanceTrend || []} />
@@ -229,6 +237,7 @@ export default function Dashboard() {
           )}
         </Card>
       </div>
+      </>)}
 
       <div style={{ marginTop: 18 }}>
         <Card

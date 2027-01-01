@@ -29,6 +29,8 @@ import { formatDate, formatTime, istToday, istTimeInput } from '../lib/format.js
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import ErrorState from './ErrorState.jsx';
+import { lockedFeature } from '../lib/featureGate.js';
+import { UpgradeModal } from '../components/layout/FeatureGate.jsx';
 
 // Business day/clock are IST, not the device timezone.
 const getTodayString = istToday;
@@ -36,7 +38,7 @@ const getCurrentTimeString = istTimeInput;
 
 export default function Attendance() {
   const { labels, settings } = useSettings();
-  const { tenant } = useAuth();
+  const { tenant, user } = useAuth();
   const [activeTab, setActiveTab] = useState('scanner'); // 'scanner' | 'roster' | 'manual'
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [scanCode, setScanCode] = useState('');
@@ -50,6 +52,9 @@ export default function Attendance() {
 
   // Desk QR Code Printable Poster state
   const [showDeskQr, setShowDeskQr] = useState(false);
+  const [upgrade, setUpgrade] = useState(null);
+  const qrLocked = lockedFeature(tenant, user, 'qrAttendance') || lockedFeature(tenant, user, 'gpsCheckin');
+  const openDeskQr = () => (qrLocked ? setUpgrade(qrLocked) : setShowDeskQr(true));
 
   // Manual Check-In Modal state
   const [showManualModal, setShowManualModal] = useState(false);
@@ -234,7 +239,7 @@ export default function Attendance() {
           <Button
             variant="primary"
             icon={QrCode}
-            onClick={() => setShowDeskQr(true)}
+            onClick={openDeskQr}
             style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', border: 'none' }}
           >
             Desk QR Poster
@@ -277,7 +282,7 @@ export default function Attendance() {
                 variant="subtle"
                 size="sm"
                 icon={QrCode}
-                onClick={() => setShowDeskQr(true)}
+                onClick={openDeskQr}
               >
                 Print Desk QR
               </Button>
@@ -340,7 +345,7 @@ export default function Attendance() {
                 variant="ghost"
                 size="sm"
                 icon={Printer}
-                onClick={() => setShowDeskQr(true)}
+                onClick={openDeskQr}
               >
                 Poster
               </Button>
@@ -795,6 +800,7 @@ export default function Attendance() {
         </Modal>
       )}
 
+      <UpgradeModal locked={upgrade} onClose={() => setUpgrade(null)} />
       {/* Desk QR Printable Poster Modal */}
       {showDeskQr && (
         <Modal
