@@ -501,6 +501,18 @@ export default function AdminMobile() {
     setSheet(null);
   }, []);
   const forceCloseSheet = useCallback(() => { sheetLockedRef.current = false; setSheet(null); }, []);
+  /* Swipe-down-to-close, shared by sheet grab zone + member profile header. */
+  const sheetDragHandlers = {
+    onTouchStart: (e) => { sheetDragRef.current = { y: e.touches[0].clientY, dy: 0 }; },
+    onTouchMove: (e) => { const d = sheetDragRef.current; if (!d) return;
+      d.dy = Math.max(0, e.touches[0].clientY - d.y);
+      if (sheetRef.current) { sheetRef.current.style.transition = 'none';
+        sheetRef.current.style.transform = `translateY(${d.dy}px)`; } },
+    onTouchEnd: () => { const d = sheetDragRef.current; sheetDragRef.current = null;
+      if (sheetRef.current) { sheetRef.current.style.transition = 'transform .25s ease';
+        sheetRef.current.style.transform = ''; }
+      if (d && d.dy > 90) closeSheet(); },
+  };
   /* Esc closes confirm first, then the sheet (unless locked); focus the sheet on open. */
   useEffect(() => {
     if (!sheet && !confirmDlg) return undefined;
@@ -2830,11 +2842,15 @@ export default function AdminMobile() {
       body = (
         <>
           <MemberHistory
+            title="Member"
+            subtitle={gymName}
+            onClose={closeSheet}
+            headerDrag={sheetDragHandlers}
             history={memberHistory.data && String(memberHistory.id) === String(s._id) ? memberHistory.data : null}
             studentFallback={s}
             duesFallback={{
               amountDue: due, dueLabel: s.dueLabel, status: s.duesStatus,
-              statusLabel: s.duesStatusLabel, lastFeeLabel: s.lastFeeLabel,
+              statusLabel: s.duesStatusLabel, lastFee: s.lastFee, lastFeeLabel: s.lastFeeLabel,
               nextDue: s.nextDue, nextDueLabel: s.nextDueLabel,
             }}
             money={money}
@@ -2851,18 +2867,18 @@ export default function AdminMobile() {
             actions={(
               <>
                 {validMobile
-                  ? <a href={`tel:+${waNumber(s.parentPhone)}`}><Ic n="phone" s={17} />Call</a>
-                  : <button type="button" disabled><Ic n="phone" s={17} />Call</button>}
+                  ? <a href={`tel:+${waNumber(s.parentPhone)}`}><Ic n="phone" s={20} />Call</a>
+                  : <button type="button" disabled><Ic n="phone" s={20} />Call</button>}
                 {validMobile
                   ? <a href={`https://wa.me/${waNumber(s.parentPhone)}?text=${encodeURIComponent(waText)}`}
-                      target="_blank" rel="noreferrer"><Ic n="msg" s={17} />WhatsApp</a>
-                  : <button type="button" disabled><Ic n="msg" s={17} />WhatsApp</button>}
+                      target="_blank" rel="noreferrer"><Ic n="msg" s={20} />WhatsApp</a>
+                  : <button type="button" disabled><Ic n="msg" s={20} />WhatsApp</button>}
                 {canCollect
-                  ? <button type="button" className="primary" onClick={() => openCollect(s)}><Ic n="wallet" s={17} />Collect</button>
-                  : <button type="button" disabled><Ic n="wallet" s={17} />Collect</button>}
+                  ? <button type="button" className="primary" onClick={() => openCollect(s)}><Ic n="wallet" s={20} />Collect</button>
+                  : <button type="button" disabled><Ic n="wallet" s={20} />Collect</button>}
                 {canWriteMembers
-                  ? <button type="button" onClick={() => openEdit(s)}><Ic n="edit" s={17} />Edit</button>
-                  : <button type="button" disabled><Ic n="edit" s={17} />Edit</button>}
+                  ? <button type="button" onClick={() => openEdit(s)}><Ic n="edit" s={20} />Edit</button>
+                  : <button type="button" disabled><Ic n="edit" s={20} />Edit</button>}
               </>
             )}
           />
@@ -3484,20 +3500,12 @@ export default function AdminMobile() {
     };
     return (
       <div className="sheetwrap on" onClick={(e) => { if (e.target === e.currentTarget) closeSheet(); }}>
-        <div className="sheet" ref={sheetRef} role="dialog" aria-modal="true"
+        <div className={`sheet${sheet.kind === 'member' ? ' sheet-member' : ''}`} ref={sheetRef} role="dialog" aria-modal="true"
           aria-label={SHEET_TITLES[sheet.kind] || 'Dialog'} tabIndex={-1}>
+          {sheet.kind !== 'member' && (
           <div className="sheet-head">
             <span aria-hidden="true" />
-            <div className="grabzone" aria-hidden="true"
-            onTouchStart={(e) => { sheetDragRef.current = { y: e.touches[0].clientY, dy: 0 }; }}
-            onTouchMove={(e) => { const d = sheetDragRef.current; if (!d) return;
-              d.dy = Math.max(0, e.touches[0].clientY - d.y);
-              if (sheetRef.current) { sheetRef.current.style.transition = 'none';
-                sheetRef.current.style.transform = `translateY(${d.dy}px)`; } }}
-            onTouchEnd={() => { const d = sheetDragRef.current; sheetDragRef.current = null;
-              if (sheetRef.current) { sheetRef.current.style.transition = 'transform .25s ease';
-                sheetRef.current.style.transform = ''; }
-              if (d && d.dy > 90) closeSheet(); }}>
+            <div className="grabzone" aria-hidden="true" {...sheetDragHandlers}>
               <div className="grab" />
             </div>
             <button type="button" className="sheet-close" aria-label="Close"
@@ -3508,6 +3516,7 @@ export default function AdminMobile() {
               </svg>
             </button>
           </div>
+          )}
           {body}
         </div>
       </div>
