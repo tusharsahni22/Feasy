@@ -3486,7 +3486,9 @@ export default function AdminMobile() {
       <div className="sheetwrap on" onClick={(e) => { if (e.target === e.currentTarget) closeSheet(); }}>
         <div className="sheet" ref={sheetRef} role="dialog" aria-modal="true"
           aria-label={SHEET_TITLES[sheet.kind] || 'Dialog'} tabIndex={-1}>
-          <div className="grabzone" aria-hidden="true"
+          <div className="sheet-head">
+            <span aria-hidden="true" />
+            <div className="grabzone" aria-hidden="true"
             onTouchStart={(e) => { sheetDragRef.current = { y: e.touches[0].clientY, dy: 0 }; }}
             onTouchMove={(e) => { const d = sheetDragRef.current; if (!d) return;
               d.dy = Math.max(0, e.touches[0].clientY - d.y);
@@ -3496,15 +3498,16 @@ export default function AdminMobile() {
               if (sheetRef.current) { sheetRef.current.style.transition = 'transform .25s ease';
                 sheetRef.current.style.transform = ''; }
               if (d && d.dy > 90) closeSheet(); }}>
-            <div className="grab" />
-          </div>
-          <button type="button" className="sheet-close" aria-label="Close"
+              <div className="grab" />
+            </div>
+            <button type="button" className="sheet-close" aria-label="Close"
             disabled={sheetLockedRef.current} onClick={closeSheet}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
+              </svg>
+            </button>
+          </div>
           {body}
         </div>
       </div>
