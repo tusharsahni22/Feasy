@@ -20,10 +20,15 @@ import noticeRoutes, { memberNoticeRoutes } from './noticeRoutes.js';
 import superRoutes from './superRoutes.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { getTenantPlan } from '../controllers/tenantPlanController.js';
+import { staffGateCheckIn } from '../controllers/gateController.js';
 import { requireFeature } from '../middleware/requireFeature.js';
+import { createWindowLimiter } from '../utils/rateLimit.js';
+const apiLimiter = createWindowLimiter({ limit: 600, windowMs: 60 * 1000 });
+const publicLimiter = createWindowLimiter({ limit: 120, windowMs: 60 * 1000 });
 
 const router = Router();
 
+router.use((req,res,next)=>{ if(req.path==='/health') return next(); try{ apiLimiter.hit(req.ip||'unknown'); if(req.path.startsWith('/public')||req.path.startsWith('/auth')||req.path.startsWith('/member')) publicLimiter.hit(req.ip||'unknown'); next(); }catch(e){ next(e); } });
 router.get('/health', (req, res) =>
   res.json({ status: 'ok', service: 'feasy-api', time: new Date().toISOString() })
 );
@@ -34,6 +39,7 @@ router.use('/attendance', attendanceRoutes);
 router.use('/member/notices', memberNoticeRoutes);
 router.use('/member', memberRoutes);
 router.use('/public', publicRoutes);
+router.post('/gate/staff-checkin', staffGateCheckIn);
 
 // Protected Tenant-scoped routes
 router.use('/students', requireAuth, studentRoutes);

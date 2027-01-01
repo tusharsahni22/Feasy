@@ -25,7 +25,7 @@ const Notices = lazy(() => import('./pages/Notices.jsx'));
 const Reports = lazy(() => import('./pages/Reports.jsx'));
 const StudentSelfCheckIn = lazy(() => import('./pages/StudentSelfCheckIn.jsx'));
 import NotFound from './pages/NotFound.jsx';
-import Landing from './pages/Landing.jsx';
+const Landing = lazy(() => import('./pages/Landing.jsx'));
 const Register = lazy(() => import('./pages/Register.jsx'));
 const MemberLogin = lazy(() => import('./pages/Member.jsx').then(m => ({ default: m.MemberLogin })));
 const MemberHome = lazy(() => import('./pages/Member.jsx').then(m => ({ default: m.MemberHome })));
@@ -78,7 +78,7 @@ function ExternalRedirect({ to }) {
   const location = useLocation();
   // Keep the query string / hash when crossing hosts (deep links, filters).
   const suffix = to.includes('?') ? location.hash : `${location.search}${location.hash}`;
-  window.location.replace(`${to}${suffix}`);
+  useEffect(() => { window.location.replace(`${to}${suffix}`); }, [to, suffix]);
   return <Loading label="Redirecting…" />;
 }
 
@@ -188,7 +188,7 @@ export default function App() {
   // ---- Super host (superadmin.* / dev-superadmin.*): Super Admin only ----
   if (isSuperHost) {
     return (
-      <ErrorBoundary key={location.pathname}><Suspense fallback={<Loading label="Loading…" />}><Routes>
+      <ErrorBoundary key={`${location.pathname}${location.search}${location.hash}`}><Suspense fallback={<Loading label="Loading…" />}><Routes>
         <Route path="/" element={<SuperAdmin />} />
         <Route path="/super-admin" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<Navigate to="/" replace />} />
@@ -200,7 +200,7 @@ export default function App() {
   // ---- Admin host (dev-admin.*): staff login + dashboard only ----
   if (isAdminHost) {
     return (
-      <ErrorBoundary key={location.pathname}><Suspense fallback={<Loading label="Loading…" />}><Routes>
+      <ErrorBoundary key={`${location.pathname}${location.search}${location.hash}`}><Suspense fallback={<Loading label="Loading…" />}><Routes>
         <Route
           path="/login"
           element={!loading && isAuthenticated
@@ -226,7 +226,7 @@ export default function App() {
   // ---- Main/customer host: landing + member login only, NO admin login ----
   const toAdmin = (path) => <ExternalRedirect to={`${ADMIN_ORIGIN}${path}`} />;
   return (
-    <ErrorBoundary key={location.pathname}><Suspense fallback={<Loading label="Loading…" />}><Routes>
+    <ErrorBoundary key={`${location.pathname}${location.search}${location.hash}`}><Suspense fallback={<Loading label="Loading…" />}><Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/w/:slug" element={<Landing />} />
       <Route path="/landing" element={<Landing />} />

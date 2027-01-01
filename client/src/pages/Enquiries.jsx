@@ -205,7 +205,6 @@ export default function Enquiries() {
     <div className="page-head">
       <div>
         <div className="eyebrow" style={{ color: 'var(--violet)' }}>Growth</div>
-        <h2>Enquiries</h2>
         <p>Free-trial and membership enquiries from the landing page, WhatsApp and walk-ins.</p>
       </div>
       {canManage && (

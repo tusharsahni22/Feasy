@@ -157,7 +157,6 @@ export default function Notices() {
       <div className="page-head">
         <div>
           <div className="eyebrow" style={{ color: 'var(--violet)' }}>Growth</div>
-          <h2>Notices</h2>
           <p>Announcements shown in the member app until their expiry, then auto-deleted.</p>
         </div>
         {canWrite && (

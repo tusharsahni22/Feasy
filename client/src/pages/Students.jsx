@@ -103,7 +103,6 @@ export default function Students() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Roster</div>
-          <h2>{labels.memberPlural}</h2>
           <p>Everyone in your organization, with dues and upcoming due dates.</p>
         </div>
         <Link to="/students/new">

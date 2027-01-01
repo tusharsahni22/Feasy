@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { safeStorage } from '../lib/safeStorage.js';
 import { AuthAPI } from '../api/endpoints.js';
 
 const AuthContext = createContext(null);
@@ -6,11 +7,11 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [tenant, setTenant] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('feasy_token'));
+  const [token, setToken] = useState(safeStorage.get('feasy_token'));
   const [loading, setLoading] = useState(true);
 
   const loadMe = useCallback(async () => {
-    const savedToken = localStorage.getItem('feasy_token');
+    const savedToken = safeStorage.get('feasy_token');
     if (!savedToken) {
       setUser(null);
       setTenant(null);
@@ -24,7 +25,7 @@ export function AuthProvider({ children }) {
     } catch (e) {
       // Only an auth rejection ends the session; offline/timeout keeps it.
       if (e?.status === 401 || e?.response?.status === 401) {
-        localStorage.removeItem('feasy_token');
+        safeStorage.remove('feasy_token');
         setToken(null);
         setUser(null);
         setTenant(null);
@@ -40,7 +41,7 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const res = await AuthAPI.login({ email, password });
-    localStorage.setItem('feasy_token', res.token);
+    safeStorage.set('feasy_token', res.token);
     setToken(res.token);
     setUser(res.user);
     setTenant(res.tenant);
@@ -49,7 +50,7 @@ export function AuthProvider({ children }) {
 
   const register = async (payload) => {
     const res = await AuthAPI.register(payload);
-    localStorage.setItem('feasy_token', res.token);
+    safeStorage.set('feasy_token', res.token);
     setToken(res.token);
     setUser(res.user);
     setTenant(res.tenant);
@@ -57,7 +58,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
-    localStorage.removeItem('feasy_token');
+    safeStorage.remove('feasy_token');
     setToken(null);
     setUser(null);
     setTenant(null);

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client.js';
+import PlanCompareTable, { differentiators, vsCurrent } from '../components/PlanCompare.jsx';
 import {
   StudentsAPI, ClassesAPI, SubjectsAPI, PaymentsAPI, DashboardAPI,
   RemindersAPI, SettingsAPI, WorkspacesAPI, UsersAPI, AuditLogsAPI,
@@ -425,12 +426,25 @@ function AdminInstallHint() {
    so refresh restores the screen and the back button navigates in-app. */
 const ADMIN_TABS = ['home', 'members', 'payments', 'more'];
 const ADMIN_SUBS = ['notices', 'enquiries', 'deskqr', 'attendance', 'plans', 'discounts',
-  'diet', 'reminders', 'team', 'workspaces', 'landing', 'audit', 'settings', 'reports', 'myplan'];
+  'diet', 'reminders', 'team', 'gatepass', 'workspaces', 'landing', 'audit', 'settings', 'reports', 'myplan'];
 function parseAdminHash() {
   const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'more' && ADMIN_SUBS.includes(parts[1])) return { tab: 'more', sub: parts[1] };
   if (ADMIN_TABS.includes(parts[0])) return { tab: parts[0], sub: null };
   return { tab: 'home', sub: null };
+}
+
+function GateQr({ payload }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let alive = true;
+    import('qrcode').then((m) => m.default.toDataURL(payload, { width: 220, margin: 1 }))
+      .then((url) => { if (alive) setSrc(url); }).catch(() => {});
+    return () => { alive = false; };
+  }, [payload]);
+  return src
+    ? <img src={src} alt="Staff gate QR" width={220} height={220} style={{ background: '#fff', borderRadius: 16, padding: 8 }} />
+    : <p className="small muted">Loading QR…</p>;
 }
 
 export default function AdminMobile() {
@@ -1169,7 +1183,7 @@ export default function AdminMobile() {
     const MODULE_KEYS = {
       attendance: ['attendance', 'attendanceTotal'], plans: ['planClasses', 'planSubjects'],
       discounts: ['discounts'], reminders: ['reminderList', 'reminderLogs'],
-      team: ['team'], workspaces: ['workspaces'], audit: ['audit'],
+      team: ['team'], gatepass: ['gatePass'], workspaces: ['workspaces'], audit: ['audit'],
       settings: ['settingsData'], reports: ['charts'], myplan: ['myPlan'],
     };
     try {
@@ -1204,6 +1218,8 @@ export default function AdminMobile() {
         };
       } else if (key === 'team') {
         patch = { team: (await UsersAPI.list()) || [] };
+      } else if (key === 'gatepass') {
+        patch = { gatePass: await UsersAPI.myGatePass() };
       } else if (key === 'workspaces') {
         patch = { workspaces: (await WorkspacesAPI.list()) || [] };
       } else if (key === 'audit') {
@@ -1802,6 +1818,7 @@ export default function AdminMobile() {
       ['diet', 'bowl', 'a-green', 'Diet Plans', 'Member meal plans', ''],
       ['reminders', 'send', 'a-amber', 'Reminders', 'WhatsApp / SMS dues', ''],
       ['team', 'shield', 'a-violet', 'Team & Staff', 'Roles & access', ''],
+      ['gatepass', 'qr', 'a-green', 'My Gate Pass', 'Staff ID, PIN & door entry', ''],
       ...(isSuperAdmin ? [['workspaces', 'building', 'a-sky', 'Workspaces', 'Client gyms', '']] : []),
       ['landing', 'globe', 'a-green', 'Landing Page', 'Workspace website', ''],
       ...(canOwnerAdmin ? [['audit', 'list', 'a-coral', 'Audit Logs', 'Admin activity', '']] : []),
@@ -1861,7 +1878,7 @@ export default function AdminMobile() {
     const d = subData;
     const SUB_TITLES = {
       attendance: 'Attendance', plans: 'Fees & Plans', discounts: 'Discounts',
-      reminders: 'Reminders', team: 'Team & Staff', workspaces: 'Workspaces',
+      reminders: 'Reminders', team: 'Team & Staff', gatepass: 'My Gate Pass', workspaces: 'Workspaces',
       audit: 'Audit Logs', settings: 'Settings', reports: 'Reports', myplan: 'My Plan',
     };
     if (d.error && d.errorKey === sub && SUB_TITLES[sub]) {
@@ -2408,6 +2425,36 @@ export default function AdminMobile() {
 
   function renderSub2() {
     const d = subData;
+    if (sub === 'gatepass') {
+      const g = d.gatePass || {};
+      return (
+        <section className="screen on">
+          {subHead('My Gate Pass', 'Staff door entry & attendance')}
+          <div className="card" style={{ textAlign: 'center', padding: 20 }}>
+            <div className="small muted">Staff gate ID</div>
+            <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: 1 }}>{g.gateId || '—'}</div>
+            <p className="small muted">{g.name} · {cap(g.role || '')} · {g.pinSet ? (g.gateEnabled ? 'Gate PIN set · enabled' : 'PIN set · gate disabled by owner') : 'No gate PIN yet'}</p>
+            {g.qrPayload && <GateQr payload={g.qrPayload} />}
+            <p className="small muted">Show this QR at the gate and enter your 4-digit PIN, or use the button below. Door bridge: {g.bridge || 'offline'}{g.doorUnlockFeature ? '' : ' · door unlock not in plan'}</p>
+            <p className="small">{g.today?.inside ? 'You are checked in (inside)' : 'You are not checked in'}</p>
+            <button type="button" className="btn" onClick={async () => {
+              const pin = window.prompt('Set your 4-digit gate PIN');
+              if (!pin) return;
+              try { await UsersAPI.setMyGatePin(pin); toast('Gate PIN set'); loadSub('gatepass'); }
+              catch (e) { toastErr(e.message || 'Could not set gate PIN'); }
+            }}>{g.pinSet ? 'Reset gate PIN' : 'Set gate PIN'}</button>
+            <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={async () => {
+              try {
+                const r = await UsersAPI.myGateUnlock();
+                toast(r.action === 'out' ? 'Checked out' : r.action === 'already' ? 'Already checked in' : 'Checked in');
+                if (r.unlock?.message) toast(r.unlock.message);
+                loadSub('gatepass');
+              } catch (e) { toastErr(e.message || 'Gate action failed'); }
+            }}>{g.today?.inside ? 'Exit — check out' : 'Entry — check in / unlock'}</button>
+          </div>
+        </section>
+      );
+    }
     if (sub === 'team') {
       const team = d.team || [];
       const canManage = user?.role === 'owner' || user?.role === 'admin' || isSuperAdmin;
@@ -2417,7 +2464,7 @@ export default function AdminMobile() {
           {d.loading && !team.length ? loadingCard() : team.length ? (
             <div className="card">
               {team.map((u, i) => genericRow(u.name,
-                `${u.email}${u.phone ? ` · ${u.phone}` : ''} · ${u.status || 'active'}`,
+                `${u.email} · ${u.gateId || 'no gate ID'} · ${u.gateEnabled && u.gatePinSet ? 'gate on' : 'gate off'}`,
                 <Pill>{cap(u.role)}</Pill>, null, i))}
             </div>
           ) : emptyCard('No team members found.')}
@@ -2780,6 +2827,13 @@ export default function AdminMobile() {
                       {' · '}
                       {pl.limits?.maxStaff == null && pl.maxStaff == null ? 'Unlimited staff' : `${pl.limits?.maxStaff ?? pl.maxStaff} staff`}
                     </span>
+                    <div className="small" style={{ marginTop: 8, lineHeight: 1.6 }}>
+                      <b>{idx === 0 ? 'Includes' : `Everything in ${all[idx - 1].name}, plus`}:</b>{' '}
+                      {differentiators(all, idx).join(' · ')}
+                      {vsCurrent(all, idx, p.plan).length > 0 && (
+                        <div style={{ color: '#34d399' }}>vs your plan: {vsCurrent(all, idx, p.plan).join(' · ')}</div>
+                      )}
+                    </div>
                     <div className="myplan-plan-feats">
                       {FEATURE_LABELS.map(([key, label]) => {
                         const on = pl.featureMap ? Boolean(pl.featureMap[key]) : featSet.has(key);
@@ -2810,6 +2864,7 @@ export default function AdminMobile() {
                 );
               })}
             </div>
+            <div className="card" style={{ padding: 16 }}><PlanCompareTable plans={p.availablePlans || []} currentId={p.plan} /></div>
             <div className="sec"><h3>Usage</h3></div>
             <div className="card myplan-usages">
               {usageBar('Members', p.usage?.members, p.limits?.maxMembers)}

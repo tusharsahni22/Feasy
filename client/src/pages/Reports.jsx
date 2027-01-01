@@ -154,7 +154,6 @@ export default function Reports() {
     <div className="page-head">
       <div>
         <div className="eyebrow" style={{ color: 'var(--violet)' }}>Grow</div>
-        <h2>Reports</h2>
         <p>Collection, dues ageing and membership split — live from your data.</p>
       </div>
     </div>

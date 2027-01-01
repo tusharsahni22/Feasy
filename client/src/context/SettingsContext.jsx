@@ -1,3 +1,4 @@
+import { safeStorage } from '../lib/safeStorage.js';
 import {
   createContext,
   useContext,
@@ -32,14 +33,14 @@ export function SettingsProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    if (!localStorage.getItem('feasy_token')) {
+    if (!safeStorage.get('feasy_token')) {
       setSettings(DEFAULTS);
       setLoading(false);
       return;
     }
     try {
       const s = await SettingsAPI.get();
-      setSettings({ ...DEFAULTS, ...s });
+      setSettings({ ...DEFAULTS, ...(s && typeof s === 'object' ? s : {}) });
     } catch (e) {
       if (e?.status === 401 || e?.response?.status === 401) setSettings(DEFAULTS);
     } finally {

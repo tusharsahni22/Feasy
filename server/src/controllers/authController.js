@@ -25,6 +25,8 @@ const RESERVED_SLUGS = new Set([
 
 // Staff login limiter: account+IP keyed, pruned, exponential backoff.
 const loginLimiter = createFailLimiter({ maxFails: 10, baseLockMs: 15 * 60 * 1000, maxLockMs: 2 * 60 * 60 * 1000 });
+const accountLimiter = createFailLimiter({ maxFails: 20, baseLockMs: 15 * 60 * 1000, maxLockMs: 2 * 60 * 60 * 1000 });
+const changePwLimiter = createFailLimiter({ maxFails: 5, baseLockMs: 15 * 60 * 1000, maxLockMs: 2 * 60 * 60 * 1000 });
 // Dummy hash so unknown-email logins spend the same bcrypt time as real ones.
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
 
@@ -83,8 +85,8 @@ function validateWorkspaceInput({ orgName, name, email, password, phone, busines
   if (!EMAIL_RE.test(email.trim())) {
     throw new ApiError(400, 'A valid email address is required');
   }
-  if (password.length < 6 || password.length > 128) {
-    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  if (password.length < 8 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 8 and 128 characters');
   }
   if (phone !== undefined && phone !== '' && (typeof phone !== 'string' || phone.trim().length > 20)) {
     throw new ApiError(400, 'Phone must be text of 20 characters or less');
@@ -280,15 +282,28 @@ export const register = asyncHandler(async (req, res) => {
   validateWorkspaceInput({ orgName, name, email, password, phone, businessType });
 
   const userCount = await User.countDocuments();
-  const isBootstrap = userCount === 0;
+  let isBootstrap = false;
+  if (userCount === 0) {
+    // Atomic bootstrap claim: exactly one concurrent first registration wins.
+    try {
+      await User.db.collection('bootstrap_locks').insertOne({ _id: 'bootstrap', at: new Date() });
+      isBootstrap = true;
+    } catch (e) { if (e.code !== 11000) throw e; }
+  }
   if (!isBootstrap && !req.user?.isSuperAdmin) {
     throw new ApiError(403, 'Public registration is disabled. Only platform administrators can provision new workspaces.');
   }
 
-  const { tenant, user } = await createWorkspace(
-    { orgName, slug, name, email, password, phone, businessType },
-    { actor: req.user || null, ip: req.ip, isSuperAdminOwner: isBootstrap }
-  );
+  let tenant, user;
+  try {
+    ({ tenant, user } = await createWorkspace(
+      { orgName, slug, name, email, password, phone, businessType },
+      { actor: req.user || null, ip: req.ip, isSuperAdminOwner: isBootstrap }
+    ));
+  } catch (e) {
+    if (isBootstrap) await User.db.collection('bootstrap_locks').deleteOne({ _id: 'bootstrap' }).catch(() => {});
+    throw e;
+  }
 
   // Only the bootstrap registration returns a session token. A superadmin
   // provisioning someone else's workspace never receives the owner's token.
@@ -315,20 +330,21 @@ export const login = asyncHandler(async (req, res) => {
   const normalizedEmail = email.toLowerCase().trim();
   const limitKey = `staff-login:${req.ip}:${normalizedEmail}`;
   loginLimiter.check(limitKey, 'Too many login attempts. Please try again in a few minutes.');
+  accountLimiter.check(`staff-acct:${normalizedEmail}`, 'Too many login attempts for this account. Please try again later.');
 
   const user = await User.findOne({ email: normalizedEmail }).populate('tenantId');
   if (!user) {
     await bcrypt.compare(password, DUMMY_PASSWORD_HASH); // timing equalisation
-    loginLimiter.recordFail(limitKey);
+    loginLimiter.recordFail(limitKey); accountLimiter.recordFail(`staff-acct:${normalizedEmail}`);
     throw new ApiError(401, 'Invalid email or password');
   }
 
   const match = await user.comparePassword(password);
   if (!match) {
-    loginLimiter.recordFail(limitKey);
+    loginLimiter.recordFail(limitKey); accountLimiter.recordFail(`staff-acct:${normalizedEmail}`);
     throw new ApiError(401, 'Invalid email or password');
   }
-  loginLimiter.clear(limitKey);
+  loginLimiter.clear(limitKey); accountLimiter.clear(`staff-acct:${normalizedEmail}`);
 
   if (user.status !== 'active') {
     throw new ApiError(403, 'Your account is deactivated');
@@ -389,17 +405,20 @@ export const changePassword = asyncHandler(async (req, res) => {
   if (typeof currentPassword !== 'string' || !currentPassword) {
     throw new ApiError(400, 'Current password is required');
   }
-  if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
-    throw new ApiError(400, 'New password must be between 6 and 128 characters');
+  if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+    throw new ApiError(400, 'New password must be between 8 and 128 characters');
   }
   if (newPassword === currentPassword) {
     throw new ApiError(400, 'New password must be different from the current password');
   }
+  changePwLimiter.check(`chpw:${req.user._id}`);
   const user = await User.findById(req.user._id);
   if (!user) throw new ApiError(404, 'User not found');
   if (!(await user.comparePassword(currentPassword))) {
+    changePwLimiter.recordFail(`chpw:${req.user._id}`);
     throw new ApiError(401, 'Current password is incorrect');
   }
+  changePwLimiter.clear(`chpw:${req.user._id}`);
   user.passwordHash = await bcrypt.hash(newPassword, await bcrypt.genSalt(10));
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save();

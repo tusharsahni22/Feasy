@@ -30,7 +30,7 @@ export function errorHandler(err, req, res, next) {
     message = 'Origin not allowed';
   }
 
-  if (status >= 500) console.error('[error]', err);
+  if (status >= 500) { console.error('[error]', err); message = 'Server error. Please try again.'; }
   const body = { message };
   if (code) body.code = code;
   if (err.feature) body.feature = err.feature;

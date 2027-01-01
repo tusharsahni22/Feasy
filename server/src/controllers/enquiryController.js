@@ -11,6 +11,7 @@ import { assertFeature } from '../middleware/requireFeature.js';
 
 // Max 5 enquiry submissions per hour per IP+mobile pair.
 const enquiryLimiter = createWindowLimiter({ limit: 5, windowMs: 60 * 60 * 1000 });
+const enquiryIpLimiter = createWindowLimiter({ limit: 20, windowMs: 60 * 60 * 1000 });
 
 function validateName(name) {
   if (typeof name !== 'string') throw new ApiError(400, 'Please enter your name');
@@ -67,7 +68,7 @@ export const createEnquiry = asyncHandler(async (req, res) => {
   const cleanGoal = typeof goal === 'string' ? goal.trim().slice(0, 80) : '';
   const cleanMessage = typeof message === 'string' ? message.trim().slice(0, 1000) : '';
 
-  enquiryLimiter.hit(
+  enquiryIpLimiter.hit(`enquiry-ip:${req.ip}`); enquiryLimiter.hit(
     `enquiry:${tenant.slug}:${req.ip}:${cleanMobile}`,
     'Too many enquiries from this number. Please try again later.'
   );

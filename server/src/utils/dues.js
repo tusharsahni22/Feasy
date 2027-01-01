@@ -195,10 +195,10 @@ export function computeDues(student, payments = [], now = new Date()) {
     : addMonthsToKey(currentMonth, 1);
 
   if (expired) {
-    const advancePaid = coverageWhere((fm) => fm >= nextFeeMonth);
+    const advancePaid = coverageWhere((fm) => fm >= nextFeeMonth && fm <= addMonthsToKey(nextFeeMonth, 12));
     const amountDue = Math.max(0, periodFee - advancePaid);
     const waived = amountDue === 0
-      && [...waivedMonths].some((fm) => fm >= nextFeeMonth);
+      && [...waivedMonths].some((fm) => fm >= nextFeeMonth && fm <= addMonthsToKey(nextFeeMonth, 12));
     return finish({
       expired: true,
       extendedWithoutFee: waived,

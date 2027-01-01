@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import Payment from '../models/Payment.js';
 import Student from '../models/Student.js';
 import DiscountCode from '../models/DiscountCode.js';
@@ -9,6 +10,7 @@ import { logAudit } from '../services/auditService.js';
 import { getSettings } from '../services/settingsService.js';
 import { clampLimit, requireFiniteNumber, optionalFiniteNumber, requireValidDate } from '../utils/validate.js';
 import { computeDues, duesPaymentWindow } from '../utils/dues.js';
+import { hasFeature } from '../config/plans.js';
 
 const METHODS = ['cash', 'upi', 'card', 'bank', 'other'];
 export const PAYMENT_TAGS = ['on_time', 'late_fee', 'extension', 'extension_without_fee', 'admission', 'other'];
@@ -157,7 +159,7 @@ export const createPayment = asyncHandler(async (req, res) => {
   const isFreeExtension = tag === 'extension_without_fee';
   const amount = isFreeExtension
     ? 0
-    : requireFiniteNumber(body.amount, 'Amount', { min: 0, max: 10000000 });
+    : Math.round(requireFiniteNumber(body.amount, 'Amount', { min: 0, max: 10000000 }) * 100) / 100;
   if (!isFreeExtension && amount <= 0) throw new ApiError(400, 'Amount must be greater than 0');
   const rawMethod = typeof method === 'string' ? method.trim().toLowerCase() : method;
   if (rawMethod !== undefined && rawMethod !== '' && rawMethod !== 'none'
@@ -182,6 +184,13 @@ export const createPayment = asyncHandler(async (req, res) => {
   if (forMonth !== undefined && forMonth !== '' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(forMonth))) {
     throw new ApiError(400, 'forMonth must be YYYY-MM');
   }
+  if (forMonth) {
+    const [fy, fm] = String(forMonth).split('-').map(Number);
+    const cur = monthKey(new Date()).split('-').map(Number);
+    if (Math.abs((fy * 12 + fm) - (cur[0] * 12 + cur[1])) > 13) {
+      throw new ApiError(400, 'Fee for month is too far from the current month');
+    }
+  }
   // The waived cycle is identified by its fee month — required, so the
   // dues engine knows exactly which cycle is covered without fee.
   if (isFreeExtension && !forMonth) {
@@ -202,6 +211,8 @@ export const createPayment = asyncHandler(async (req, res) => {
     throw new ApiError(400, `renewPlan must be one of: ${Object.keys(PLAN_MONTHS).join(', ')}`);
   }
   const restart = restartDate ? requireValidDate(restartDate, 'restart date') : null;
+  if (restart && businessDateString(restart) > todayString()) throw new ApiError(400, 'Restart date cannot be in the future');
+  if (restart && extendMode) throw new ApiError(400, 'Use either restart date or an extend mode, not both');
   // renewUntil is a business (IST) date: date-only input = that IST day.
   const parsedRenewUntil = renewUntil ? parseBusinessDateInput(renewUntil) : null;
   if (renewUntil && !parsedRenewUntil) throw new ApiError(400, 'Invalid renew until date');
@@ -209,16 +220,26 @@ export const createPayment = asyncHandler(async (req, res) => {
   if (extendMode === 'till_date' && !renewUntilDate) {
     throw new ApiError(400, 'Pick the date membership should be valid till');
   }
+  if (parsedRenewUntil) {
+    const cap = new Date(); cap.setFullYear(cap.getFullYear() + 5);
+    if (parsedRenewUntil.date > cap) throw new ApiError(400, 'Renewed-till date is too far in the future (max 5 years)');
+  }
   if (!extendMode && renewUntilDate) extendMode = 'till_date';
 
   const rawKey = req.headers['idempotency-key'] || body.idempotencyKey || body.clientRequestId || '';
-  const idempotencyKey = typeof rawKey === 'string' ? rawKey.trim().slice(0, 128) : '';
-  if (rawKey && !idempotencyKey) throw new ApiError(400, 'Invalid idempotency key');
-
-  // Idempotent replay: return the original, change nothing.
+  if (rawKey && (typeof rawKey !== 'string' || rawKey.trim().length > 128)) throw new ApiError(400, 'Invalid idempotency key');
+  const idempotencyKey = typeof rawKey === 'string' ? rawKey.trim() : '';
+  const idempotencyHash = crypto.createHash('sha256').update(JSON.stringify({
+    studentId, amount, method: paymentMethod, forMonth: forMonth || '', tag,
+    paidAt: parsedPaidAt?.dateString || '', extendMode: extendMode || '', renewUntil: parsedRenewUntil?.dateString || '',
+    discountCode: typeof discountCode === 'string' ? discountCode.trim().toUpperCase() : '',
+  })).digest('hex');
   if (idempotencyKey) {
     const existing = await Payment.findOne({ tenantId: req.tenantId, idempotencyKey }).lean();
     if (existing) {
+      if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+        throw new ApiError(409, 'Idempotency key already used for a different payment');
+      }
       return res.status(200).json({ ...existing, idempotentReplay: true });
     }
   }
@@ -236,6 +257,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Discount code cannot be used with extension without fee');
   }
   if (discountCode) {
+    if (!req.user?.isSuperAdmin && !hasFeature(req.tenant, 'discounts')) throw new ApiError(403, 'Discounts are not included in your plan');
     if (typeof discountCode !== 'string') throw new ApiError(400, 'Invalid discount code');
     discount = await DiscountCode.findOne({
       tenantId: req.tenantId,
@@ -249,7 +271,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     discountAmount = computeDiscountAmount(discount, billAmount);
     originalAmount = billAmount;
     const expectedFinal = Math.max(0, billAmount - discountAmount);
-    if (Math.abs(amount - expectedFinal) > 1) {
+    if (Math.abs(amount - expectedFinal) > 0.01) {
       throw new ApiError(
         400,
         `Amount does not match discount ${discount.code}: expected ₹${expectedFinal} after ₹${discountAmount} off ₹${billAmount}`
@@ -294,7 +316,7 @@ export const createPayment = asyncHandler(async (req, res) => {
   } else if (renew === undefined && student.status === 'active' && renewalFee > 0) {
     const settings = await getSettings(req.tenantId);
     const leadDays = Number(settings.reminderLeadDays) || 7;
-    const coversFee = amount + discountAmount >= renewalFee - 1;
+    const coversFee = amount + discountAmount >= renewalFee - 0.01;
     let dueForRenewal = expired;
     if (!expired && daysLeft !== null && daysLeft <= leadDays) {
       // Expiring soon: this payment is a renewal only if the current
@@ -343,6 +365,9 @@ export const createPayment = asyncHandler(async (req, res) => {
       paidAt: when,
       renewed: shouldRenew,
       discountCode: discount ? discount.code : '',
+      discountCodeId: discount ? discount._id : null,
+      idempotencyHash,
+      previousSubscriptionEnd,
       discountAmount,
       originalAmount,
       idempotencyKey,
@@ -376,13 +401,18 @@ export const createPayment = asyncHandler(async (req, res) => {
       }
       student.plan = plan;
       student.status = 'active';
-      await student.save();
+      const upd = await Student.updateOne(
+        { _id: student._id, tenantId: req.tenantId, __v: student.__v },
+        { $set: { subscriptionStart: student.subscriptionStart, subscriptionEnd: student.subscriptionEnd, plan, status: 'active' }, $inc: { __v: 1 } }
+      );
+      if (!upd.modifiedCount) throw Object.assign(new Error('Member was updated concurrently — please retry'), { status: 409 });
+      await Payment.updateOne({ _id: payment._id }, { $set: { newSubscriptionEnd: student.subscriptionEnd } });
     }
   } catch (err) {
     // Roll back partial work: no payment row, no discount usage.
-    if (payment?._id) await Payment.deleteOne({ _id: payment._id }).catch(() => {});
+    if (payment?._id) await Payment.deleteOne({ _id: payment._id }).catch((e) => console.error('[payment rollback]', e.message));
     if (discountClaimed) {
-      await DiscountCode.updateOne({ _id: discount._id }, { $inc: { usageCount: -1 } }).catch(() => {});
+      await DiscountCode.updateOne({ _id: discount._id }, { $inc: { usageCount: -1 } }).catch((e) => console.error('[discount rollback]', e.message));
     }
     // Concurrent duplicate with the same idempotency key won the race.
     if (err.code === 11000 && idempotencyKey) {
@@ -427,12 +457,21 @@ export const deletePayment = asyncHandler(async (req, res) => {
   const deleted = await Payment.findOneAndDelete({ _id: req.params.id, tenantId: req.tenantId });
   if (!deleted) throw new ApiError(404, 'Payment not found');
 
-  // Give the discount usage back (floor at 0 via conditional update).
-  if (deleted.discountCode) {
-    await DiscountCode.updateOne(
-      { tenantId: req.tenantId, code: deleted.discountCode, usageCount: { $gt: 0 } },
-      { $inc: { usageCount: -1 } }
-    ).catch(() => {});
+  if (deleted.discountCodeId || deleted.discountCode) {
+    const q = deleted.discountCodeId
+      ? { _id: deleted.discountCodeId, tenantId: req.tenantId, usageCount: { $gt: 0 } }
+      : { tenantId: req.tenantId, code: deleted.discountCode, usageCount: { $gt: 0 } };
+    await DiscountCode.updateOne(q, { $inc: { usageCount: -1 } })
+      .catch((e) => console.error('[discount giveback]', e.message));
+  }
+  // Reverse the renewal only if expiry is still exactly what this payment set.
+  let expiryRestored = false;
+  if (deleted.renewed && deleted.newSubscriptionEnd && deleted.previousSubscriptionEnd !== undefined) {
+    const r = await Student.updateOne(
+      { _id: deleted.student, tenantId: req.tenantId, subscriptionEnd: deleted.newSubscriptionEnd },
+      { $set: { subscriptionEnd: deleted.previousSubscriptionEnd } }
+    );
+    expiryRestored = Boolean(r.modifiedCount);
   }
 
   await logAudit({
@@ -446,5 +485,5 @@ export const deletePayment = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  res.json({ message: 'Payment deleted' });
+  res.json({ message: 'Payment deleted', expiryRestored, warning: deleted.renewed && !expiryRestored ? 'Membership expiry was not changed (it no longer matches this payment) — check the member profile' : undefined });
 });

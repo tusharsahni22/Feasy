@@ -29,8 +29,8 @@ export async function connectDB(uri = env.mongoUri) {
     console.log(`✔ MongoDB connected → ${conn.connection.host}/${conn.connection.name}`);
     return conn;
   } catch (err) {
-    if (env.nodeEnv !== 'production' && !uri.includes('mongodb+srv')) {
-      console.warn(`\n⚠ Could not connect to external MongoDB at ${uri} (${err.message})`);
+    if (process.env.ALLOW_MEMORY_DB === 'yes' && env.nodeEnv !== 'production') {
+      console.warn(`\n⚠ Could not connect to MongoDB (${err.message})`);
       console.log('⚡ Launching embedded in-memory MongoDB instance for local dev…');
       const { MongoMemoryServer } = await import('mongodb-memory-server');
       const mongod = await MongoMemoryServer.create();

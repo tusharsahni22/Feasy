@@ -54,7 +54,7 @@ router.get(
       type: domain.type || 'main',
       host: domain.host || raw,
       businessType: tenant.businessType,
-      branding: tenant.branding,
+      branding: { ...(tenant.branding?.toObject?.() || tenant.branding || {}), location: undefined },
       plan: tenant.plan || 'growth',
       planStatus: tenant.planStatus || 'active',
       features: effectiveFeatures(tenant),

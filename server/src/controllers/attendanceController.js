@@ -10,6 +10,7 @@ import { assertCanCheckIn, toggleCheckIn, markPresentCheckIn, membershipWarning 
 import { logAudit } from '../services/auditService.js';
 import { makeDeskToken, makeGymToken } from '../utils/deskToken.js';
 import { assertFeature } from '../middleware/requireFeature.js';
+import { isWorkspaceBlocked } from '../config/plans.js';
 import {
   esc,
   pinLimiter,
@@ -417,11 +418,8 @@ export const setGymLocation = asyncHandler(async (req, res) => {
 });
 
 async function resolvePublicTenant(slug) {
-  const tenant = await Tenant.findOne({
-    slug: String(slug || '').toLowerCase().trim(),
-    status: { $in: ['active', 'trial'] },
-  });
-  if (!tenant) throw new ApiError(404, 'Institute/Gym not found');
+  const tenant = await Tenant.findOne({ slug: String(slug || '').toLowerCase().trim() });
+  if (!tenant || isWorkspaceBlocked(tenant)) throw new ApiError(404, 'Institute/Gym not found');
   return tenant;
 }
 
@@ -475,11 +473,8 @@ export const selfCheckIn = asyncHandler(async (req, res) => {
   }
   pinLimiter.clear(key);
 
-  assertCanCheckIn(student);
   const { action, checkedAt } = await toggleCheckIn({
-    tenantId: tenant._id,
-    studentId: student._id,
-    method: 'qr',
+    tenantId: tenant._id, studentId: student._id, method: 'qr', gateStudent: student,
   });
   res.json({
     ok: true,

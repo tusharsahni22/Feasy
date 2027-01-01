@@ -155,7 +155,11 @@ async function issueSession(req, res, student, tenant) {
     expiresAt: new Date(Date.now() + SESSION_SECONDS * 1000),
     userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
   });
-  await student.save();
+  const upd = await Student.updateOne(
+    { _id: student._id, __v: student.__v },
+    { $set: { memberDevices: student.memberDevices }, $inc: { __v: 1 } }
+  );
+  if (!upd.modifiedCount) throw new ApiError(409, 'Session conflict. Please login again.');
   const device = student.memberDevices[student.memberDevices.length - 1];
   const token = signMemberToken(student, tenant, device._id, SESSION_SECONDS);
   setDeviceCookie(req, res, deviceToken, SESSION_SECONDS);
@@ -239,9 +243,14 @@ export const memberPinSetup = asyncHandler(async (req, res) => {
     pinLimiter.recordFail(key);
     throw new ApiError(409, 'PIN already set. Please login with your PIN.');
   }
-  student.memberPinHash = await bcrypt.hash(String(pin), 10);
-  student.memberPinSetAt = new Date();
-  await student.save();
+  const hash = await bcrypt.hash(String(pin), 10);
+  const claimed = await Student.findOneAndUpdate(
+    { _id: student._id, $or: [{ memberPinHash: '' }, { memberPinHash: null }, { memberPinHash: { $exists: false } }] },
+    { $set: { memberPinHash: hash, memberPinSetAt: new Date() } },
+    { new: true }
+  );
+  if (!claimed) throw new ApiError(409, 'PIN already set. Please login with your PIN.');
+  student.memberPinHash = hash; student.__v = claimed.__v;
   pinLimiter.clear(key);
   res.json(await issueSession(req, res, student, tenant));
 });
@@ -283,7 +292,7 @@ export const memberLogout = asyncHandler(async (req, res) => {
   const auth = req.headers.authorization;
   if (auth?.startsWith('Bearer ')) {
     try {
-      const decoded = jwt.verify(auth.split(' ')[1], env.memberJwtSecret);
+      const decoded = jwt.verify(auth.split(' ')[1], env.memberJwtSecret, { algorithms: ['HS256'] });
       if (decoded.type === 'member' && decoded.studentId && decoded.sid) {
         const student = await Student.findById(decoded.studentId);
         if (student) {
@@ -390,11 +399,8 @@ export const memberCheckIn = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Invalid or expired desk QR code. Please scan the current code at reception.');
   }
   const student = req.member;
-  assertCanCheckIn(student);
   const { action, attendance, checkedAt } = await toggleCheckIn({
-    tenantId: req.tenantId,
-    studentId: student._id,
-    method: 'qr',
+    tenantId: req.tenantId, studentId: student._id, method: 'qr', gateStudent: student,
   });
   const messages = {
     in: 'Checked in. Have a great workout!',

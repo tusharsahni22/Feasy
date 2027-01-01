@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { safeStorage } from '../lib/safeStorage.js';
+import PlanCompareTable, { differentiators } from '../components/PlanCompare.jsx';
 import './SuperAdmin.css';
 import { ADMIN_ORIGIN } from '../lib/host.js';
 
@@ -9,7 +11,7 @@ import { ADMIN_ORIGIN } from '../lib/host.js';
    is the shared 'feasy_token' so staff + super sessions are one JWT. */
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 async function req(path, opts = {}) {
-  const token = localStorage.getItem('feasy_token');
+  const token = safeStorage.get('feasy_token');
   let res;
   try {
     res = await fetch(`${BASE}/api${path}`, {
@@ -142,7 +144,7 @@ const ICONS = {
 const Ic = ({ n, sm }) => <svg className={`sa-ic${sm ? ' sm' : ''}`} viewBox="0 0 24 24" aria-hidden="true">{ICONS[n]}</svg>;
 
 export default function SuperAdmin() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('feasy-super-theme') || 'dark');
+  const [theme, setTheme] = useState(() => safeStorage.get('feasy-super-theme') || 'dark');
   const [phase, setPhase] = useState('checking'); // checking | login | denied | ready
   const [user, setUser] = useState(null);
   const [screen, setScreen] = useState('dashboard');
@@ -165,7 +167,7 @@ export default function SuperAdmin() {
     setToastMsg(m); clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(''), 4200);
   }, []);
-  useEffect(() => { localStorage.setItem('feasy-super-theme', theme); }, [theme]);
+  useEffect(() => { safeStorage.set('feasy-super-theme', theme); }, [theme]);
   useEffect(() => {
     document.title = 'Feasy Super Admin';
     for (const [rel, href] of [['icon', '/icons/super-s1.svg'], ['apple-touch-icon', '/icons/super-s1-180.png']]) {
@@ -201,14 +203,14 @@ export default function SuperAdmin() {
   }, [loadAll]);
 
   useEffect(() => {
-    if (!localStorage.getItem('feasy_token')) { setPhase('login'); return; }
+    if (!safeStorage.get('feasy_token')) { setPhase('login'); return; }
     req('/auth/me').then((d) => enter(d.user || d))
-      .catch((e) => { if (e.status === 401) localStorage.removeItem('feasy_token'); setPhase('login'); if (e.status !== 401) toast(e.message); });
+      .catch((e) => { if (e.status === 401) safeStorage.remove('feasy_token'); setPhase('login'); if (e.status !== 401) toast(e.message); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const logout = () => {
-    localStorage.removeItem('feasy_token');
+    safeStorage.remove('feasy_token');
     setUser(null); setDetail(null); setScreen('dashboard'); setPhase('login');
   };
   const go = (s) => { setScreen(s); setShowBell(false); window.scrollTo({ top: 0 }); };
@@ -450,7 +452,7 @@ function LoginForm({ theme, setTheme, onLogin, toast }) {
     e.preventDefault(); setBusy(true); setError('');
     try {
       const d = await req('/auth/login', { method: 'POST', body: { email: email.trim(), password } });
-      if (d.token) localStorage.setItem('feasy_token', d.token);
+      if (d.token) safeStorage.set('feasy_token', d.token);
       toast(`Welcome back${d.user?.name ? `, ${d.user.name.split(' ')[0]}` : ''}`);
       onLogin(d.user || {});
     } catch (err) { setError(err.message); }
@@ -1528,7 +1530,7 @@ function Plans({ plans, workspaces, mrr, loading, onCreate }) {
         </button>
       </div>
       <div className="sa-plans">
-        {plans.map((p) => {
+        {plans.map((p, pIdx) => {
           const count = workspaces.filter((w) => planKeyOf(w) === p.key).length;
           const price = annual ? p.yearly : p.monthly;
           return (
@@ -1552,7 +1554,10 @@ function Plans({ plans, workspaces, mrr, loading, onCreate }) {
                   <span>{p.limits?.maxMembers ? `${num(p.limits.maxMembers).toLocaleString('en-IN')} members` : 'Unlimited members'}
                     {' · '}{p.limits?.maxStaff ? `${p.limits.maxStaff} staff` : 'unlimited staff'}</span>
                 </div>
-                {featList(p).map((feat) => (
+                <div className="sa-caption" style={{ margin: '8px 0' }}>
+                  {pIdx === 0 ? 'Includes' : `Everything in ${plans[pIdx - 1].name}, plus`}:
+                </div>
+                {differentiators(plans, pIdx).map((feat) => (
                   <div className="sa-feat" key={feat}>
                     <span className="sa-tick yes"><Ic n="check" sm /></span><span>{feat}</span>
                   </div>
@@ -1564,6 +1569,7 @@ function Plans({ plans, workspaces, mrr, loading, onCreate }) {
           );
         })}
       </div>
+      {!!plans.length && <div className="sa-card sa-mt16"><PlanCompareTable plans={plans} currentId={null} /></div>}
       {!plans.length && <div className="sa-card"><p className="sa-empty">{loading ? 'Loading plans…' : 'No plans returned by the server yet.'}</p></div>}
       <div className="sa-card sa-mt16">
         <div className="sa-row">
@@ -1679,13 +1685,13 @@ function Settings({ user, theme, setTheme, toast, logout, go, total, mrr }) {
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
   const [alerts, setAlerts] = useState(() => {
-    try { return { renew: true, trialEnd: true, domain: false, weekly: true, ...JSON.parse(localStorage.getItem('feasy-super-alerts') || '{}') }; }
+    try { return { renew: true, trialEnd: true, domain: false, weekly: true, ...JSON.parse(safeStorage.get('feasy-super-alerts') || '{}') }; }
     catch { return { renew: true, trialEnd: true, domain: false, weekly: true }; }
   });
   const toggleAlert = (key, label) => {
     const updated = { ...alerts, [key]: !alerts[key] };
     setAlerts(updated);
-    localStorage.setItem('feasy-super-alerts', JSON.stringify(updated));
+    safeStorage.set('feasy-super-alerts', JSON.stringify(updated));
     toast(`${label} ${updated[key] ? 'on' : 'off'}`);
   };
   const change = async (e) => {

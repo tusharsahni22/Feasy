@@ -170,7 +170,6 @@ export default function Settings() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Preferences &amp; Business Mode</div>
-          <h2>Settings</h2>
           <p>Configure your business niche, organization branding, currency, and messaging.</p>
         </div>
         <Button variant="primary" icon={Save} onClick={save} disabled={saving}>

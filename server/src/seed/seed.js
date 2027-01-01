@@ -19,6 +19,7 @@ function daysFromNow(n) {
 }
 
 async function run() {
+  if (env.nodeEnv === 'production' || process.env.SEED_CONFIRM !== 'yes') throw new Error('Refusing to seed: set SEED_CONFIRM=yes and never run in production');
   await connectDB();
 
   console.log('Clearing existing collections…');

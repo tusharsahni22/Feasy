@@ -214,7 +214,6 @@ export default function Attendance() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Smart Access &amp; Operations</div>
-          <h2>{labels.memberSingular} Attendance</h2>
           <p>
             Track in/out times, calculate duration, scan barcodes, or manage complete daily attendance rosters.
           </p>
@@ -544,12 +543,12 @@ export default function Attendance() {
           }
         >
           <div className="table-scroll">
-            <table className="tbl">
+            <table className="tbl" style={{ '--tbl-min': '1080px' }}>
               <thead>
                 <tr>
-                  <th>{labels.memberSingular}</th>
-                  <th className="hide-lg">Contact</th>
-                  <th className="hide-lg">Shift Timing</th>
+                  <th className="cell-nowrap">{labels.memberSingular}</th>
+                  <th className="hide-lg cell-nowrap">Contact</th>
+                  <th className="hide-lg cell-nowrap">Shift Timing</th>
                   <th>Days Left</th>
                   <th>Check-In Time</th>
                   <th>Check-Out Time</th>
@@ -581,8 +580,8 @@ export default function Attendance() {
                           {student.barcode || student._id.slice(-6)}
                         </div>
                       </td>
-                      <td className="hide-lg" data-label="Contact">{student.parentPhone}</td>
-                      <td className="hide-lg" data-label="Shift">{student.shiftTiming || 'General'}</td>
+                      <td className="hide-lg cell-nowrap" data-label="Contact">{student.parentPhone}</td>
+                      <td className="hide-lg cell-ellipsis" data-label="Shift">{student.shiftTiming || 'General'}</td>
                       <td data-label="Days Left">
                         {isExpired ? (
                           <Badge tone="danger">Expired</Badge>
@@ -672,12 +671,12 @@ export default function Attendance() {
             </div>
           ) : (
             <div className="table-scroll">
-              <table className="tbl">
+              <table className="tbl" style={{ '--tbl-min': '980px' }}>
                 <thead>
                   <tr>
-                    <th>{labels.memberSingular}</th>
-                    <th className="hide-lg">Contact</th>
-                    <th className="hide-lg">Shift</th>
+                    <th className="cell-nowrap">{labels.memberSingular}</th>
+                    <th className="hide-lg cell-nowrap">Contact</th>
+                    <th className="hide-lg cell-nowrap">Shift</th>
                     <th>Check In Time</th>
                     <th>Check Out Time</th>
                     <th className="hide-lg">Duration</th>
@@ -696,8 +695,8 @@ export default function Attendance() {
                           {log.studentId?.barcode || '—'}
                         </div>
                       </td>
-                      <td className="hide-lg" data-label="Contact">{log.studentId?.parentPhone || '—'}</td>
-                      <td className="hide-lg" data-label="Shift">{log.studentId?.shiftTiming || 'General'}</td>
+                      <td className="hide-lg cell-nowrap" data-label="Contact">{log.studentId?.parentPhone || '—'}</td>
+                      <td className="hide-lg cell-ellipsis" data-label="Shift">{log.studentId?.shiftTiming || 'General'}</td>
                       <td data-label="Check-In" style={{ color: '#34d399', fontWeight: 600 }}>
                         {formatTime(log.checkIn)}
                       </td>

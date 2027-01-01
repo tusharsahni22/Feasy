@@ -43,12 +43,13 @@ export function createFailLimiter({ maxFails = 5, baseLockMs = 15 * 60 * 1000, m
         e.fails = 0;
       }
       entries.set(key, e);
-      if (entries.size > 10000) prune(now);
+      if (entries.size > 10000) { prune(now); while (entries.size > 10000) entries.delete(entries.keys().next().value); }
     },
     clear(key) {
       entries.delete(key);
     },
     _size: () => entries.size,
+    dispose: () => clearInterval(timer),
   };
 }
 
@@ -76,9 +77,10 @@ export function createWindowLimiter({ limit = 5, windowMs = 60 * 60 * 1000 } = {
       }
       e.count += 1;
       entries.set(key, e);
-      if (entries.size > 10000) prune(now);
+      if (entries.size > 10000) { prune(now); while (entries.size > 10000) entries.delete(entries.keys().next().value); }
       if (e.count > limit) throw new ApiError(429, message);
     },
     _size: () => entries.size,
+    dispose: () => clearInterval(timer),
   };
 }
