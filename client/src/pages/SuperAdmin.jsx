@@ -92,6 +92,7 @@ const FEATURES = [
   ['customDomain', 'Custom domain'], ['doorUnlock', 'QR door unlock'], ['multiBranch', 'Multi-branch'],
   ['whiteLabel', 'White-label'],
 ];
+const FEATURE_DESC = { whiteLabel: 'White-label — remove Feasy branding, use your own logo/name/colours in member & admin apps' };
 const humanize = (k) => String(k).replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
 const SIDE_NAV = [
   ['dashboard', 'Dashboard', 'home'], ['workspaces', 'Workspaces', 'building'],
@@ -1029,17 +1030,17 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
                 </div>
               </div>
               <AdminDetailRows a={owner} workspaceName={w.name} />
-              <div className="sa-row sa-wrap sa-mt16" style={{ gap: 8 }}>
-                {owner.phone && <a className="sa-btn ghost sa-grow" href={`tel:${owner.phone.replace(/[^+\d]/g, '')}`}><Ic n="phone" /> Call</a>}
+              <div className="sa-contact-actions">
+                {owner.phone && <a className="sa-btn ghost" href={`tel:${owner.phone.replace(/[^+\d]/g, '')}`}><Ic n="phone" sm />Call</a>}
                 {owner.phone && (
-                  <a className="sa-btn ghost sa-grow" target="_blank" rel="noreferrer"
-                    href={`https://wa.me/${owner.phone.replace(/\D/g, '')}`}><Ic n="chat" /> WhatsApp</a>
+                  <a className="sa-btn ghost" target="_blank" rel="noreferrer"
+                    href={`https://wa.me/${owner.phone.replace(/\D/g, '')}`}><Ic n="chat" sm />WhatsApp</a>
                 )}
                 {!owner.phone && owner.email && (
-                  <button type="button" className="sa-btn ghost sa-grow" onClick={() => copy(owner.email)}><Ic n="mail" /> Copy email</button>
+                  <button type="button" className="sa-btn ghost sa-action-full" onClick={() => copy(owner.email)}><Ic n="mail" sm />Copy email</button>
                 )}
                 {idOf(owner) && (
-                  <button type="button" className="sa-btn ghost sa-grow" disabled={busy === `reset-${idOf(owner)}`} onClick={() => resetAdmin(owner)}>
+                  <button type="button" className="sa-btn ghost sa-action-full" disabled={busy === `reset-${idOf(owner)}`} onClick={() => resetAdmin(owner)}>
                     <Ic n="key" sm />Reset password
                   </button>
                 )}
@@ -1090,16 +1091,16 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
                   </button>
                 </div>
                 <AdminDetailRows a={a} workspaceName={w.name} />
-                <div className="sa-row sa-wrap sa-mt16" style={{ gap: 8 }}>
-                  {a.phone && <a className="sa-btn ghost small" href={`tel:${a.phone.replace(/[^+\d]/g, '')}`}><Ic n="phone" sm />Call</a>}
+                <div className="sa-contact-actions">
+                  {a.phone && <a className="sa-btn ghost" href={`tel:${a.phone.replace(/[^+\d]/g, '')}`}><Ic n="phone" sm />Call</a>}
                   {a.phone && (
-                    <a className="sa-btn ghost small" target="_blank" rel="noreferrer"
+                    <a className="sa-btn ghost" target="_blank" rel="noreferrer"
                       href={`https://wa.me/${a.phone.replace(/\D/g, '')}`}><Ic n="chat" sm />WhatsApp</a>
                   )}
-                  <button type="button" className="sa-btn ghost small" disabled={busy === `reset-${idOf(a)}`} onClick={() => resetAdmin(a)}>
+                  <button type="button" className="sa-btn ghost sa-action-full" disabled={busy === `reset-${idOf(a)}`} onClick={() => resetAdmin(a)}>
                     <Ic n="key" sm />Reset password
                   </button>
-                  <button type="button" className={`sa-btn small ${disabled ? 'ghost' : 'danger'}`} disabled={busy === `dis-${idOf(a)}`} onClick={() => toggleAdmin(a)}>
+                  <button type="button" className={`sa-btn sa-action-full ${disabled ? 'ghost' : 'danger'}`} disabled={busy === `dis-${idOf(a)}`} onClick={() => toggleAdmin(a)}>
                     {disabled ? 'Enable' : 'Disable'}
                   </button>
                 </div>
@@ -1130,6 +1131,7 @@ function Detail({ w, admins, setAdmins, plans, loading, go, toast, patchWorkspac
                       <b>{label}</b>
                       <span className={`sa-pill ${pillCls}`}>{pillText}</span>
                     </span>
+                    {FEATURE_DESC[key] && <span className="sa-caption sa-block sa-mt8">{FEATURE_DESC[key]}</span>}
                     <span className="sa-caption sa-block sa-mt8">
                       {source === 'plan' ? 'Always on with this plan'
                         : source === 'override' ? 'On for this workspace only — switch off to lock again'

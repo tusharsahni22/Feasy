@@ -399,3 +399,10 @@
 .sapp .sa-admin-item{padding:16px 0;min-width:0}
 .sapp .sa-admin-item+.sa-admin-item{border-top:1px solid var(--sa-border)}
 .sapp .sa-admin-item:first-of-type{padding-top:0}
+
+/* Owner/admin card actions: Call + WhatsApp equal 2-col, Reset full-width */
+.sapp .sa-contact-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.sapp .sa-contact-actions .sa-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;min-width:0;white-space:nowrap;text-decoration:none;box-sizing:border-box}
+.sapp .sa-contact-actions .sa-btn svg{flex:none}
+.sapp .sa-contact-actions .sa-action-full{grid-column:1/-1}

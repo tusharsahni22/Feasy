@@ -2565,6 +2565,7 @@ export default function AdminMobile() {
                     </span>
                     <span className="grow">
                       <b>{label}</b>
+                      {key === 'whiteLabel' && <span>White-label — remove Feasy branding, use your own logo/name/colours in member & admin apps</span>}
                       <span>{p.featureSources?.[key] === 'override'
                         ? 'Unlocked by super admin'
                         : on ? 'Included in your plan'
