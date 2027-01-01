@@ -743,6 +743,8 @@ export default function AdminMobile() {
   /* ---------- members search (server q, race-guarded, +91 normalised) ---------- */
   const [memberQ, setMemberQ] = useState('');
   const [payTagFilter, setPayTagFilter] = useState('all');
+  const [showAllDues, setShowAllDues] = useState(false);
+  const [showAllTxns, setShowAllTxns] = useState(false);
   const [memberChip, setMemberChip] = useState('All');
   const [memberResults, setMemberResults] = useState(null);
   const [memberSearchError, setMemberSearchError] = useState('');
@@ -1543,10 +1545,10 @@ export default function AdminMobile() {
         <div className="search"><Ic n="search" />
           <input className="input" aria-label="Search members" placeholder="Search name, phone or member ID…"
             value={memberQ} onChange={(e) => setMemberQ(e.target.value)} autoComplete="off" /></div>
-        <div className="chips">
+        <div className="chips chips-scroll">
           {['All', 'Active', 'Expired', 'Dues'].map((c) => (
             <button key={c} type="button" className={`chip${memberChip === c ? ' on' : ''}`}
-              onClick={() => setMemberChip(c)}>{c}</button>
+              onClick={(e) => { setMemberChip(c); pillIntoView(e); }}>{c}</button>
           ))}
         </div>
         {core.error && !core.loading ? coreErrorCard()
@@ -1566,6 +1568,17 @@ export default function AdminMobile() {
       </section>
     );
   }
+
+  const viewAllBtn = (expanded, total, cap, onToggle) => (total > 4 ? (
+    <button type="button" className="viewall" aria-expanded={expanded} onClick={onToggle}>
+      {expanded ? 'View less' : `View all (${total > cap ? `${cap} of ${total}` : total})`}
+      <span className="viewall-chev" style={{ transform: expanded ? 'rotate(-90deg)' : 'rotate(90deg)' }}>
+        <Ic n="chev" s={16} />
+      </span>
+    </button>
+  ) : null);
+  const pillIntoView = (e) => e.currentTarget.scrollIntoView(
+    { behavior: 'smooth', inline: 'center', block: 'nearest' });
 
   function renderPayments() {
     const collected = summary?.money?.collectedThisMonth
@@ -1605,7 +1618,7 @@ export default function AdminMobile() {
           {canRemind && <button type="button" onClick={() => openSub('reminders')}>Remind all</button>}</div>
         {core.loading ? loadingCard() : duesList.length ? (
           <div className="card">
-            {duesList.slice(0, 50).map((s, i) => (
+            {duesList.slice(0, showAllDues ? 50 : 4).map((s, i) => (
               <div className="listrow" key={s._id}>
                 <button type="button" className="grow" style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', minWidth: 0 }}
                   aria-label={`Open profile of ${s.name}`} onClick={() => openMember(s)}>
@@ -1625,6 +1638,8 @@ export default function AdminMobile() {
             ))}
           </div>
         ) : emptyCard('No dues pending. 🎉')}
+        {!core.loading && viewAllBtn(showAllDues, duesList.length, 50,
+          () => setShowAllDues((v) => !v))}
         {dueSoonList.length > 0 && (
           <>
             <div className="sec"><h3>Due soon</h3>
@@ -1653,19 +1668,22 @@ export default function AdminMobile() {
         )}
         <div className="sec"><h3>Recent transactions</h3>
           {payments.length > 20 && <span className="small muted">Latest 20 of {payments.length}</span>}</div>
-        <div className="chips" role="group" aria-label="Filter by fee tag">
+        <div className="chips chips-scroll" role="group" aria-label="Filter by fee tag">
           {[['all', 'All tags'], ...PAYMENT_TAGS.map((t) => [t.value, t.label]), ['untagged', 'Untagged']]
             .map(([value, label]) => (
               <button key={value} type="button" aria-pressed={payTagFilter === value}
                 className={`chip${payTagFilter === value ? ' on' : ''}`}
-                onClick={() => setPayTagFilter(value)}>{label}</button>
+                onClick={(e) => { setPayTagFilter(value); setShowAllTxns(false); pillIntoView(e); }}>{label}</button>
             ))}
         </div>
         {core.loading ? loadingCard() : (() => {
           const filtered = payments.filter((p) => payTagFilter === 'all'
             || (payTagFilter === 'untagged' ? !p.tag : p.tag === payTagFilter));
           return filtered.length ? (
-            <div className="card">{filtered.slice(0, 20).map(payRow)}</div>
+            <>
+              <div className="card">{filtered.slice(0, showAllTxns ? 20 : 4).map(payRow)}</div>
+              {viewAllBtn(showAllTxns, filtered.length, 20, () => setShowAllTxns((v) => !v))}
+            </>
           ) : emptyCard(payTagFilter === 'all' ? 'No transactions yet.' : 'No payments with this tag yet.');
         })()}
         {canCollect && (
@@ -3009,19 +3027,19 @@ export default function AdminMobile() {
               Which month this fee clears — can differ from the payment date (e.g. December fee paid in January).
             </span></div>
           <span className="small muted" style={{ fontWeight: 600 }}>Fee tag</span>
-          <div className="chips" style={{ margin: '8px 0 14px' }} role="group" aria-label="Fee tag">
+          <div className="chips chips-scroll" style={{ margin: '8px 0 14px' }} role="group" aria-label="Fee tag">
             {PAYMENT_TAGS.map((t) => (
               <button key={t.value} type="button" disabled={collect.busy} aria-pressed={collect.tag === t.value}
                 className={`chip${collect.tag === t.value ? ' on' : ''}`}
                 style={collect.tag === t.value ? undefined : { borderColor: `${t.color}66`, color: t.color }}
-                onClick={() => setCollect((c) => ({
+                onClick={(e) => { pillIntoView(e); setCollect((c) => ({
                   ...c, tag: t.value, idemKey: newIdempotencyKey(),
                   amount: t.value === 'extension_without_fee'
                     ? '0'
                     : (c.tag === 'extension_without_fee' && (!c.amount || Number(c.amount) === 0)
                       ? (dueFor(collectSel) || collectSel?.monthlyFee || '')
                       : c.amount),
-                }))}>
+                })); }}>
                 {t.label}
               </button>
             ))}
@@ -3460,7 +3478,7 @@ export default function AdminMobile() {
             );
           })()}
           <div className="sec"><h3>Update status</h3></div>
-          <div className="chips">
+          <div className="chips chips-scroll">
             {[['new', 'New'], ['contacted', 'Contacted'], ['converted', 'Joined'], ['closed', 'Closed']]
               .map(([value, label]) => (
                 <button key={value} type="button" disabled={enquiryBusyId === e._id || e.status === value}
