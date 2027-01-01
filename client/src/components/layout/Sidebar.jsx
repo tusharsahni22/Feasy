@@ -122,7 +122,7 @@ export default function Sidebar({ open, onClose }) {
         <div className="brand-mark" aria-hidden="true">F</div>
         <div>
           <div className="brand-name">Feasy Admin</div>
-          <div className="brand-sub">Web · refreshed like mobile v2</div>
+          <div className="brand-sub">{workspaceName} · {currentPlan} plan</div>
         </div>
       </div>
 
