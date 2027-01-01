@@ -1076,3 +1076,10 @@ html:has(.mapp){scrollbar-color:var(--v2-border-strong,rgba(148,163,255,.24)) tr
 /* Login: no outer box — ambient fills viewport, centred 430px content only */
 .mapp.mapp-login{width:100%;max-width:none;margin:0;border:0!important;box-shadow:none!important}
 .mapp.mapp-login .screens{width:min(430px,100%);margin:0 auto;align-self:center}
+
+/* Home header: name/workspace never push bell off-screen */
+.mapp .home-head{gap:10px}
+.mapp .home-head .grow{min-width:0;flex:1}
+.mapp .home-head .gym,.mapp .home-head h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mapp .home-head .avatar{width:44px;height:44px}
+.mapp .home-head .icon-btn{width:44px;height:44px;flex:none}
