@@ -720,6 +720,22 @@
 .aapp .sheet h3{font-size:20px;font-weight:700}
 .aapp .sheet .sub{font-size:13px;color:var(--muted)}
 .aapp .sheet-close{background:var(--card);border-color:var(--line);color:var(--muted)}
+/* Compact pill rows: one horizontal scroll row, never wraps to 3 rows.
+   Right-edge fade hints more pills; active pill scrolls into view. */
+.aapp .chips-scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;padding:2px 28px 2px 2px;margin-bottom:12px;
+  -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);
+  mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+.aapp .chips-scroll::-webkit-scrollbar{display:none}
+.aapp .chips-scroll .chip{flex:0 0 auto;min-height:36px;padding:0 12px;
+  font-size:12.5px;font-weight:600;white-space:nowrap}
+/* View all / View less under capped lists (dues, recent transactions) */
+.aapp .viewall{display:flex;align-items:center;justify-content:center;gap:6px;
+  width:100%;min-height:44px;margin-top:8px;padding:8px;border-radius:16px;
+  background:var(--card);border:1px solid var(--line);color:var(--v2-accent);
+  font-size:13px;font-weight:700;cursor:pointer}
+.aapp .viewall-chev{display:inline-flex;transition:transform .2s ease}
+@media(prefers-reduced-motion:reduce){.aapp .viewall-chev{transition:none}}
 /* Member profile sheet (refreshed prototype): 16px sides, Member header
    in flow, segmented tabs + solid action bar opaque in both themes */
 .aapp .sheet-member{padding-left:16px;padding-right:16px}
