@@ -1427,24 +1427,37 @@ export default function AdminMobile() {
     const full = students.find((st) => String(st._id) === id);
     setSheet({ kind: 'member', student: full || fallback || studentOrId });
   };
-  const memberRow = (s, i, extra) => (
-    <button key={s._id} type="button" className="listrow"
-      onClick={() => openMember(s)}>
-      <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
-      <span className="grow">
-        <b>{s.name}</b>
-        <span>{memberIdOf(s)} · {planNameOf(s)} · expires {fmtD(s.subscriptionEnd)}</span>
-        {dueFor(s) > 0
-          ? <span>{s.duesStatusLabel || `${money(dueFor(s))} due`}</span>
-          : s.nextDue?.date
-            ? <span>Next due {money(s.nextDue.amount || s.monthlyFee || 0)} · {fmtD(`${s.nextDue.date}T12:00:00Z`)} · {dueInLabel(s.nextDue.date)}</span>
-            : s.lastFeeLabel ? <span>{s.lastFeeLabel}</span> : null}
-      </span>
-      {dueFor(s) > 0 && overdueLabelOf(s)
-        ? <Pill>{overdueLabelOf(s)}</Pill>
-        : extra || <Pill>{dueFor(s) > 0 && statusOf(s) === 'Active' ? 'Dues' : s.duesStatus === 'extended_without_fee' ? 'Extended · ₹0' : (s.duesStatus === 'due_soon' || s.duesDueSoon) ? 'Due soon' : statusOf(s)}</Pill>}
-    </button>
-  );
+  /* Simplified member row: avatar, name, ONE useful line, one pill.
+     Member ID, plan, fee-for/since and last-fee detail live in the
+     member profile (tap the row), not repeated on every list. */
+  const memberRow = (s, i, extra, variant) => {
+    const due = dueFor(s);
+    const line = variant === 'expiring'
+      ? (statusOf(s) === 'Expired' ? `Expired ${fmtD(s.subscriptionEnd)}` : `Expires ${fmtD(s.subscriptionEnd)}`)
+      : variant === 'upcoming' && s.nextDue?.date
+        ? `${money(s.nextDue.amount || s.monthlyFee || 0)} due ${fmtD(`${s.nextDue.date}T12:00:00Z`)}`
+        : due > 0
+          ? `${money(due)} due`
+          : s.duesStatus === 'extended_without_fee'
+            ? `Extended till ${fmtD(s.subscriptionEnd)}`
+            : statusOf(s) === 'Expired'
+              ? `Expired ${fmtD(s.subscriptionEnd)}`
+              : s.subscriptionEnd ? `Expires ${fmtD(s.subscriptionEnd)}` : statusOf(s);
+    const pill = due > 0 && overdueLabelOf(s)
+      ? <Pill>{overdueLabelOf(s)}</Pill>
+      : variant === 'upcoming' && s.nextDue?.date
+        ? <Pill>{dueInLabel(s.nextDue.date)}</Pill>
+        : extra || <Pill>{s.duesStatus === 'extended_without_fee' ? 'Extended · ₹0' : (s.duesStatus === 'due_soon' || s.duesDueSoon) ? 'Due soon' : statusOf(s)}</Pill>;
+    return (
+      <button key={s._id} type="button" className="listrow"
+        aria-label={`Open profile of ${s.name}`}
+        onClick={() => openMember(s)}>
+        <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
+        <span className="grow"><b>{s.name}</b><span>{line}</span></span>
+        {pill}
+      </button>
+    );
+  };
   const payRow = (p, i) => {
     const sid = p.student?._id || p.student;
     const inner = (
@@ -1452,10 +1465,12 @@ export default function AdminMobile() {
         <span className={`ini ${accentFor(i)}`}>{initials(p.student?.name || '?')}</span>
         <span className="grow">
           <b>{p.student?.name || 'Deleted member'}</b>
-          <span>{p.method ? `${cap(p.method)} · ` : ''}{relDay(p.paidAt)}{p.forMonth ? ` · fee for ${formatMonthKey(p.forMonth)}` : ''}</span>
-          <span style={{ display: 'flex', marginTop: 6 }}><PaymentTagPill payment={p} /></span>
+          <span>{relDay(p.paidAt)}{p.forMonth ? ` · fee for ${formatMonthKey(p.forMonth)}` : ''}</span>
         </span>
-        <span className="amt" style={{ color: 'var(--green)' }}>{p.amount > 0 ? `+${money(p.amount)}` : money(0)}</span>
+        <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flex: 'none' }}>
+          <span className="amt" style={{ color: 'var(--green)' }}>{p.amount > 0 ? `+${money(p.amount)}` : money(0)}</span>
+          <PaymentTagPill payment={p} />
+        </span>
       </>
     );
     return sid && p.student?.name ? (
@@ -1601,7 +1616,7 @@ export default function AdminMobile() {
           <button type="button" onClick={() => go('members')}>View all</button></div>
         {core.loading ? loadingCard() : expiringSoon.length ? (
           <div className="card">
-            {expiringSoon.slice(0, 3).map((s, i) => memberRow(s, i, <Pill>Expiring</Pill>))}
+            {expiringSoon.slice(0, 3).map((s, i) => memberRow(s, i, <Pill>Expiring</Pill>, 'expiring'))}
           </div>
         ) : emptyCard('Nothing expiring in the next 7 days.')}
         <div className="sec"><h3>Recent payments</h3>
@@ -1636,7 +1651,7 @@ export default function AdminMobile() {
           : memberSearchError ? (
             <div className="card errorcard" role="alert"><div className="empty">{memberSearchError}</div></div>
           ) : core.loading && !students.length ? loadingCard() : memberRows.length ? (
-          <><div className="card">{memberRows.slice(0, 50).map((s, i) => memberRow(s, i))}</div>{memberRows.length > 50 && <p className="small muted" style={{ marginTop: 10 }}>Showing first 50 of {memberRows.length} — refine your search to see the rest.</p>}</>
+          <><div className="card">{memberRows.slice(0, 50).map((s, i) => memberRow(s, i, null, memberChip === 'Upcoming dues' ? 'upcoming' : undefined))}</div>{memberRows.length > 50 && <p className="small muted" style={{ marginTop: 10 }}>Showing first 50 of {memberRows.length} — refine your search to see the rest.</p>}</>
         ) : (
           <div className="card"><div className="empty">
             No members match{memberQ ? ` “${memberQ}”` : ''}.<br />Try a name, phone or member ID.
@@ -1716,14 +1731,10 @@ export default function AdminMobile() {
                   aria-label={`Open profile of ${s.name}`} onClick={() => openMember(s)}>
                   <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
                   <span className="grow"><b>{s.name}</b>
-                    <span>{s.duesStatusLabel || `${memberIdOf(s)} · expires ${fmtD(s.subscriptionEnd)}`}</span>
-                    {overdueLabelOf(s) && (
-                      <span style={{ display: 'flex', marginTop: 6 }}><Pill>{overdueLabelOf(s)}</Pill></span>
-                    )}
-                    {s.lastFeeLabel && <span>{s.lastFeeLabel}</span>}</span>
+                    <span>{money(dueFor(s))} due</span></span>
                 </button>
-                <span style={{ textAlign: 'right' }}>
-                  <span className="amt">{money(dueFor(s))}</span><br />
+                <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, flex: 'none' }}>
+                  {overdueLabelOf(s) && <Pill>{overdueLabelOf(s)}</Pill>}
                   {canCollect && (
                     <button type="button" className="link" style={{ padding: '4px 0' }}
                       onClick={() => openCollect(s)}>Collect</button>
@@ -1738,9 +1749,7 @@ export default function AdminMobile() {
         <div className="sec"><h3>Upcoming dues</h3>
           <span className="small muted">Next 30 days</span></div>
         <p className="small muted" style={{ margin: '-6px 2px 12px' }}>
-          Members appear here up to 30 days before their due date, and as
-          “due soon” in the last 7 days. They join Dues pending only after
-          the due date passes unpaid — upcoming amounts are not counted above.
+          Due in the next 30 days · counts as pending only after the due date passes.
         </p>
         {core.loading ? loadingCard() : upcomingList.length ? (
           <>
@@ -1751,11 +1760,10 @@ export default function AdminMobile() {
                     aria-label={`Open profile of ${s.name}`} onClick={() => openMember(s)}>
                     <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
                     <span className="grow"><b>{s.name}</b>
-                      <span>{dueInLabel(s.nextDue.date)} · {money(s.nextDue.amount || s.monthlyFee || 0)} by {fmtD(`${s.nextDue.date}T12:00:00Z`)}</span>
-                      {s.lastFeeLabel && <span>{s.lastFeeLabel}</span>}</span>
+                      <span>{money(s.nextDue.amount || s.monthlyFee || 0)} due {fmtD(`${s.nextDue.date}T12:00:00Z`)}</span></span>
                   </button>
-                  <span style={{ textAlign: 'right' }}>
-                    <span className="amt">{money(s.nextDue.amount || s.monthlyFee || 0)}</span><br />
+                  <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, flex: 'none' }}>
+                    <Pill>{dueInLabel(s.nextDue.date)}</Pill>
                     {canCollect && (
                       <button type="button" className="link" style={{ padding: '4px 0' }}
                         onClick={() => openCollect(s)}>Collect</button>
@@ -2127,7 +2135,7 @@ export default function AdminMobile() {
                     onClick={() => openMember(sid, stu)}>
                     <span className={`ini ${accentFor(i)}`}>{initials(stu.name || '?')}</span>
                     <span className="grow"><b>{stu.name || 'Member'}</b>
-                      <span>{memberIdOf(stu)} · In {timeOf(r.checkIn)}{r.checkOut ? ` · Out ${timeOf(r.checkOut)}` : ''}</span></span>
+                      <span>In {timeOf(r.checkIn)}{r.checkOut ? ` · Out ${timeOf(r.checkOut)}` : ''}</span></span>
                     <Pill>{r.status === 'absent' ? 'Absent' : r.checkOut ? 'Done' : 'In gym'}</Pill>
                   </button>
                 );
@@ -2391,7 +2399,7 @@ export default function AdminMobile() {
             </>
           ) : readOnlyNote('reminders')}
           <div className="sec"><h3>Expiring in 7 days</h3></div>
-          {list.length ? <div className="card">{list.map((st, i) => memberRow(st, i))}</div>
+          {list.length ? <div className="card">{list.map((st, i) => memberRow(st, i, null, 'expiring'))}</div>
             : emptyCard('Nobody expiring in the next 7 days.')}
           <div className="sec"><h3>Recent reminders</h3></div>
           {logs.length ? (
@@ -2402,7 +2410,7 @@ export default function AdminMobile() {
                   onClick={() => openMember(l.student?._id || l.student, l.student)}>
                   <span className={`ini ${accentFor(i)}`}>{initials(l.student?.name || '?')}</span>
                   <span className="grow"><b>{l.student?.name || 'Member'}</b>
-                    <span>{cap(l.channel)} · {relDay(l.sentAt)} · {(l.message || '').slice(0, 60)}</span></span>
+                    <span>{cap(l.channel)} · {relDay(l.sentAt)}</span></span>
                   <Pill>{l.status === 'sent' ? 'Done' : l.status === 'simulated' ? 'Simulated' : cap(l.status)}</Pill>
                 </button>
               ))}
@@ -3142,7 +3150,7 @@ export default function AdminMobile() {
                     }))}>
                     <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
                     <span className="grow"><b>{s.name}</b>
-                      <span>{memberIdOf(s)} · {planNameOf(s)} · {s.parentPhone}</span></span>
+                      <span>{s.parentPhone}</span></span>
                     {dueFor(s) > 0
                       ? <span className="pill p-amber">{money(dueFor(s))} due</span>
                       : <span className="pill p-green">Cleared</span>}
