@@ -50,6 +50,13 @@ export function decorateStudent(obj, leadDays = 7, opts = {}) {
   if (dues && canSeeFinancials) {
     out.amountDue = dues.amountDue;
     out.dueLabel = dues.dueLabel;
+    out.duesStatus = dues.status;
+    out.duesStatusLabel = dues.statusLabel;
+    out.duesMessage = dues.message;
+    out.lastFee = dues.lastFee;
+    out.lastFeeLabel = dues.lastFeeLabel;
+    out.nextDue = dues.nextDue;
+    out.nextDueLabel = dues.nextDueLabel;
     out.periodFee = dues.periodFee;
     out.paidThisMonth = dues.paidThisMonth;
     out.paidForPeriod = dues.paidForPeriod;

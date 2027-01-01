@@ -177,7 +177,9 @@ export default function Reminders() {
                 <div key={l._id} className="expiry-row" style={{ gridTemplateColumns: '1fr auto' }}>
                   <div>
                     <div className="hstack wrap" style={{ gap: 8 }}>
-                      <span style={{ fontWeight: 600 }}>{l.student?.name || 'Unknown'}</span>
+                      {l.student?._id
+                        ? <Link to={`/students/${l.student._id}`} className="link" style={{ fontWeight: 600 }}>{l.student.name}</Link>
+                        : <span style={{ fontWeight: 600 }}>{l.student?.name || 'Unknown'}</span>}
                       <Badge tone={LOG_TONE[l.status] || 'neutral'}>{l.status}</Badge>
                       <Badge tone="neutral">{l.channel}</Badge>
                     </div>

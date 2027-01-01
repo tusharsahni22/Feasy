@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Utensils,
@@ -293,7 +294,7 @@ ${template.tips}`);
                   return (
                     <tr key={s._id}>
                       <td className="cell-main">
-                        <strong>{s.name}</strong>
+                        <Link to={`/students/${s._id}`} className="link"><strong>{s.name}</strong></Link>
                         <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{s.parentPhone}</div>
                       </td>
                       <td data-label="Shift / Batch">{s.shiftTiming || 'General'}</td>
