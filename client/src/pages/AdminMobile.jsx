@@ -112,8 +112,8 @@ function GrowthChart({ payments, students, currency }) {
       <div className="growth-head">
         <div><b>Growth</b><span>Collection & new members</span></div>
         <div className="growth-deltas">
-          <span className={up('collection') ? 'up' : 'down'}>{delta('collection')}</span>
-          <span className={up('members') ? 'up' : 'down'}>{delta('members')}</span>
+          <span className={up('collection') ? 'up' : 'down'}>Collection {delta('collection')}</span>
+          <span className={up('members') ? 'up' : 'down'}>Members {delta('members')}</span>
         </div>
       </div>
       <div className="chips growth-chips">
@@ -286,6 +286,21 @@ const newIdempotencyKey = () => (window.crypto?.randomUUID
   ? window.crypto.randomUUID()
   : `pay-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
 const cap = (v) => (v ? v.charAt(0).toUpperCase() + v.slice(1) : '—');
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const daysUntilStr = (dateStr) => {
+  if (!dateStr) return null;
+  const ms = Date.parse(`${String(dateStr).slice(0, 10)}T00:00:00Z`)
+    - Date.parse(`${todayStr()}T00:00:00Z`);
+  return Number.isFinite(ms) ? Math.round(ms / 864e5) : null;
+};
+const dueInLabel = (dateStr) => {
+  const d = daysUntilStr(dateStr);
+  if (d == null) return '';
+  if (d < 0) return `${plural(-d, 'day', 'days')} overdue`;
+  if (d === 0) return 'Due today';
+  if (d === 1) return 'Due tomorrow';
+  return `Due in ${d} days`;
+};
 const errMsg = (e, fallback) => e?.message || fallback;
 
 /* ---------------- PWA: manifest, SW, install prompt (admin host only) ---------------- */
@@ -710,10 +725,16 @@ export default function AdminMobile() {
       .sort((a, b) => dueFor(b) - dueFor(a)),
     [students, dueFor]
   );
-  const dueSoonList = useMemo(
-    () => students.filter((s) => s.status === 'active' && dueFor(s) === 0
-      && (s.duesStatus === 'due_soon' || s.duesDueSoon))
-      .sort((a, b) => String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || ''))),
+  /* Upcoming dues: next cycle due within 30 days, nothing owed yet.
+     Due-soon (<=7 days) is the urgent subset; neither counts in
+     dues pending until the due date passes unpaid. */
+  const upcomingList = useMemo(
+    () => students.filter((s) => {
+      if (s.status !== 'active' || dueFor(s) > 0 || !s.nextDue?.date) return false;
+      const d = s.nextDue.daysUntil ?? daysUntilStr(s.nextDue.date);
+      return d != null && d >= 0 && d <= 30;
+    }).sort((a, b) => String(a.nextDue.date).localeCompare(String(b.nextDue.date))
+      || a.name.localeCompare(b.name)),
     [students, dueFor]
   );
   const expiringSoon = useMemo(() => {
@@ -730,6 +751,10 @@ export default function AdminMobile() {
   const activeNotices = notices.filter((n) => new Date(n.expiresAt || n.expiry).getTime() > Date.now());
   const monthName = istMonthName();
   const monthPayments = payments.filter((p) => p.paidAt && monthKeyOf(new Date(p.paidAt)) === curMonth);
+  /* Collected = money actually paid. ₹0 extension-without-fee rows are
+     fee events, not collections: excluded from collected lists/counts. */
+  const paidMonthPayments = monthPayments.filter((p) => (p.amount || 0) > 0);
+  const freeMonthPayments = monthPayments.filter((p) => !((p.amount || 0) > 0));
   const methodTotals = useMemo(() => {
     const t = { upi: 0, cash: 0, card: 0, other: 0 };
     for (const p of monthPayments) {
@@ -739,12 +764,16 @@ export default function AdminMobile() {
     return t;
   }, [monthPayments]);
   const todayPayments = payments.filter((p) => p.paidAt && istDateStr(p.paidAt) === todayStr());
+  const paidTodayPayments = todayPayments.filter((p) => (p.amount || 0) > 0);
+  const freeTodayPayments = todayPayments.filter((p) => !((p.amount || 0) > 0));
 
   /* ---------- members search (server q, race-guarded, +91 normalised) ---------- */
   const [memberQ, setMemberQ] = useState('');
   const [payTagFilter, setPayTagFilter] = useState('all');
   const [showAllDues, setShowAllDues] = useState(false);
   const [showAllTxns, setShowAllTxns] = useState(false);
+  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
+  const [showAllCollected, setShowAllCollected] = useState(false);
   const [memberChip, setMemberChip] = useState('All');
   const [memberResults, setMemberResults] = useState(null);
   const [memberSearchError, setMemberSearchError] = useState('');
@@ -770,10 +799,17 @@ export default function AdminMobile() {
   }, [memberQ]);
   const memberRows = (memberResults ?? students).filter((s) => {
     if (memberChip === 'All') return true;
-    if (memberChip === 'Dues') return dueFor(s) > 0 || s.duesStatus === 'due_soon' || s.duesDueSoon;
+    if (memberChip === 'Dues') return dueFor(s) > 0;
+    if (memberChip === 'Upcoming dues') {
+      if (dueFor(s) > 0 || !s.nextDue?.date) return false;
+      const d = s.nextDue.daysUntil ?? daysUntilStr(s.nextDue.date);
+      return d != null && d >= 0 && d <= 30;
+    }
     if (memberChip === 'Expired') return statusOf(s) === 'Expired';
     return statusOf(s) === 'Active' || statusOf(s) === 'Expiring';
-  });
+  }).sort((a, b) => (memberChip === 'Upcoming dues'
+    ? String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || ''))
+    : memberChip === 'Dues' ? dueFor(b) - dueFor(a) : 0));
 
   /* ---------- record fee sheet (busy-locked, idempotent) ---------- */
   const [collect, setCollect] = useState({
@@ -787,12 +823,18 @@ export default function AdminMobile() {
     if (!canCollect) { toastErr('Your role cannot record fees'); return; }
     collectBusyRef.current = false;
     setCollectServerResults(null);
+    /* Arrears (e.g. December fee paid in January): default to the fee
+       month actually owed, Late fee tag, and No extend — coverage
+       already runs to the current expiry, so extending would create
+       an unpaid next cycle that shows due immediately. */
+    const arrears = student && dueFor(student) > 0;
     setCollect({
       q: '', selId: student?._id || '', selStudent: student || null,
       amount: student ? (dueFor(student) || student.monthlyFee || '') : '',
       method: 'upi', busy: false, idemKey: newIdempotencyKey(),
-      paidDate: todayStr(), extendMode: 'from_end', renewUntil: '',
-      forMonth: curMonth, tag: 'on_time', customTag: '',
+      paidDate: todayStr(), extendMode: arrears ? 'none' : 'from_end', renewUntil: '',
+      forMonth: arrears && student.duesForMonth ? student.duesForMonth : curMonth,
+      tag: arrears ? 'late_fee' : 'on_time', customTag: '',
     });
     setSheet({ kind: 'collect' });
   };
@@ -1369,6 +1411,11 @@ export default function AdminMobile() {
       <span className="grow">
         <b>{s.name}</b>
         <span>{memberIdOf(s)} · {planNameOf(s)} · expires {fmtD(s.subscriptionEnd)}</span>
+        {dueFor(s) > 0
+          ? <span>{s.duesStatusLabel || `${money(dueFor(s))} due`}</span>
+          : s.nextDue?.date
+            ? <span>Next due {money(s.nextDue.amount || s.monthlyFee || 0)} · {fmtD(`${s.nextDue.date}T12:00:00Z`)} · {dueInLabel(s.nextDue.date)}</span>
+            : s.lastFeeLabel ? <span>{s.lastFeeLabel}</span> : null}
       </span>
       {extra || <Pill>{dueFor(s) > 0 && statusOf(s) === 'Active' ? 'Dues' : s.duesStatus === 'extended_without_fee' ? 'Extended · ₹0' : (s.duesStatus === 'due_soon' || s.duesDueSoon) ? 'Due soon' : statusOf(s)}</Pill>}
     </button>
@@ -1448,23 +1495,24 @@ export default function AdminMobile() {
           <button type="button" className="stat" onClick={() => go('members')}>
             <span className="ic a-amber"><Ic n="users" /></span>
             <b>{summary?.students?.active ?? '—'}</b><span>Active members</span>
-            <em className="up">{summary?.students?.total ?? 0} total members</em>
+            <em className="up">{plural(summary?.students?.total ?? 0, 'member', 'members')} total</em>
           </button>
           <button type="button" className="stat" onClick={() => openSub('attendance')}>
             <span className="ic a-green"><Ic n="check" /></span>
             <b>{summary?.attendance?.daily ?? '—'}</b><span>Today&apos;s check-ins</span>
             <em className="up">{summary?.attendance?.insideNow ?? 0} in gym now</em>
           </button>
-          <button type="button" className="stat" onClick={() => go('payments')}>
+          <button type="button" className="stat" aria-label={`View members who paid in ${monthName}`}
+            onClick={() => { setShowAllCollected(false); setSheet({ kind: 'collected', period: 'month' }); }}>
             <span className="ic a-sky"><Ic n="card" /></span>
             <b>{summary ? moneyShort(summary.money?.collectedThisMonth || 0, currency) : '—'}</b>
-            <span>Collection · {monthName}</span>
-            <em className="up">{summary?.money?.paymentsThisMonth ?? 0} payments</em>
+            <span>Collected · {monthName}</span>
+            <em className="up">{plural(summary?.money?.paymentsThisMonth ?? paidMonthPayments.length, 'payment', 'payments')} · view paid members</em>
           </button>
           <button type="button" className="stat" onClick={() => go('payments')}>
             <span className="ic a-coral"><Ic n="wallet" /></span>
             <b>{summary ? money(summary.money?.pendingThisMonth || 0) : '—'}</b>
-            <span>Dues pending · {summary?.collection?.studentsDue ?? duesList.length} members</span>
+            <span>Dues pending · {plural(summary?.collection?.studentsDue ?? duesList.length, 'member', 'members')}</span>
             <em className="warn">{canRemind ? 'Send reminders →' : 'View dues →'}</em>
           </button>
         </div>
@@ -1527,11 +1575,11 @@ export default function AdminMobile() {
           <div className="card">
             {expiringSoon.slice(0, 3).map((s, i) => memberRow(s, i, <Pill>Expiring</Pill>))}
           </div>
-        ) : emptyCard('Nothing expiring soon — every active member has a healthy runway.')}
+        ) : emptyCard('Nothing expiring in the next 7 days.')}
         <div className="sec"><h3>Recent payments</h3>
           <button type="button" onClick={() => go('payments')}>View all</button></div>
-        {core.loading ? loadingCard() : payments.length ? (
-          <div className="card">{payments.slice(0, 3).map(payRow)}</div>
+        {core.loading ? loadingCard() : payments.some((p) => (p.amount || 0) > 0) ? (
+          <div className="card">{payments.filter((p) => (p.amount || 0) > 0).slice(0, 3).map(payRow)}</div>
         ) : emptyCard('No payments recorded yet.')}
       </section>
     );
@@ -1541,12 +1589,12 @@ export default function AdminMobile() {
     return (
       <section className="screen on">
         <div className="pagehead"><h2>Members</h2>
-          <p>{summary?.students?.active ?? students.filter((s) => s.status === 'active').length} active · search by name, phone or member ID</p></div>
+          <p>{summary?.students?.active ?? students.filter((s) => s.status === 'active').length} active · {plural(duesList.length, 'member', 'members')} with dues pending · {plural(upcomingList.length, 'member', 'members')} due in next 30 days</p></div>
         <div className="search"><Ic n="search" />
           <input className="input" aria-label="Search members" placeholder="Search name, phone or member ID…"
             value={memberQ} onChange={(e) => setMemberQ(e.target.value)} autoComplete="off" /></div>
         <div className="chips chips-scroll">
-          {['All', 'Active', 'Expired', 'Dues'].map((c) => (
+          {['All', 'Active', 'Expired', 'Dues', 'Upcoming dues'].map((c) => (
             <button key={c} type="button" className={`chip${memberChip === c ? ' on' : ''}`}
               onClick={(e) => { setMemberChip(c); pillIntoView(e); }}>{c}</button>
           ))}
@@ -1600,19 +1648,25 @@ export default function AdminMobile() {
           <div className="expnote" role="alert"><b>Very large payment history:</b> dues below are
             computed from the latest 5,000 payments and may be incomplete.</div>
         )}
-        <div className="summary">
-          <span className="small muted">Collected in {monthName}</span>
+        <button type="button" className="summary" style={{ width: '100%', textAlign: 'left' }}
+          aria-label={`View members who paid in ${monthName}`}
+          onClick={() => { setShowAllCollected(false); setSheet({ kind: 'collected', period: 'month' }); }}>
+          <span className="small muted">Collected in {monthName} · {plural(paidMonthPayments.length, 'payment', 'payments')}</span>
           <div className="big">{money(collected)}</div>
           <span className="small muted">
             UPI {moneyShort(methodTotals.upi, currency)} · Cash {moneyShort(methodTotals.cash, currency)} · Card {moneyShort(methodTotals.card, currency)}
             {methodTotals.other > 0 ? ` · Other ${moneyShort(methodTotals.other, currency)}` : ''}
+            {' · '}Tap to see who paid
           </span>
-        </div>
+        </button>
         <div className="mini">
           <div className="stat"><b>{money(summary?.money?.pendingThisMonth ?? duesList.reduce((s, x) => s + dueFor(x), 0))}</b>
-            <span>Dues pending · {summary?.collection?.studentsDue ?? duesList.length} members</span></div>
-          <div className="stat"><b>{money(todayPayments.reduce((s, p) => s + (p.amount || 0), 0))}</b>
-            <span>Collected today · {todayPayments.length} payments</span></div>
+            <span>Dues pending · {plural(summary?.collection?.studentsDue ?? duesList.length, 'member', 'members')}</span></div>
+          <button type="button" className="stat" aria-label="View members who paid today"
+            onClick={() => { setShowAllCollected(false); setSheet({ kind: 'collected', period: 'today' }); }}>
+            <b>{money(paidTodayPayments.reduce((s, p) => s + (p.amount || 0), 0))}</b>
+            <span>Collected today · {plural(paidTodayPayments.length, 'payment', 'payments')} · tap to see who paid</span>
+          </button>
         </div>
         <div className="sec"><h3>Dues to collect</h3>
           {canRemind && <button type="button" onClick={() => openSub('reminders')}>Remind all</button>}</div>
@@ -1637,25 +1691,30 @@ export default function AdminMobile() {
               </div>
             ))}
           </div>
-        ) : emptyCard('No dues pending. 🎉')}
+        ) : emptyCard('No dues pending — nothing is overdue.')}
         {!core.loading && viewAllBtn(showAllDues, duesList.length, 50,
           () => setShowAllDues((v) => !v))}
-        {dueSoonList.length > 0 && (
+        <div className="sec"><h3>Upcoming dues</h3>
+          <span className="small muted">Next 30 days</span></div>
+        <p className="small muted" style={{ margin: '-6px 2px 12px' }}>
+          Members appear here up to 30 days before their due date, and as
+          “due soon” in the last 7 days. They join Dues pending only after
+          the due date passes unpaid — upcoming amounts are not counted above.
+        </p>
+        {core.loading ? loadingCard() : upcomingList.length ? (
           <>
-            <div className="sec"><h3>Due soon</h3>
-              <span className="small muted">Next cycle within 7 days</span></div>
             <div className="card">
-              {dueSoonList.slice(0, 50).map((s, i) => (
+              {upcomingList.slice(0, showAllUpcoming ? 50 : 4).map((s, i) => (
                 <div className="listrow" key={s._id}>
                   <button type="button" className="grow" style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', minWidth: 0 }}
                     aria-label={`Open profile of ${s.name}`} onClick={() => openMember(s)}>
                     <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
                     <span className="grow"><b>{s.name}</b>
-                      <span>{s.nextDueLabel || `Paid till ${fmtD(s.subscriptionEnd)}`}</span>
+                      <span>{dueInLabel(s.nextDue.date)} · {money(s.nextDue.amount || s.monthlyFee || 0)} by {fmtD(`${s.nextDue.date}T12:00:00Z`)}</span>
                       {s.lastFeeLabel && <span>{s.lastFeeLabel}</span>}</span>
                   </button>
                   <span style={{ textAlign: 'right' }}>
-                    <span className="amt">{money(s.nextDue?.amount || s.monthlyFee || 0)}</span><br />
+                    <span className="amt">{money(s.nextDue.amount || s.monthlyFee || 0)}</span><br />
                     {canCollect && (
                       <button type="button" className="link" style={{ padding: '4px 0' }}
                         onClick={() => openCollect(s)}>Collect</button>
@@ -1664,10 +1723,13 @@ export default function AdminMobile() {
                 </div>
               ))}
             </div>
+            {viewAllBtn(showAllUpcoming, upcomingList.length, 50,
+              () => setShowAllUpcoming((v) => !v))}
           </>
-        )}
+        ) : emptyCard('No dues coming up in the next 30 days.')}
+
         <div className="sec"><h3>Recent transactions</h3>
-          {payments.length > 20 && <span className="small muted">Latest 20 of {payments.length}</span>}</div>
+          <span className="small muted">Paid fees + ₹0 extensions</span></div>
         <div className="chips chips-scroll" role="group" aria-label="Filter by fee tag">
           {[['all', 'All tags'], ...PAYMENT_TAGS.map((t) => [t.value, t.label]), ['untagged', 'Untagged']]
             .map(([value, label]) => (
@@ -2256,7 +2318,7 @@ export default function AdminMobile() {
         <section className="screen on">
           {subHead('Reminders', 'Fee dues & expiry nudges')}
           <div className="card">
-            {genericRow(`${duesList.length} members with dues`,
+            {genericRow(`${plural(duesList.length, 'member', 'members')} with dues pending`,
               `${money(duesList.reduce((sum, x) => sum + dueFor(x), 0))} pending · template ready`,
               <Pill>Due</Pill>, 'send', 0)}
             {genericRow(`${list.length} expiring in 7 days`, 'Renewal reminders ready to send',
@@ -2527,7 +2589,6 @@ export default function AdminMobile() {
             </div>
           ) : emptyCard('No collection history yet.')}
           <p className="small muted" style={{ lineHeight: 1.6, marginTop: 14 }}>
-            Derived live from payments, members and attendance — no sample numbers.
           </p>
         </section>
       );
@@ -2844,6 +2905,30 @@ export default function AdminMobile() {
             () => setSheet({ kind: 'notice' }))}
         </>
       );
+    } else if (sheet.kind === 'collected') {
+      const isToday = sheet.period === 'today';
+      const paid = isToday ? paidTodayPayments : paidMonthPayments;
+      const free = isToday ? freeTodayPayments : freeMonthPayments;
+      const total = paid.reduce((sum, p) => sum + (p.amount || 0), 0);
+      body = (
+        <>
+          <h3>{isToday ? 'Collected today' : `Collected in ${monthName}`}</h3>
+          <p className="sub">{money(total)} from {plural(paid.length, 'payment', 'payments')} — only members who actually paid are listed.</p>
+          {paid.length ? (
+            <>
+              <div className="card">{paid.slice(0, showAllCollected ? 50 : 4).map(payRow)}</div>
+              {viewAllBtn(showAllCollected, paid.length, 50, () => setShowAllCollected((v) => !v))}
+            </>
+          ) : emptyCard(isToday ? 'Nobody has paid today yet.' : `Nobody has paid in ${monthName} yet.`)}
+          {free.length > 0 && (
+            <>
+              <div className="sec"><h3>Extensions without fee</h3>
+                <span className="small muted">₹0 · not collected</span></div>
+              <div className="card">{free.slice(0, 4).map(payRow)}</div>
+            </>
+          )}
+        </>
+      );
     } else if (sheet.kind === 'member') {
       const s = { ...sheet.student, ...(memberHistory.data?.student || {}) };
       const due = dueFor(s);
@@ -3080,6 +3165,18 @@ export default function AdminMobile() {
               <br />
               Current expiry <b>{fmtDateStr(collectCurExpiry)}</b>
               {' → '}New expiry <b>{fmtDateStr(collectNewExpiry)}</b>
+              {dueFor(collectSel) > 0 && collect.extendMode !== 'none' && (
+                <><br /><b>Careful:</b> this member still owes {money(dueFor(collectSel))}
+                {collectSel.duesForMonth ? ` for ${formatMonthKey(collectSel.duesForMonth)}` : ''}.
+                Extending now makes the next cycle due straight away — for a
+                last-month fee paid this month, keep the fee month as
+                {collectSel.duesForMonth ? ` ${formatMonthKey(collectSel.duesForMonth)}` : ' the month owed'} and
+                choose <b>No extend</b>; the next due then shows on the current expiry date.</>
+              )}
+              {dueFor(collectSel) > 0 && collect.extendMode === 'none' && (
+                <><br />This clears the amount owed; next due will show
+                {collectSel.nextDue?.date ? ` ${money(collectSel.nextDue.amount || collectSel.monthlyFee || 0)} by ${fmtDateStr(collectSel.nextDue.date)}` : ` on ${fmtDateStr(collectCurExpiry)}`}.</>
+              )}
             </span>
           )}
           {collect.tag === 'extension_without_fee' ? (
@@ -3514,7 +3611,7 @@ export default function AdminMobile() {
       collect: 'Record fee', editmember: 'Edit member', addmember: 'Add member',
       enquiry: 'New enquiry', notice: 'Add notice', register: 'Register workspace',
       plan: 'Add plan', discount: 'Create discount', team: 'Invite staff',
-      enquiryDetail: 'Enquiry details', upgrade: 'Upgrade plan',
+      enquiryDetail: 'Enquiry details', upgrade: 'Upgrade plan', collected: 'Collected fees',
     };
     return (
       <div className="sheetwrap on" onClick={(e) => { if (e.target === e.currentTarget) closeSheet(); }}>

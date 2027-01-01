@@ -57,6 +57,7 @@ export function decorateStudent(obj, leadDays = 7, opts = {}) {
     out.lastFeeLabel = dues.lastFeeLabel;
     out.nextDue = dues.nextDue;
     out.nextDueLabel = dues.nextDueLabel;
+    out.duesForMonth = dues.forMonth;
     out.periodFee = dues.periodFee;
     out.paidThisMonth = dues.paidThisMonth;
     out.paidForPeriod = dues.paidForPeriod;

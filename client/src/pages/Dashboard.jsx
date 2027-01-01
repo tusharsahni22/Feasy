@@ -35,7 +35,11 @@ function ExpiringRow({ s }) {
         <div className="avatar">{initials(s.name)}</div>
         <div className="who">
           <span className="nm">{s.name}</span>
-          <span className="sub">{s.classPlan?.name || '—'}</span>
+          <span className="sub">{(s.amountDue || 0) > 0
+            ? `${s.duesStatusLabel || 'Dues pending'}`
+            : s.nextDue?.date
+              ? `Next due by ${s.nextDue.date}${s.lastFeeLabel ? ` · ${s.lastFeeLabel}` : ''}`
+              : s.classPlan?.name || '—'}</span>
         </div>
       </div>
       <div style={{ justifySelf: 'end' }}>
@@ -49,7 +53,7 @@ export default function Dashboard() {
   const { money, labels } = useSettings();
   const { data: summary, loading, error, refetch } = useApi(() => DashboardAPI.summary(), []);
   const { data: charts, error: chartsError, refetch: refetchCharts } = useApi(() => DashboardAPI.charts(), []);
-  const { data: expiring, error: expiringError, refetch: refetchExpiring } = useApi(() => DashboardAPI.expiring({ limit: 7 }), []);
+  const { data: expiring, error: expiringError, refetch: refetchExpiring } = useApi(() => DashboardAPI.expiring({ within: 30, limit: 7 }), []);
   const retryAll = () => { refetch().catch(() => {}); refetchCharts().catch(() => {}); refetchExpiring().catch(() => {}); };
 
   if (error && !summary) return <ErrorState title="Dashboard couldn’t load" error={error} onRetry={retryAll} />;
@@ -100,7 +104,7 @@ export default function Dashboard() {
             value={money(m.collectedThisMonth)}
             foot={
               <>
-                <b>{m.paymentsThisMonth}</b> payments recorded
+                <b>{m.paymentsThisMonth}</b> {m.paymentsThisMonth === 1 ? 'payment' : 'payments'} recorded
               </>
             }
             icon={TrendingUp}
@@ -109,7 +113,7 @@ export default function Dashboard() {
         </div>
         <div className="rise rise-3">
           <StatCard
-            label="Pending this month"
+            label="Dues pending"
             value={money(m.pendingThisMonth)}
             foot={
               <>
@@ -216,8 +220,8 @@ export default function Dashboard() {
 
       <div style={{ marginTop: 18 }}>
         <Card
-          title="Expiring soonest"
-          subtitle="Renewals to chase first"
+          title="Upcoming dues"
+          subtitle="Due in the next 30 days, soonest first — due soon in the last 7 days, pending only after the due date passes unpaid"
           actions={
             <Link to="/reminders?within=30">
               <Button variant="subtle" size="sm" iconRight={ArrowRight}>
@@ -236,8 +240,8 @@ export default function Dashboard() {
           ) : (
             <EmptyState
               icon={BellRing}
-              title="Nothing expiring"
-              hint={`Every active ${labels.memberSingular.toLowerCase()} has a healthy runway.`}
+              title="No upcoming dues"
+              hint={`No ${labels.memberSingular.toLowerCase()} has a fee due in the next 30 days.`}
             />
           )}
         </Card>

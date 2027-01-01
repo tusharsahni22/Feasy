@@ -7,12 +7,12 @@ import { StudentsAPI, ClassesAPI } from '../api/endpoints.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
-import Badge, { StatusBadge } from '../components/ui/Badge.jsx';
+import { StatusBadge } from '../components/ui/Badge.jsx';
 import SubscriptionBar from '../components/ui/SubscriptionBar.jsx';
 import { Spinner } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
-import { initials } from '../lib/format.js';
+import { initials, formatDate } from '../lib/format.js';
 import ErrorState from './ErrorState.jsx';
 
 export default function Students() {
@@ -59,7 +59,25 @@ export default function Students() {
     }
   }
 
-  const rows = students || [];
+  const [dueFilter, setDueFilter] = useState('');
+  const allRows = students || [];
+  const daysUntil = (dateStr) => {
+    if (!dateStr) return null;
+    const ms = Date.parse(`${String(dateStr).slice(0, 10)}T00:00:00Z`)
+      - Date.parse(`${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })}T00:00:00Z`);
+    return Number.isFinite(ms) ? Math.round(ms / 864e5) : null;
+  };
+  const rows = allRows.filter((s) => {
+    if (dueFilter === 'pending') return (s.amountDue || 0) > 0;
+    if (dueFilter === 'upcoming') {
+      if ((s.amountDue || 0) > 0 || !s.nextDue?.date) return false;
+      const d = s.nextDue.daysUntil ?? daysUntil(s.nextDue.date);
+      return d != null && d >= 0 && d <= 30;
+    }
+    return true;
+  }).sort((a, b) => (dueFilter === 'upcoming'
+    ? String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || ''))
+    : dueFilter === 'pending' ? (b.amountDue || 0) - (a.amountDue || 0) : 0));
 
   return (
     <>
@@ -67,7 +85,7 @@ export default function Students() {
         <div>
           <div className="eyebrow">Roster</div>
           <h2>{labels.memberPlural}</h2>
-          <p>Everyone active in your organization, with live subscription runways.</p>
+          <p>Everyone in your organization, with dues and upcoming due dates.</p>
         </div>
         <Link to="/students/new">
           <Button variant="primary" icon={UserPlus}>
@@ -100,6 +118,11 @@ export default function Students() {
           <option value="active">Active</option>
           <option value="paused">On leave (Paused)</option>
           <option value="inactive">Inactive</option>
+        </select>
+        <select className="select" aria-label="Dues" value={dueFilter} onChange={(e) => setDueFilter(e.target.value)}>
+          <option value="">All dues</option>
+          <option value="pending">Dues pending</option>
+          <option value="upcoming">Upcoming dues (next 30 days)</option>
         </select>
         <select className="select" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="remaining">Sort: Expiring first</option>
@@ -134,8 +157,9 @@ export default function Students() {
                 <tr>
                   <th>{labels.memberSingular}</th>
                   <th>{labels.categorySingular}</th>
-                  <th className="hide-md">{labels.itemPlural}</th>
                   <th className="right">{labels.feeLabel} / mo</th>
+                  <th>Next due</th>
+                  <th className="hide-md">Last fee</th>
                   <th>{labels.subscriptionLabel}</th>
                   <th className="hide-md">Status</th>
                   <th className="right">Actions</th>
@@ -149,15 +173,22 @@ export default function Students() {
                         <div className="avatar">{initials(s.name)}</div>
                         <div className="who">
                           <span className="nm">{s.name}</span>
-                          <span className="sub">{s.parentName}</span>
+                          <span className="sub">{s.barcode || s.parentPhone || ''}</span>
                         </div>
                       </Link>
                     </td>
                     <td className="muted" data-label={labels.categorySingular}>{s.classPlan?.name || '—'}</td>
-                    <td className="muted hide-md" data-label={labels.itemPlural}>
-                      <Badge tone="neutral">{s.subjects?.length || 0}</Badge>
-                    </td>
                     <td className="right num" data-label={`${labels.feeLabel} / mo`}>{money(s.monthlyFee)}</td>
+                    <td data-label="Next due">
+                      {(s.amountDue || 0) > 0
+                        ? <><b>{money(s.amountDue)} due</b><div className="muted">{s.duesStatusLabel || ''}</div></>
+                        : s.nextDue?.date
+                          ? <>{money(s.nextDue.amount || s.monthlyFee || 0)} by {formatDate(`${s.nextDue.date}T12:00:00Z`)}
+                              <div className="muted">{(() => { const d = s.nextDue.daysUntil ?? daysUntil(s.nextDue.date);
+                                return d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : `Due in ${d} days`; })()}</div></>
+                          : <span className="muted">—</span>}
+                    </td>
+                    <td className="muted hide-md" data-label="Last fee">{s.lastFeeLabel || 'No fee recorded yet'}</td>
                     <td className="cell-runway" data-label={labels.subscriptionLabel}>
                       <SubscriptionBar days={s.remainingDays} />
                     </td>
