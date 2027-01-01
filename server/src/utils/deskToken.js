@@ -66,10 +66,9 @@ export function verifyGymToken(payload, slug) {
   if (typeof payload !== 'string' || !slug) return false;
   const parts = payload.trim().split(':');
   if (parts.length !== 3 || parts[0] !== 'FEASY-GYM' || !parts[1] || !parts[2]) return false;
-  // Poster may be printed from another workspace/environment (dev/qa/prod
-  // have different secrets); GPS radius check is the real gate, so accept
-  // any well-formed gym poster token for this member's gym location.
-  return true;
+  // Poster slug must match this gym (same slug across dev/qa/prod, whose
+  // secrets differ); GPS radius check is the presence gate.
+  return parts[1] === slug;
 }
 
 /** Great-circle distance in metres. */

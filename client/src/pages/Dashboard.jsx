@@ -78,7 +78,7 @@ export default function Dashboard() {
   if (error && !summary) return <ErrorState title="Dashboard couldn’t load" error={error} onRetry={retryAll} />;
   if (loading || !summary) return <Loading label="Loading your dashboard…" />;
 
-  const m = summary.money;
+  const m = summary.money || {};
 
   return (
     <>
@@ -110,7 +110,7 @@ export default function Dashboard() {
             value={money(m.expectedMonthly)}
             foot={
               <>
-                from <b>{summary.students.active}</b> active {labels.memberPlural.toLowerCase()}
+                from <b>{summary.students?.active ?? 0}</b> active {labels.memberPlural.toLowerCase()}
               </>
             }
             icon={Wallet}
@@ -136,7 +136,7 @@ export default function Dashboard() {
             value={money(m.pendingThisMonth)}
             foot={
               <>
-                <b>{summary.collection.studentsDue}</b> {labels.memberPlural.toLowerCase()} yet to pay
+                <b>{summary.collection?.studentsDue ?? 0}</b> {labels.memberPlural.toLowerCase()} with overdue fees
               </>
             }
             icon={Clock3}
@@ -145,11 +145,11 @@ export default function Dashboard() {
         </div>
         <div className="rise rise-4">
           <StatCard
-            label="Pending yearly income"
-            value={money(m.pendingYearly)}
+            label="Projected yearly income"
+            value={money(m.expectedAnnual)}
             foot={
               <>
-                of {money(m.expectedAnnual)} projected
+                active fees × 12 · collected this year <b>{money(m.collectedThisYear || 0)}</b>
               </>
             }
             icon={CalendarClock}

@@ -189,7 +189,6 @@ export default function Workspaces() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Platform Administration</div>
-          <h2>Workspaces &amp; Tenants</h2>
           <p>
             Create isolated workspaces for other business owners. Self-registration is restricted.
           </p>

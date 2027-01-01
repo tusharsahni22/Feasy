@@ -27,7 +27,9 @@ async function setup() {
   let admin = await User.findOne({ email: 'admin@feasy.io' });
   if (!admin) {
     const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash('admin123', salt);
+    const seedPassword = process.env.SEED_ADMIN_PASSWORD;
+    if (!seedPassword || seedPassword.length < 12) throw new Error('Set SEED_ADMIN_PASSWORD (>=12 chars) to create the platform admin');
+    const passwordHash = await bcrypt.hash(seedPassword, salt);
     admin = await User.create({
       name: 'Workspace Owner',
       email: 'admin@feasy.io',
@@ -35,7 +37,7 @@ async function setup() {
       tenantId: tenant._id,
       role: 'owner',
     });
-    console.log('✔ Created default admin user: admin@feasy.io / password: admin123');
+    console.log('✔ Created default admin user: admin@feasy.io (password from SEED_ADMIN_PASSWORD)');
   } else {
     console.log('✔ Default admin user ready: admin@feasy.io');
   }

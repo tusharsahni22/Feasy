@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useRef, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { IndianRupee } from 'lucide-react';
 import Modal from '../ui/Modal.jsx';
@@ -47,6 +47,10 @@ export default function PaymentModal({ student, onClose, onSaved }) {
   const [useRestartDate, setUseRestartDate] = useState(student?.status === 'paused');
   const [restartDate, setRestartDate] = useState(toDateInput(new Date()));
   const [saving, setSaving] = useState(false);
+  const idemRef = useRef('');
+  const mintKey = () => { idemRef.current = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`; };
+  if (!idemRef.current) mintKey();
+  useEffect(() => { mintKey(); }, [amount, method, forMonth, tag, paidAt, extendMode, renewUntil, renewPlan, restartDate, discountCode]);
 
   async function applyCoupon() {
     if (!discountCode.trim()) return;
@@ -140,6 +144,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
         discountCode: !freeExtension && appliedDiscount ? appliedDiscount.code : undefined,
         discountAmount: !freeExtension && appliedDiscount ? appliedDiscount.discountAmount : 0,
         originalAmount: freeExtension ? 0 : Number(originalAmount),
+        idempotencyKey: idemRef.current,
       });
       toast.success(freeExtension
         ? 'Extension without fee recorded — ₹0, dues waived for that fee month'

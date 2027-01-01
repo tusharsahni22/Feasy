@@ -33,8 +33,7 @@ RUN cd server && npm ci --only=production
 # Copy server code
 COPY server/ ./server/
 
-# Copy generated .env file from CI/CD pipeline if present
-COPY .env* ./server/
+# Secrets are injected at runtime only — never bake .env into the image.
 
 # Copy compiled static frontend from client-builder stage
 COPY --from=client-builder /app/client/dist ./client/dist
@@ -45,4 +44,5 @@ EXPOSE 5000
 WORKDIR /app/server
 
 # Start the Express API server (which serves API and static React frontend)
+USER node
 CMD ["node", "src/server.js"]

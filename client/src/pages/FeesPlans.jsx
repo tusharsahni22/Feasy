@@ -203,7 +203,6 @@ export default function FeesPlans() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Configuration</div>
-          <h2>{labels.plansPageTitle}</h2>
           <p>Set the base {labels.feeLabel.toLowerCase()} for each {labels.categorySingular.toLowerCase()} and the monthly add-on for each {labels.itemSingular.toLowerCase()}.</p>
         </div>
       </div>

@@ -65,6 +65,8 @@ export const deleteWorkspace = asyncHandler(async (req, res) => {
   }
 
   // Prevent deleting if it's the last remaining superadmin's home tenant and they are currently logged into it without another workspace
+  if (tenant.isPlatform) throw new ApiError(400, 'Platform workspace cannot be deleted');
+  if (req.body?.confirm !== tenant.slug) throw new ApiError(400, `Type the workspace slug (${tenant.slug}) to confirm deletion`);
   const totalTenants = await Tenant.countDocuments();
   if (totalTenants <= 1) {
     throw new ApiError(400, 'Cannot delete the only existing workspace in the system');

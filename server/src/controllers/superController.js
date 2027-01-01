@@ -244,6 +244,7 @@ function adminView(u) {
     joinedAt: u.createdAt,
     updatedAt: u.updatedAt,
     lastLoginAt: u.lastLoginAt || null,
+    gateId: u.gateId || '', gateEnabled: Boolean(u.gateEnabled), gatePinSet: Boolean(u.gatePinHash),
   };
 }
 
@@ -618,7 +619,7 @@ export const createSuperWorkspace = asyncHandler(async (req, res) => {
 export const getWorkspace = asyncHandler(async (req, res) => {
   const tenant = await loadWorkspace(req.params.id);
   const admins = await User.find({ tenantId: tenant._id, isSuperAdmin: { $ne: true } })
-    .select('-passwordHash')
+    .select('-passwordHash -gatePinHash')
     .sort({ createdAt: 1 })
     .lean();
   const workspace = await enrichedWorkspace(tenant);
@@ -713,6 +714,7 @@ export const updateWorkspace = asyncHandler(async (req, res) => {
 // POST /api/super/workspaces/:id/suspend | /activate
 export const suspendWorkspace = asyncHandler(async (req, res) => {
   const tenant = await loadWorkspace(req.params.id);
+  if (tenant.isPlatform) throw new ApiError(400, 'Platform workspace cannot be modified this way');
   tenant.planStatus = 'suspended'; // status synced by Tenant hook
   await tenant.save();
   await auditSuper(req, tenant, 'super.workspace.suspend', `Super Admin suspended workspace "${tenant.name}" (${tenant.slug})`);
@@ -740,6 +742,7 @@ export const activateWorkspace = asyncHandler(async (req, res) => {
 // planExpiresAt to periodTo when periodTo is given.
 export const recordPlanPayment = asyncHandler(async (req, res) => {
   const tenant = await loadWorkspace(req.params.id);
+  if (tenant.isPlatform) throw new ApiError(400, 'Platform workspace cannot be modified this way');
   const body = req.body || {};
   const amount = Number(body.amount);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
@@ -757,7 +760,15 @@ export const recordPlanPayment = asyncHandler(async (req, res) => {
   };
   const date = parseDate(body.date, 'date') || new Date();
   const periodFrom = parseDate(body.periodFrom, 'periodFrom');
-  const periodTo = parseDate(body.periodTo, 'periodTo');
+  let periodTo = parseDate(body.periodTo, 'periodTo');
+  if (periodTo && typeof body.periodTo === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.periodTo)) {
+    periodTo = new Date(`${body.periodTo}T18:29:59.000Z`); // 23:59:59 IST
+  }
+  const idem = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim().slice(0, 128) : '';
+  if (idem && (tenant.planPayments || []).some((x) => x.note === `idem:${idem}`)) {
+    const workspace = await enrichedWorkspace(tenant);
+    return res.status(200).json({ ok: true, idempotentReplay: true, workspace, ...workspace });
+  }
   if (periodFrom && periodTo && periodTo < periodFrom) {
     throw new ApiError(400, 'periodTo must be on or after periodFrom');
   }
@@ -769,14 +780,16 @@ export const recordPlanPayment = asyncHandler(async (req, res) => {
     method,
     periodFrom,
     periodTo,
-    note,
+    note: idem ? `idem:${idem}${note ? ` ${note}` : ''}` : note,
     recordedBy: req.user?.email || req.user?.name || '',
     createdAt: new Date(),
   });
   const extend = body.extendExpiry !== false && body.extendExpiry !== 'false';
   if (extend && periodTo) {
-    tenant.planExpiresAt = periodTo;
-    if (['expired', 'trial'].includes(tenant.planStatus)) tenant.planStatus = 'active';
+    // Never shorten paid time: expiry only moves forward.
+    const cur = tenant.planExpiresAt ? new Date(tenant.planExpiresAt) : null;
+    if (!cur || periodTo > cur) tenant.planExpiresAt = periodTo;
+    if (['expired', 'trial'].includes(tenant.planStatus) && tenant.planExpiresAt > new Date()) tenant.planStatus = 'active';
   }
   await tenant.save();
   await auditSuper(
@@ -792,7 +805,7 @@ export const recordPlanPayment = asyncHandler(async (req, res) => {
 export const listAdmins = asyncHandler(async (req, res) => {
   const tenant = await loadWorkspace(req.params.id);
   const admins = await User.find({ tenantId: tenant._id, isSuperAdmin: { $ne: true } })
-    .select('-passwordHash')
+    .select('-passwordHash -gatePinHash')
     .sort({ createdAt: 1 })
     .lean();
   res.json({ admins: admins.map(adminView) });
@@ -809,8 +822,8 @@ export const createAdmin = asyncHandler(async (req, res) => {
   if (typeof email !== 'string' || !EMAIL_RE.test(email.trim())) {
     throw new ApiError(400, 'A valid email address is required');
   }
-  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
-    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 8 and 128 characters');
   }
   if (role !== undefined && !ADMIN_ROLES.includes(role)) {
     throw new ApiError(400, `role must be one of: ${ADMIN_ROLES.join(', ')}`);
@@ -854,6 +867,7 @@ async function loadAdmin(tenant, userId) {
   if (!mongoose.isValidObjectId(userId)) throw new ApiError(404, 'Admin not found in this workspace');
   const user = await User.findOne({ _id: userId, tenantId: tenant._id });
   if (!user) throw new ApiError(404, 'Admin not found in this workspace');
+  if (user.isSuperAdmin) throw new ApiError(403, 'Super admin account cannot be managed from a workspace');
   return user;
 }
 
@@ -946,8 +960,8 @@ export const resetAdminPassword = asyncHandler(async (req, res) => {
     password = `Feasy-${randomBytes(6).toString('base64url')}`;
     generated = true;
   }
-  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
-    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 8 and 128 characters');
   }
   target.passwordHash = await bcrypt.hash(password, await bcrypt.genSalt(10));
   target.tokenVersion = (target.tokenVersion || 0) + 1; // revoke their JWTs
@@ -961,6 +975,23 @@ export const resetAdminPassword = asyncHandler(async (req, res) => {
     message: 'Password reset. Their existing sessions were signed out.',
     ...(generated ? { password, tempPassword: password } : {}),
   });
+});
+
+// POST /api/super/workspaces/:id/admins/:userId/gate-pin {pin}
+export const setAdminGatePin = asyncHandler(async (req, res) => {
+  const tenant = await loadWorkspace(req.params.id);
+  const target = await loadAdmin(tenant, req.params.userId);
+  const { ensureGateId } = await import('./gateController.js');
+  const { validPinFormat, isTrivialPin } = await import('../utils/memberSecurity.js');
+  const pin = req.body?.pin;
+  if (!validPinFormat(pin)) throw new ApiError(400, 'Gate PIN must be 4 digits');
+  if (isTrivialPin(pin)) throw new ApiError(400, 'That PIN is too easy to guess.');
+  await ensureGateId(target);
+  target.gatePinHash = await bcrypt.hash(String(pin), 10);
+  target.gatePinSetAt = new Date(); target.gateEnabled = true;
+  await target.save();
+  await auditSuper(req, tenant, 'super.admin.gate_pin.set', `Super Admin set gate PIN for ${target.name} (${target.gateId})`);
+  res.json({ ok: true, admin: adminView(target) });
 });
 
 // POST /api/super/workspaces/:id/domains {host, type}

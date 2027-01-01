@@ -835,7 +835,7 @@ export function MemberHome() {
   const [support, setSupport] = useState(null);
   const [notices, setNotices] = useState([]);
   const [seenNotices, setSeenNotices] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('feasy-seen-notices') || '[]'); } catch { return []; }
+    try { const v = JSON.parse(localStorage.getItem('feasy-seen-notices') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
   });
   const unreadNotices = notices.filter((n) => !seenNotices.includes(String(n._id || n.id || n.title)));
   const markNoticesRead = useCallback(() => {
@@ -1462,7 +1462,9 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
   const todayStale = isStaleOpenVisit(today);
   const denied = member.expired || member.status !== 'active';
 
+  const cameraGenRef = useRef(0);
   const stopCamera = useCallback(() => {
+    cameraGenRef.current += 1;
     clearInterval(scanTimerRef.current);
     scanTimerRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -1559,6 +1561,7 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
     if (cameraOn && streamRef.current) attachStream(streamRef.current);
   });
   const startCamera = useCallback(async () => {
+    const gen = ++cameraGenRef.current;
     setCameraError('');
     setScanHint('');
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -1578,6 +1581,8 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
         : 'Could not start the camera. Type the desk code below instead.');
       return;
     }
+    if (cameraGenRef.current !== gen) { stream.getTracks().forEach((tr) => tr.stop()); return; }
+    streamRef.current?.getTracks().forEach((tr) => tr.stop());
     streamRef.current = stream;
     setCameraOn(true);
     // Attach immediately if mounted; the effect below re-attaches after

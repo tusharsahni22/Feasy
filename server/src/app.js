@@ -42,6 +42,8 @@ export function createApp() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
     res.setHeader(
       'Content-Security-Policy',
@@ -51,7 +53,7 @@ export function createApp() {
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' data: https://fonts.gstatic.com",
         "img-src 'self' data: blob: https:",
-        "connect-src 'self' https: wss:",
+        "connect-src 'self'",
         "media-src 'self' blob:",
         "worker-src 'self' blob:",
         "manifest-src 'self'",
@@ -84,7 +86,7 @@ export function createApp() {
       origin: (origin, callback) => {
         // Allow mobile apps, curl, server-to-server or un-origined requests
         if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+        if (allowedOrigins.includes(origin)) {
           return callback(null, true);
         }
         // Disallowed origin: simply omit CORS headers (browser blocks the
@@ -94,8 +96,16 @@ export function createApp() {
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '2mb' }));
-  if (env.nodeEnv !== 'test') app.use(morgan('dev'));
+  app.use(express.json({ limit: '512kb' }));
+  if (env.nodeEnv !== 'test') app.use(morgan(env.nodeEnv === 'production' ? 'combined' : 'dev'));
+  // Reject NoSQL operator keys anywhere in body/query (defence in depth;
+  // controllers also validate types). Legit payloads never use $-keys.
+  app.use('/api', (req, res, next) => {
+    const bad = (v, d = 0) => d <= 10 && (v && typeof v === 'object' && Object.entries(v).some(([k, x]) => k.startsWith('$') || k.includes('.') && !k.includes('@') || bad(x, d + 1)));
+    // emails contain dots as values, not keys; dotted keys are operator paths
+    if (bad(req.body) || bad(req.query)) return res.status(400).json({ message: 'Invalid request fields' });
+    return next();
+  });
 
   // Standard crawler & search engine files (avoids returning SPA index.html)
   // Dynamic PNG app icons (iOS apple-touch-icon ignores SVG).

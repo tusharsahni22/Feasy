@@ -64,6 +64,7 @@ export async function sendWhatsApp({ to, message }) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => ({}));
 

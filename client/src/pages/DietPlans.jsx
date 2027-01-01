@@ -191,7 +191,6 @@ ${template.tips}`);
       <div className="page-head">
         <div>
           <div className="eyebrow">Nutrition &amp; Coaching</div>
-          <h2>Diet Plans &amp; Automated Dispatch</h2>
           <p>
             Create meal schedules, bulk upload spreadsheets, and deliver diet plans directly to member WhatsApp.
           </p>

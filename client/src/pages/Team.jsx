@@ -174,7 +174,6 @@ export default function Team() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Workspace Access &amp; Permissions</div>
-          <h2>Team &amp; Staff Members</h2>
           <p>
             Add staff, managers, or accountants to collaborate inside this workspace.
           </p>
@@ -207,6 +206,7 @@ export default function Team() {
                   <th>Name &amp; Contact</th>
                   <th>Role</th>
                   <th>Status</th>
+                  <th>Gate access</th>
                   <th>Joined</th>
                   {canManage && <th className="right">Actions</th>}
                 </tr>
@@ -246,6 +246,26 @@ export default function Team() {
                           </Badge>
                         ) : (
                           <Badge tone="neutral">Inactive</Badge>
+                        )}
+                      </td>
+                      <td data-label="Gate access" style={{ fontSize: 13 }}>
+                        <div>{u.gateId || 'No gate ID yet'}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
+                          {u.gateEnabled && u.gatePinSet ? 'Gate PIN set · enabled' : u.gatePinSet ? 'PIN set · disabled' : 'No gate PIN'}
+                        </div>
+                        {canManage && (
+                          <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                            <Button size="sm" variant="ghost" onClick={async () => {
+                              const pin = window.prompt(`Set 4-digit gate PIN for ${u.name}`);
+                              if (!pin) return;
+                              try { await UsersAPI.setGatePin(u._id, pin); toast.success('Gate PIN set'); loadTeam(); }
+                              catch (e) { toast.error(e.message || 'Could not set gate PIN'); }
+                            }}>Set gate PIN</Button>
+                            <Button size="sm" variant="ghost" onClick={async () => {
+                              try { await UsersAPI.toggleGate(u._id, !u.gateEnabled); toast.success(u.gateEnabled ? 'Gate access revoked' : 'Gate access enabled'); loadTeam(); }
+                              catch (e) { toast.error(e.message || 'Could not update gate access'); }
+                            }}>{u.gateEnabled ? 'Revoke gate' : 'Enable gate'}</Button>
+                          </div>
                         )}
                       </td>
                       <td data-label="Joined" style={{ fontSize: 13, color: 'var(--text-dim)' }}>

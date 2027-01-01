@@ -18,7 +18,7 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
   const token = authHeader.split(' ')[1];
   let decoded;
   try {
-    decoded = jwt.verify(token, env.jwtSecret);
+    decoded = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
   } catch (err) {
     throw new ApiError(401, 'Invalid or expired authentication token');
   }
@@ -60,7 +60,7 @@ export const optionalAuth = asyncHandler(async (req, res, next) => {
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, env.jwtSecret);
+    const decoded = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
     const user = await User.findById(decoded.userId).populate('tenantId');
     if (
       user && user.status === 'active' &&

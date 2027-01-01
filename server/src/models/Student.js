@@ -103,4 +103,7 @@ studentSchema.index(
   }
 );
 
+studentSchema.index({ tenantId: 1, status: 1, subscriptionEnd: 1 }, { name: 'tenant_status_end' });
+studentSchema.index({ tenantId: 1, parentPhone: 1 }, { name: 'tenant_phone' });
 export default mongoose.model('Student', studentSchema);
+

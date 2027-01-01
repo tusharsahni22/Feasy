@@ -17,7 +17,7 @@
 }
 .sapp,.sapp[data-theme="dark"]{ /* Linear dark (default: login before theme is set) */
   color-scheme:dark;
-  --sa-bg:#0a0d1c; --sa-bg-2:#0d1124; --sa-text:#f4f5f7; --sa-muted:#9ba1ab; --sa-faint:#646b76;
+  --sa-bg:#0a0d1c; --sa-bg-2:#0d1124; --sa-text:#f4f5f7; --sa-muted:#9ba1ab; --sa-faint:#9aa3b2;
   --sa-surface:rgba(148,163,255,.07); --sa-surface-2:rgba(148,163,255,.11); --sa-surface-solid:#161b33;
   --sa-border:rgba(148,163,255,.14); --sa-border-strong:rgba(148,163,255,.24);
   --sa-glass:rgba(17,21,40,.78); --sa-glass-nav:rgba(20,25,48,.84);
@@ -29,7 +29,7 @@
 }
 .sapp[data-theme="light"]{ /* Apple light */
   color-scheme:light; --sa-accent:#4f5bd5;
-  --sa-bg:#eef0f4; --sa-bg-2:#f5f5f7; --sa-text:#1d1d1f; --sa-muted:#6e6e73; --sa-faint:#9a9aa0;
+  --sa-bg:#eef0f4; --sa-bg-2:#f5f5f7; --sa-text:#1d1d1f; --sa-muted:#6e6e73; --sa-faint:#5f6368;
   --sa-surface:rgba(255,255,255,.78); --sa-surface-2:rgba(255,255,255,.95); --sa-surface-solid:#ffffff;
   --sa-border:rgba(20,22,40,.08); --sa-border-strong:rgba(20,22,40,.14);
   --sa-glass:rgba(248,248,250,.78); --sa-glass-nav:rgba(255,255,255,.82);

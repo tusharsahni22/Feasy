@@ -63,7 +63,6 @@ export default function Reminders() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Retention</div>
-          <h2>Reminders</h2>
           <p>Nudge {labels.memberPlural.toLowerCase()} before {labels.subscriptionLabel.toLowerCase()} lapses — over WhatsApp or SMS.</p>
         </div>
         <Button

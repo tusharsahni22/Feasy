@@ -15,6 +15,14 @@ export default class ErrorBoundary extends Component {
   componentDidCatch(error, info) {
     // Keep the failure visible in the console for diagnosis.
     console.error('Page crashed:', error, info?.componentStack || '');
+    if (/dynamically imported module|ChunkLoadError|Loading chunk/i.test(String(error?.message || error))) {
+      try {
+        if (!sessionStorage.getItem('feasy-chunk-reload')) {
+          sessionStorage.setItem('feasy-chunk-reload', '1');
+          window.location.reload();
+        }
+      } catch { /* ignore */ }
+    }
   }
 
   render() {
