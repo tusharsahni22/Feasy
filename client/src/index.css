@@ -4,8 +4,7 @@
    white glass (Apple Light), indigo->violet gradient, system font,
    20px card radius, 272px sidebar. Theme: html[data-admin-theme]
    from localStorage 'feasy-admin-theme', changed only in
-   Settings -> Appearance. Legacy --saffron* vars are remapped to
-   indigo so pages outside the shell inherit the new accent.
+   Settings -> Appearance.
    ========================================================================== */
 
 :root,
@@ -46,11 +45,6 @@ html[data-admin-theme="dark"] {
   --indigo-600: #5a68f0;
   --indigo-soft: rgba(109, 124, 255, 0.18);
   --focus: #8b9bff;
-  /* Legacy names, remapped to indigo (old saffron theme removed) */
-  --saffron: var(--indigo);
-  --saffron-strong: var(--indigo-strong);
-  --saffron-600: var(--indigo-600);
-  --saffron-soft: var(--indigo-soft);
   --emerald: #34d399;
   --emerald-soft: rgba(52, 211, 153, 0.13);
   --coral: #fb7185;
@@ -732,7 +726,7 @@ table.tbl {
   background: linear-gradient(90deg, color-mix(in srgb, var(--hue) 55%, transparent), var(--hue));
   transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.runway.expired > span { width: 100%; background: repeating-linear-gradient(45deg, var(--coral), var(--coral) 6px, color-mix(in srgb, var(--coral) 50%, transparent) 6px, color-mix(in srgb, var(--coral) 50%, transparent) 12px); }
+.runway.expired > span { width: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--coral) 45%, transparent), var(--coral)); }
 
 .expiry-row {
   display: grid;
@@ -1580,11 +1574,7 @@ html[data-admin-theme="light"] .select {
 .tbl td { padding: 15px 16px; border-bottom: 1px solid var(--border-soft); }
 .tbl tbody tr:hover { background: var(--row-hover); }
 .runway { height: 9px; background: var(--input); border: 1px solid var(--border-soft); }
-.runway.expired > span {
-  background: repeating-linear-gradient(45deg, var(--coral), var(--coral) 6px,
-    color-mix(in srgb, var(--coral) 50%, transparent) 6px,
-    color-mix(in srgb, var(--coral) 50%, transparent) 12px);
-}
+.runway.expired > span { width: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--coral) 45%, transparent), var(--coral)); }
 
 /* ── Modal / drawer / auth ───────────────────────────────────────────────── */
 .overlay { background: var(--overlay); backdrop-filter: blur(6px); padding: 20px; }
@@ -1637,3 +1627,14 @@ html[data-admin-theme="light"] .select {
 @media (max-width: 560px) {
   .who-text { display: none; }
 }
+
+/* Members table: fixed columns, values under headers, compact rows */
+.members-tbl { table-layout: fixed; min-width: 1080px; width: 100%; }
+.members-tbl td { padding: 12px 14px; overflow-wrap: anywhere; }
+.members-tbl th { padding: 12px 14px; }
+.members-tbl .person { min-width: 0; }
+.members-tbl .person .who { min-width: 0; }
+.members-tbl .person .nm, .members-tbl .person .sub { white-space: normal; overflow-wrap: anywhere; }
+.tbl td.cell-runway { min-width: 120px; }
+.expiry-row .person .sub { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 860px) { .members-tbl { min-width: 0; table-layout: auto; } }

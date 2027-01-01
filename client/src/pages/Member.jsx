@@ -1185,7 +1185,7 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
           <span className="streak-top">
             <span className="flame-badge" aria-hidden="true"><Ic name="flame" /></span>
             <span>
-              <span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span>
+              <span className="lab" style={{ color: 'var(--amber)' }}>STREAK</span>
               <span className="big" style={{ display: 'block' }}>{dayCount(streak)}</span>
             </span>
           </span>
@@ -1228,7 +1228,7 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
 
       <div className="section-head"><h3>Quick actions</h3></div>
       <div className="quick-grid" style={{ gridTemplateColumns: `repeat(${1 + (canScan ? 1 : 0) + (canDiet ? 1 : 0) + (canNotices ? 1 : 0)}, 1fr)` }}>
-        {canScan && <button type="button" className="quick" onClick={() => go('scan')} aria-label="Scan gym QR to check in"><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span><span className="quick-lab">Scan QR</span></button>}
+        {canScan && <button type="button" className="quick" onClick={() => go('scan')} aria-label="Scan gym QR to check in"><span className="tile" style={{ color: 'var(--amber)' }}><Ic name="scan" /></span><span className="quick-lab">Scan QR</span></button>}
         {canDiet && <button type="button" className="quick" onClick={() => go('diet')} aria-label="Diet plan"><span className="tile" style={{ color: 'var(--emerald)' }}><Ic name="food" /></span><span className="quick-lab">Diet</span></button>}
         <button type="button" className="quick" onClick={() => go('profile')} aria-label="My ID card"><span className="tile" style={{ color: 'var(--sky)' }}><Ic name="qr" /></span><span className="quick-lab">ID card</span></button>
         {canNotices && <button type="button" className="quick" onClick={() => go('notices')}><span className="tile" style={{ color: 'var(--violet)' }}><Ic name="chat" /></span><span className="quick-lab">Contact</span></button>}
@@ -1257,7 +1257,7 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
 
       <div className="card today-card" style={{ marginTop: 14 }}>
         <div className="ring" aria-hidden="true">
-          <svg width="58" height="58" viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" fill="none" stroke="#232e4c" strokeWidth="6" /><circle cx="29" cy="29" r="24" fill="none" stroke="#34d39a" strokeWidth="6" strokeLinecap="round" strokeDasharray="150.8" strokeDashoffset={ringOffset} /></svg>
+          <svg width="58" height="58" viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" fill="none" stroke="rgba(148,163,255,.18)" strokeWidth="6" /><circle cx="29" cy="29" r="24" fill="none" stroke="#3fb97f" strokeWidth="6" strokeLinecap="round" strokeDasharray="150.8" strokeDashoffset={ringOffset} /></svg>
           <span className="c"><Ic name="dumbbell" /></span>
         </div>
         <div className="grow">
@@ -1383,10 +1383,10 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
           })}
         </div>
         <div className="cal-legend">
-          <span><i style={{ background: 'rgba(52,211,154,.15)', border: '1px solid rgba(52,211,154,.5)' }} />Present</span>
+          <span><i style={{ background: 'rgba(63,185,127,.15)', border: '1px solid rgba(63,185,127,.5)' }} />Present</span>
           <span><i style={{ background: 'rgba(255,107,107,.1)', border: '1px solid rgba(255,107,107,.45)' }} />Absent</span>
           <span><i style={{ background: 'var(--surface-2)', border: '1px solid var(--border)' }} />No visit / closed</span>
-          <span><i style={{ background: 'var(--saffron)' }} />Today</span>
+          <span><i style={{ background: 'var(--amber)' }} />Today</span>
         </div>
       </div>
 
@@ -1407,7 +1407,7 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
       <div className="att-summary">
         <div className="stat-card"><span className="lab" style={{ color: 'var(--emerald)' }}>VISITS</span><span className="big" style={{ display: 'block' }}>{presentDays.size}</span><span className="sub" style={{ display: 'block' }}>{isCurrentMonth ? 'this month' : 'that month'}</span></div>
         <div className="stat-card"><span className="lab" style={{ color: 'var(--sky)' }}>ATTENDANCE</span><span className="big" style={{ display: 'block' }}>{pct}%</span><span className="sub" style={{ display: 'block' }}>of {openDays} open days</span></div>
-        <div className="stat-card"><span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span><span className="big" style={{ display: 'block' }}>{streak}<span style={{ fontSize: 15, color: 'var(--dim)' }}> {streak === 1 ? 'day' : 'days'}</span></span><span className="sub" style={{ display: 'block' }}>Sundays skipped</span></div>
+        <div className="stat-card"><span className="lab" style={{ color: 'var(--amber)' }}>STREAK</span><span className="big" style={{ display: 'block' }}>{streak}<span style={{ fontSize: 15, color: 'var(--dim)' }}> {streak === 1 ? 'day' : 'days'}</span></span><span className="sub" style={{ display: 'block' }}>Sundays skipped</span></div>
       </div>
 
       <div className="section-head"><h3>Recent visits</h3></div>
@@ -1783,7 +1783,7 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
       </div>
 
       <div className="pay-hero">
-        <div className="due-card" style={due > 0 ? undefined : { background: 'linear-gradient(120deg,rgba(52,211,154,.16),rgba(52,211,154,.04))', borderColor: 'rgba(52,211,154,.35)' }}>
+        <div className="due-card" style={due > 0 ? undefined : { background: 'linear-gradient(120deg,rgba(63,185,127,.16),rgba(63,185,127,.04))', borderColor: 'rgba(63,185,127,.35)' }}>
           <span className={`tile ${due > 0 ? 'red' : 'green'}`} style={{ width: 50, height: 50, borderRadius: 15, display: 'grid', placeItems: 'center' }}>
             <Ic name={due > 0 ? 'alert' : 'check'} />
           </span>
@@ -1804,7 +1804,7 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
           <span className="sub" style={{ display: 'block' }}>since {fmtDate(member.subscriptionStart)}</span>
         </div>
         <div className="stat-card renewal-card">
-          <span className="lab" style={{ color: 'var(--saffron)' }}><Ic name="cal" />RENEWAL</span>
+          <span className="lab" style={{ color: 'var(--amber)' }}><Ic name="cal" />RENEWAL</span>
           {remainingPct !== null && member.daysLeft !== null ? (
             <span className="renewal-donut">
               <ProgressRing pct={remainingPct} size={92} stroke={10} from="#6e7bf2" to="#2dd4bf"
@@ -2073,7 +2073,7 @@ function NoticesTab({ member, support, notices: gymNotices, setSheet, go, dataEr
                 <span className={`pill ${member.expired ? 'red' : 'amber'}`}>{member.expired ? 'Expired' : 'Renewal'}</span>
               </span>
               <p>Your {planLabel(member.plan)} plan {member.expired ? 'expired on' : 'runs till'} {fmtDate(member.subscriptionEnd)}. Renew at reception.</p>
-              <p className="small" style={{ color: 'var(--saffron)', fontWeight: 700, marginTop: 6 }}>View payments ›</p>
+              <p className="small" style={{ color: 'var(--amber)', fontWeight: 700, marginTop: 6 }}>View payments ›</p>
             </span>
             <span className="chev"><Ic name="chev" /></span>
           </button>

@@ -15,7 +15,7 @@
   padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
   transition:background .35s ease,color .35s ease;
 }
-.sapp[data-theme="dark"]{ /* Linear dark */
+.sapp,.sapp[data-theme="dark"]{ /* Linear dark (default: login before theme is set) */
   color-scheme:dark;
   --sa-bg:#0a0d1c; --sa-bg-2:#0d1124; --sa-text:#f4f5f7; --sa-muted:#9ba1ab; --sa-faint:#646b76;
   --sa-surface:rgba(148,163,255,.07); --sa-surface-2:rgba(148,163,255,.11); --sa-surface-solid:#161b33;
