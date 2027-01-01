@@ -248,13 +248,13 @@ export default function Team() {
                           <Badge tone="neutral">Inactive</Badge>
                         )}
                       </td>
-                      <td data-label="Gate access" style={{ fontSize: 13 }}>
-                        <div>{u.gateId || 'No gate ID yet'}</div>
+                      <td data-label="Gate access" className="gate-cell" style={{ fontSize: 13 }}>
+                        <div className="gate-id">{u.gateId || 'No gate ID yet'}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
                           {u.gateEnabled && u.gatePinSet ? 'Gate PIN set · enabled' : u.gatePinSet ? 'PIN set · disabled' : 'No gate PIN'}
                         </div>
                         {canManage && (
-                          <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                          <div className="gate-actions">
                             <Button size="sm" variant="ghost" onClick={async () => {
                               const pin = window.prompt(`Set 4-digit gate PIN for ${u.name}`);
                               if (!pin) return;

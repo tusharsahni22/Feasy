@@ -20,6 +20,7 @@ const Attendance = lazy(() => import('./pages/Attendance.jsx'));
 const Discounts = lazy(() => import('./pages/Discounts.jsx'));
 const DietPlans = lazy(() => import('./pages/DietPlans.jsx'));
 const MyPlan = lazy(() => import('./pages/MyPlan.jsx'));
+const GatePass = lazy(() => import('./pages/GatePass.jsx'));
 const Enquiries = lazy(() => import('./pages/Enquiries.jsx'));
 const Notices = lazy(() => import('./pages/Notices.jsx'));
 const Reports = lazy(() => import('./pages/Reports.jsx'));
@@ -180,6 +181,7 @@ export default function App() {
       <Route path="/team" element={<Team />} />
       <Route path="/audit-logs" element={<FeatureRoute feature="audit"><AuditLogs /></FeatureRoute>} />
       <Route path="/my-plan" element={<MyPlan />} />
+      <Route path="/gate-pass" element={<GatePass />} />
       <Route path="/settings" element={<Settings />} />
       <Route path="/workspaces" element={<Workspaces />} />
     </Route>
@@ -245,7 +247,7 @@ export default function App() {
       {['/students', '/students/*', '/attendance', '/enquiries', '/notices', '/reports',
         '/diet-plans', '/discounts',
         '/fees', '/payments', '/reminders', '/team', '/audit-logs', '/settings', '/my-plan',
-        '/workspaces', '/dashboard'].map((path) => (
+        '/workspaces', '/dashboard', '/gate-pass'].map((path) => (
         <Route
           key={path}
           path={path}
