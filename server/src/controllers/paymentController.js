@@ -4,7 +4,7 @@ import DiscountCode from '../models/DiscountCode.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { addMonths, planToMonths, isExpired, remainingDays, PLAN_MONTHS } from '../utils/subscription.js';
-import { istParts, monthKey, parseBusinessDateInput, businessDayRange, todayString } from '../utils/dates.js';
+import { businessDateString, istParts, istToDate, monthKey, parseBusinessDateInput, parseDateString, businessDayRange, todayString } from '../utils/dates.js';
 import { logAudit } from '../services/auditService.js';
 import { getSettings } from '../services/settingsService.js';
 import { clampLimit, requireFiniteNumber, optionalFiniteNumber, requireValidDate } from '../utils/validate.js';
@@ -71,8 +71,19 @@ export function computeDiscountAmount(discount, billAmount) {
 
 // POST /api/payments
 // body: { student, amount, method, forMonth, note, paidAt, renew, renewPlan,
-//         restartDate, discountCode, discountAmount, originalAmount,
-//         idempotencyKey }  (or Idempotency-Key header)
+//         extendMode/extendFrom, renewUntil, restartDate, discountCode,
+//         discountAmount, originalAmount, idempotencyKey }
+//         (or Idempotency-Key header)
+//
+// Extend modes (server computes the new expiry; client dates are never
+// trusted for from_end/from_today):
+//   'from_end'   (default/recommended) new expiry = current expiry +
+//                plan duration; if already expired, today + duration.
+//   'from_today' new expiry = today (IST) + plan duration.
+//   'till_date'  new expiry = renewUntil (validated, must extend).
+//   'none'       membership date unchanged.
+// Legacy: renew:true = from_end, renew:false = none, renewUntil alone =
+// till_date, renew omitted = collect auto-renew (from_end when it fires).
 //
 // - Idempotent: same key (per tenant) returns the original payment, no
 //   double-record / double-renew / double discount usage.
@@ -97,6 +108,21 @@ export const createPayment = asyncHandler(async (req, res) => {
     renewUntil,
     discountCode,
   } = body;
+  // Normalise extend mode (accept extendMode or extendFrom + aliases).
+  const EXTEND_ALIASES = {
+    from_end: 'from_end', end: 'from_end', auto: 'from_end',
+    from_today: 'from_today', today: 'from_today',
+    till_date: 'till_date', custom: 'till_date', till: 'till_date',
+    none: 'none', no_extend: 'none',
+  };
+  const rawExtendMode = body.extendMode ?? body.extendFrom;
+  let extendMode = null;
+  if (rawExtendMode !== undefined && rawExtendMode !== null && rawExtendMode !== '') {
+    extendMode = EXTEND_ALIASES[String(rawExtendMode).trim().toLowerCase()] || null;
+    if (!extendMode) {
+      throw new ApiError(400, 'extendMode must be one of: from_end, from_today, till_date, none');
+    }
+  }
 
   if (!studentId || typeof studentId !== 'string') throw new ApiError(400, 'Student is required');
   const amount = requireFiniteNumber(body.amount, 'Amount', { min: 0, max: 10000000 });
@@ -123,7 +149,14 @@ export const createPayment = asyncHandler(async (req, res) => {
     throw new ApiError(400, `renewPlan must be one of: ${Object.keys(PLAN_MONTHS).join(', ')}`);
   }
   const restart = restartDate ? requireValidDate(restartDate, 'restart date') : null;
-  const renewUntilDate = renewUntil ? requireValidDate(renewUntil, 'renew until date') : null;
+  // renewUntil is a business (IST) date: date-only input = that IST day.
+  const parsedRenewUntil = renewUntil ? parseBusinessDateInput(renewUntil) : null;
+  if (renewUntil && !parsedRenewUntil) throw new ApiError(400, 'Invalid renew until date');
+  const renewUntilDate = parsedRenewUntil ? parsedRenewUntil.date : null;
+  if (extendMode === 'till_date' && !renewUntilDate) {
+    throw new ApiError(400, 'Pick the date membership should be valid till');
+  }
+  if (!extendMode && renewUntilDate) extendMode = 'till_date';
 
   const rawKey = req.headers['idempotency-key'] || body.idempotencyKey || body.clientRequestId || '';
   const idempotencyKey = typeof rawKey === 'string' ? rawKey.trim().slice(0, 128) : '';
@@ -176,9 +209,26 @@ export const createPayment = asyncHandler(async (req, res) => {
   const renewalFee = (Number(student.monthlyFee) || 0) * planMonths;
   const daysLeft = remainingDays(student.subscriptionEnd);
   const expired = daysLeft !== null && daysLeft < 0;
+  const previousSubscriptionEnd = student.subscriptionEnd || null;
+  // Till-date must actually extend: after current expiry when still
+  // valid, otherwise after today. Guards against accidentally
+  // shortening a membership by picking an earlier date.
+  if (extendMode === 'till_date') {
+    const floor = !expired && previousSubscriptionEnd
+      ? businessDateString(previousSubscriptionEnd)
+      : todayString();
+    if (parsedRenewUntil.dateString <= floor) {
+      throw new ApiError(400, expired || !previousSubscriptionEnd
+        ? 'Renewed-till date must be after today'
+        : 'Renewed-till date must be after the current expiry');
+    }
+  }
   let shouldRenew = Boolean(renew);
   let autoRenewed = false;
-  if (renew === undefined && student.status === 'active' && renewalFee > 0) {
+  if (extendMode) {
+    // Explicit user choice in Record fee: honour it as-is.
+    shouldRenew = extendMode !== 'none';
+  } else if (renew === undefined && student.status === 'active' && renewalFee > 0) {
     const settings = await getSettings(req.tenantId);
     const leadDays = Number(settings.reminderLeadDays) || 7;
     const coversFee = amount + discountAmount >= renewalFee - 1;
@@ -234,25 +284,30 @@ export const createPayment = asyncHandler(async (req, res) => {
     });
 
     if (shouldRenew) {
-      if (renewUntilDate) {
+      const mode = extendMode || 'from_end';
+      if (mode === 'till_date' && renewUntilDate) {
         student.subscriptionEnd = renewUntilDate;
-      } else if (restart) {
+      } else if (restart && !extendMode) {
         student.subscriptionStart = restart;
         student.subscriptionEnd = addMonths(restart, planMonths, istParts(restart).day);
+      } else if (mode === 'from_today') {
+        // Today (IST) + plan duration, regardless of current expiry.
+        const t = parseDateString(todayString());
+        const base = istToDate(t.year, t.month, t.day, 12);
+        student.subscriptionEnd = addMonths(base, planMonths, t.day);
       } else {
-        // Extend from current end when still valid (early renewal keeps
-        // paid days), from today when expired. Anchored to joining day.
+        // From end date: current expiry + plan duration when still
+        // valid (early renewal keeps paid days, e.g. expiry 15 Jan +
+        // 1 month = 15 Feb); today + duration when already expired.
         const wasExpired = !student.subscriptionEnd || isExpired(student.subscriptionEnd);
-        const base = wasExpired ? new Date() : new Date(student.subscriptionEnd);
-        // Expired: full plan duration from today (anchoring to the old
-        // joining day would grant less than the paid duration).
-        // Early renewal: extend from current end, anchored to joining day.
-        const anchorDay = wasExpired
-          ? istParts(base).day
-          : student.subscriptionStart
-            ? istParts(student.subscriptionStart).day
-            : undefined;
-        student.subscriptionEnd = addMonths(base, planMonths, anchorDay);
+        if (wasExpired) {
+          const t = parseDateString(todayString());
+          const base = istToDate(t.year, t.month, t.day, 12);
+          student.subscriptionEnd = addMonths(base, planMonths, t.day);
+        } else {
+          const base = new Date(student.subscriptionEnd);
+          student.subscriptionEnd = addMonths(base, planMonths, istParts(base).day);
+        }
       }
       student.plan = plan;
       student.status = 'active';
@@ -281,6 +336,9 @@ export const createPayment = asyncHandler(async (req, res) => {
     description: `Recorded payment of ₹${amount} (${payment.method}) for member ${student.name}${shouldRenew ? ' (Renewed)' : ''}`,
     changes: {
       amount, method: payment.method, renewed: shouldRenew, autoRenewed,
+      extendMode: extendMode || (shouldRenew ? 'from_end' : 'none'),
+      studentId: String(student._id),
+      previousSubscriptionEnd,
       member: student.name, discountCode: discount?.code || '', discountAmount,
       subscriptionEnd: student.subscriptionEnd,
     },
@@ -290,6 +348,8 @@ export const createPayment = asyncHandler(async (req, res) => {
   res.status(201).json({
     ...payment.toObject(),
     autoRenewed,
+    extendMode: extendMode || (shouldRenew ? 'from_end' : 'none'),
+    previousSubscriptionEnd,
     subscriptionEnd: student.subscriptionEnd,
   });
 });

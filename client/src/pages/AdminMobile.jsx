@@ -14,6 +14,7 @@ import { useSettings } from '../context/SettingsContext.jsx';
 import { MAIN_ORIGIN } from '../lib/host.js';
 import { PLAN_LABELS, PLAN_OPTIONS } from '../lib/constants.js';
 import { money as moneyFmt, moneyShort, initials, symbolFor } from '../lib/format.js';
+import MemberHistory from '../components/students/MemberHistory.jsx';
 import './AdminMobile.css';
 
 /* Prototype icon set, verbatim paths (24x24, stroke 1.9). */
@@ -448,6 +449,17 @@ export default function AdminMobile() {
   useEffect(() => { try { localStorage.setItem('feasy-admin-theme', theme); } catch { /* private mode */ } }, [theme]);
   const [sub, setSub] = useState(() => parseAdminHash().sub);
   const [sheet, setSheet] = useState(null);
+  const [memberHistory, setMemberHistory] = useState({ id: '', data: null, loading: false, error: '' });
+  useEffect(() => {
+    if (sheet?.kind !== 'member' || !sheet.student?._id) return undefined;
+    const id = String(sheet.student._id);
+    let live = true;
+    setMemberHistory({ id, data: null, loading: true, error: '' });
+    StudentsAPI.history(id)
+      .then((data) => { if (live) setMemberHistory({ id, data, loading: false, error: '' }); })
+      .catch((e) => { if (live) setMemberHistory({ id, data: null, loading: false, error: errMsg(e, 'History could not load') }); });
+    return () => { live = false; };
+  }, [sheet?.kind, sheet?.student?._id]);
   const sheetLockedRef = useRef(false);
   const sheetRef = useRef(null);
   const sheetDragRef = useRef(null);
@@ -737,7 +749,7 @@ export default function AdminMobile() {
 
   /* ---------- record fee sheet (busy-locked, idempotent) ---------- */
   const [collect, setCollect] = useState({
-    q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '', paidDate: '', extendMode: 'auto', renewUntil: '',
+    q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '', paidDate: '', extendMode: 'from_end', renewUntil: '',
   });
   const collectBusyRef = useRef(false);
   const [collectServerResults, setCollectServerResults] = useState(null);
@@ -750,12 +762,23 @@ export default function AdminMobile() {
       q: '', selId: student?._id || '', selStudent: student || null,
       amount: student ? (dueFor(student) || student.monthlyFee || '') : '',
       method: 'upi', busy: false, idemKey: newIdempotencyKey(),
-      paidDate: todayStr(), extendMode: 'auto', renewUntil: '',
+      paidDate: todayStr(), extendMode: 'from_end', renewUntil: '',
     });
     setSheet({ kind: 'collect' });
   };
   const collectSel = collect.selStudent
     || students.find((st) => String(st._id) === String(collect.selId)) || null;
+  /* Extend preview — mirrors server computation exactly (IST calendar):
+     from_end = current expiry + plan duration (today + duration if
+     expired), from_today = today + duration, till_date = picked date. */
+  const collectPlanMonths = PLAN_MONTHS[collectSel?.plan] || 1;
+  const collectCurExpiry = collectSel?.subscriptionEnd ? istDateStr(collectSel.subscriptionEnd) : '';
+  const collectNewExpiry = !collectSel ? ''
+    : collect.extendMode === 'none' ? collectCurExpiry
+    : collect.extendMode === 'till_date' ? (collect.renewUntil || '')
+    : collect.extendMode === 'from_today' ? addMonthsToDateStr(todayStr(), collectPlanMonths)
+    : addMonthsToDateStr(collectCurExpiry >= todayStr() ? collectCurExpiry : todayStr(), collectPlanMonths);
+  const fmtDateStr = (ds) => (ds ? fmtD(`${ds}T12:00:00Z`) : '—');
   /* Server search so an exact member is never hidden by a local cap. */
   useEffect(() => {
     const q = collect.q.trim();
@@ -787,6 +810,11 @@ export default function AdminMobile() {
     const amount = Number(String(collect.amount).replace(/[^\d.]/g, ''));
     if (!amount || amount <= 0) { toastErr('Enter the fee amount'); return; }
     if ((collect.paidDate || todayStr()) > todayStr()) { toastErr('Payment date cannot be in the future'); return; }
+    if (collect.extendMode === 'till_date') {
+      const floor = collectCurExpiry >= todayStr() ? collectCurExpiry : todayStr();
+      if (!collect.renewUntil) { toastErr('Pick the date membership should be valid till'); return; }
+      if (collect.renewUntil <= floor) { toastErr('Renewed-till date must be after the current expiry'); return; }
+    }
     collectBusyRef.current = true;
     sheetLockedRef.current = true;
     setCollect((c) => ({ ...c, busy: true }));
@@ -796,9 +824,10 @@ export default function AdminMobile() {
       await api.post('/payments', {
         student: collectSel._id, amount, method: collect.method,
         forMonth: (collect.paidDate || todayStr()).slice(0, 7), paidAt: collect.paidDate || todayStr(),
-        ...(collect.extendMode === 'none' ? { renew: false } : {}),
-        ...(collect.extendMode === 'custom' && collect.renewUntil
-          ? { renew: true, renewUntil: collect.renewUntil } : {}),
+        extendMode: collect.extendMode,
+        renew: collect.extendMode !== 'none',
+        ...(collect.extendMode === 'till_date' && collect.renewUntil
+          ? { renewUntil: collect.renewUntil } : {}),
         originalAmount: collectSel.monthlyFee || amount,
         idempotencyKey: collect.idemKey,
       }, { headers: { 'Idempotency-Key': collect.idemKey } });
@@ -2704,7 +2733,16 @@ export default function AdminMobile() {
             <div className="kv"><span>Member app PIN</span><b>{s.memberPinSetAt ? 'Set' : 'Not set / unknown'}</b></div>
             <div className="kv"><span>Remembered phones</span><b>{devices ? `${devices} phone${devices === 1 ? '' : 's'}` : '—'}</b></div>
           </div>
-          <div className="btnrow">
+          {memberHistory.loading && String(memberHistory.id) === String(s._id) && (
+            <p className="small muted" style={{ marginTop: 14 }}>Loading history & graphs…</p>
+          )}
+          {memberHistory.error && String(memberHistory.id) === String(s._id) && (
+            <p className="small muted" style={{ marginTop: 14 }}>{memberHistory.error}</p>
+          )}
+          {memberHistory.data && String(memberHistory.id) === String(s._id) && (
+            <MemberHistory history={memberHistory.data} money={money} />
+          )}
+          <div className="btnrow" style={{ marginTop: 16 }}>
             {canCollect && <button type="button" className="btn" onClick={() => openCollect(s)}>Collect fee</button>}
             {normalizePhoneQuery(s.parentPhone).length === 10 ? (
               <a className="btn ghost" style={{ display: 'grid', placeItems: 'center' }}
@@ -2832,27 +2870,35 @@ export default function AdminMobile() {
               value={collect.paidDate || ''} max={todayStr()}
               onChange={(e) => setCollect((c) => ({ ...c, paidDate: e.target.value, idemKey: newIdempotencyKey() }))} /></div>
           <span className="small muted" style={{ fontWeight: 600 }}>Extend membership</span>
-          <div className="methods">
-            {[['auto', 'Auto extend'], ['custom', 'Till date'], ['none', 'No extend']].map(([value, label]) => (
+          <div className="methods" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+            {[['from_end', 'From end date'], ['from_today', 'From today'], ['till_date', 'Till date'], ['none', 'No extend']].map(([value, label]) => (
               <button key={value} type="button" disabled={collect.busy || !collectSel}
                 className={`method${collect.extendMode === value ? ' on' : ''}`}
                 onClick={() => setCollect((c) => ({ ...c, extendMode: value, idemKey: newIdempotencyKey(),
-                  renewUntil: c.renewUntil || (collectSel?.subscriptionEnd ? String(collectSel.subscriptionEnd).slice(0, 10) : todayStr()) }))}>{label}</button>
+                  renewUntil: value === 'till_date' && (!c.renewUntil || c.renewUntil <= (collectCurExpiry >= todayStr() ? collectCurExpiry : todayStr()))
+                    ? collectNewExpiry || addMonthsToDateStr(todayStr(), collectPlanMonths)
+                    : c.renewUntil }))}>{label}</button>
             ))}
           </div>
-          {collectSel && (
-            <span className="small muted" style={{ display: 'block', margin: '2px 2px 12px' }}>
-              Current expiry: <b>{fmtD(collectSel.subscriptionEnd)}</b>
-              {collect.extendMode === 'auto' ? ' · Auto: extends by plan duration when full fee paid near/after expiry.'
-                : collect.extendMode === 'none' ? ' · Membership date will not change.'
-                : ' · Membership will be valid till the date you select below.'}
-            </span>
-          )}
-          {collect.extendMode === 'custom' && (
+          {collect.extendMode === 'till_date' && (
             <div className="field"><label htmlFor="collect-until">Renewed till (membership valid till)</label>
               <input id="collect-until" type="date" className="input" disabled={collect.busy}
                 value={collect.renewUntil || ''}
                 onChange={(e) => setCollect((c) => ({ ...c, renewUntil: e.target.value, idemKey: newIdempotencyKey() }))} /></div>
+          )}
+          {collectSel && (
+            <span className="small muted" style={{ display: 'block', margin: '2px 2px 12px' }}>
+              {collect.extendMode === 'from_end'
+                ? 'Recommended: adds the plan duration to the current end date, so paid days are never lost.'
+                : collect.extendMode === 'from_today'
+                  ? 'Adds the plan duration from today, ignoring the current end date.'
+                  : collect.extendMode === 'none'
+                    ? 'Membership date will not change.'
+                    : 'Membership will be valid till the date you select above.'}
+              <br />
+              Current expiry <b>{fmtDateStr(collectCurExpiry)}</b>
+              {' → '}New expiry <b>{fmtDateStr(collectNewExpiry)}</b>
+            </span>
           )}
           <span className="small muted" style={{ fontWeight: 600 }}>Payment method</span>
           <div className="methods">
