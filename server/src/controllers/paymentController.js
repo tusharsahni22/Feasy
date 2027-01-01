@@ -4,7 +4,7 @@ import DiscountCode from '../models/DiscountCode.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { addMonths, planToMonths, isExpired, remainingDays, PLAN_MONTHS } from '../utils/subscription.js';
-import { istParts, monthKey } from '../utils/dates.js';
+import { istParts, monthKey, parseBusinessDateInput, businessDayRange, todayString } from '../utils/dates.js';
 import { logAudit } from '../services/auditService.js';
 import { getSettings } from '../services/settingsService.js';
 import { clampLimit, requireFiniteNumber, optionalFiniteNumber, requireValidDate } from '../utils/validate.js';
@@ -23,8 +23,10 @@ export const listPayments = asyncHandler(async (req, res) => {
   }
   if (from || to) {
     filter.paidAt = {};
-    if (from) filter.paidAt.$gte = requireValidDate(from, 'from date');
-    if (to) filter.paidAt.$lte = requireValidDate(to, 'to date');
+    // Date-only bounds mean whole IST days (a bare 'YYYY-MM-DD' parsed as
+    // UTC midnight would drop that IST day's payments from the range).
+    if (from) filter.paidAt.$gte = businessDayRange(from)?.start || requireValidDate(from, 'from date');
+    if (to) filter.paidAt.$lte = businessDayRange(to)?.end || requireValidDate(to, 'to date');
   }
 
   const payments = await Payment.find(filter)
@@ -105,7 +107,15 @@ export const createPayment = asyncHandler(async (req, res) => {
   if (note !== undefined && (typeof note !== 'string' || note.length > 500)) {
     throw new ApiError(400, 'note must be text of 500 characters or less');
   }
-  const when = paidAt ? requireValidDate(paidAt, 'payment date') : new Date();
+  // A payment cannot be dated in the future: a future paidAt lands in the
+  // month collection but never in 'Collected today' (prod 1 Jan 2027:
+  // paidAt 15 Jan, created 1 Jan). Date-only input = that IST day.
+  const parsedPaidAt = paidAt ? parseBusinessDateInput(paidAt) : null;
+  if (paidAt && !parsedPaidAt) throw new ApiError(400, 'Invalid payment date');
+  if (parsedPaidAt && parsedPaidAt.dateString > todayString()) {
+    throw new ApiError(400, 'Payment date cannot be in the future');
+  }
+  const when = parsedPaidAt ? parsedPaidAt.date : new Date();
   if (forMonth !== undefined && forMonth !== '' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(forMonth))) {
     throw new ApiError(400, 'forMonth must be YYYY-MM');
   }

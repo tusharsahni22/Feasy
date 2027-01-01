@@ -7,7 +7,7 @@ import Field from '../ui/Field.jsx';
 import { PaymentsAPI, DiscountsAPI } from '../../api/endpoints.js';
 import { PAYMENT_METHODS, PLAN_OPTIONS, PLAN_MONTHS } from '../../lib/constants.js';
 import { useSettings } from '../../context/SettingsContext.jsx';
-import { toDateInput, formatDate, istMonthKey } from '../../lib/format.js';
+import { toDateInput, formatDate, istMonthKey, istToday } from '../../lib/format.js';
 
 /* UTC month-add so the renewal preview matches the IST date on any device. */
 function addMonths(date, n, anchorDay) {
@@ -87,6 +87,10 @@ export default function PaymentModal({ student, onClose, onSaved }) {
   }, [student, renewPlan, useRestartDate, restartDate]);
 
   async function submit() {
+    if (!paidAt || paidAt > istToday()) {
+      toast.error('Payment date cannot be in the future');
+      return;
+    }
     if (amount === '' || Number(amount) < 0) {
       toast.error('Enter a valid amount');
       return;
@@ -211,6 +215,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
             type="date"
             className="input"
             value={paidAt}
+            max={istToday()}
             onChange={(e) => setPaidAt(e.target.value)}
           />
         </Field>

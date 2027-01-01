@@ -59,6 +59,32 @@ export function parseDateString(str) {
   return { year, month, day };
 }
 
+/**
+ * Parse a payment/business date input. A date-only 'YYYY-MM-DD' means that
+ * IST calendar day (stored at IST noon so IST date/month bucketing is exact
+ * on any host); a full datetime keeps its instant. Returns
+ * { date, dateString } or null when invalid.
+ */
+export function parseBusinessDateInput(value) {
+  const str = typeof value === 'string' ? value.trim() : '';
+  const parts = parseDateString(str);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str) && !parts) return null; // e.g. 2027-02-30
+  if (parts) {
+    return { date: istToDate(parts.year, parts.month, parts.day, 12), dateString: str };
+  }
+  const d = value instanceof Date ? value : new Date(value);
+  if (value === undefined || value === null || value === '' || Number.isNaN(d.getTime())) return null;
+  return { date: d, dateString: businessDateString(d) };
+}
+
+/** Start/end instants for one IST 'YYYY-MM-DD' day, or null when invalid. */
+export function businessDayRange(dateStr) {
+  const parts = parseDateString(dateStr);
+  if (!parts) return null;
+  const start = istToDate(parts.year, parts.month, parts.day);
+  return { start, end: new Date(start.getTime() + 86400000 - 1) };
+}
+
 /** Add whole days to a 'YYYY-MM-DD' string, returning a new date string. */
 export function addDaysToDateString(dateStr, days) {
   const p = parseDateString(dateStr);

@@ -786,6 +786,7 @@ export default function AdminMobile() {
     if (!collectSel) { toastErr('Search and select a member first'); return; }
     const amount = Number(String(collect.amount).replace(/[^\d.]/g, ''));
     if (!amount || amount <= 0) { toastErr('Enter the fee amount'); return; }
+    if ((collect.paidDate || todayStr()) > todayStr()) { toastErr('Payment date cannot be in the future'); return; }
     collectBusyRef.current = true;
     sheetLockedRef.current = true;
     setCollect((c) => ({ ...c, busy: true }));
