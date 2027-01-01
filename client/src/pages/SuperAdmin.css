@@ -415,3 +415,6 @@
 /* Login audit: no outer box — full-viewport ambient, centred card only */
 .sapp .sa-frame.sa-login-frame{border:0;box-shadow:none;background:transparent}
 .sapp .sa-loginwrap{border:0;box-shadow:none;background:transparent}
+
+.sapp .sa-display{overflow-wrap:anywhere}
+.sapp .sa-topbar .sa-tt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -1511,7 +1511,7 @@ export default function AdminMobile() {
     const head = (
       <div className="head">
         <div className="avatar">{initials(user?.name || 'A')}</div>
-        <div className="grow"><h2>{greeting}, {firstName}</h2><div className="gym">{gymName} · {roleLabel}</div></div>
+        <div className="grow head-greet"><h2><span>{greeting},</span><span>{user?.name || firstName}</span></h2><div className="gym" title={`${gymName} · ${roleLabel}${tenant?.plan ? ` · ${cap(tenant.plan)} plan` : ''}`}>{gymName} · {roleLabel}{tenant?.plan ? ` · ${cap(tenant.plan)} plan` : ''}</div></div>
         <button type="button" className="iconbtn" onClick={() => openSub('gatepass')} aria-label="My Gate Pass" title="My Gate Pass">
           <Ic n="qr" />
         </button>

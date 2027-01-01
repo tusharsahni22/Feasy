@@ -421,7 +421,7 @@
 .aapp .studentrow b,.aapp .selectedcard b,.aapp .actionrow b,.aapp .tile b{
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aapp .studentrow span,.aapp .selectedcard span,.aapp .actionrow span{overflow-wrap:anywhere}
-.aapp .head h2,.aapp .head .gym{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aapp .head .gym{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aapp .head>div{min-width:0}
 .aapp .kv b{min-width:0;overflow-wrap:anywhere}
 .aapp .kv span{flex:none}
@@ -846,3 +846,13 @@
 @media(min-width:700px) and (max-height:720px){
   .aapp.aapp-login .screen.login-screen>form.login{padding:22px 28px 18px}
 }
+
+/* Home header greeting: two lines, never truncated */
+.aapp .head{gap:10px}
+.aapp .head .avatar{width:44px;height:44px;border-radius:15px;font-size:15px}
+.aapp .head .iconbtn{width:44px;height:44px;border-radius:14px}
+.aapp .head-greet{min-width:0}
+.aapp .head-greet h2{font-size:18px;line-height:1.22;letter-spacing:-.02em}
+.aapp .head-greet h2 span{display:block;overflow-wrap:anywhere}
+.aapp .head-greet .gym{font-size:12.5px;margin-top:3px}
+@media(max-width:380px){.aapp .head{gap:8px}.aapp .head-greet h2{font-size:17px}}
