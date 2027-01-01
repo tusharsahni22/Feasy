@@ -14,16 +14,17 @@ function MoneyTip({ active, payload, label, money }) {
   return (
     <div
       style={{
-        background: '#1c2540',
-        border: '1px solid #26304a',
+        background: 'var(--bg-elevated)',
+        color: 'var(--text)',
+        border: '1px solid var(--border)',
         borderRadius: 10,
         padding: '8px 12px',
         fontSize: 13,
-        boxShadow: '0 12px 28px -14px rgba(0,0,0,0.8)',
+        boxShadow: '0 12px 28px -14px rgba(0,0,0,0.25)',
       }}
     >
-      <div style={{ color: '#9aa6c2', marginBottom: 2 }}>{label}</div>
-      <div style={{ fontWeight: 700, fontFamily: 'Space Grotesk, sans-serif' }}>
+      <div style={{ color: 'var(--text-dim)', marginBottom: 2 }}>{label}</div>
+      <div style={{ fontWeight: 700 }}>
         {money(payload[0].value)}
       </div>
     </div>
@@ -38,14 +39,14 @@ export default function CollectionTrend({ data = [] }) {
         <AreaChart data={data} margin={{ top: 12, right: 10, left: -6, bottom: 0 }}>
           <defs>
             <linearGradient id="gCollect" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#f6a93b" stopOpacity={0.45} />
-              <stop offset="100%" stopColor="#f6a93b" stopOpacity={0} />
+              <stop offset="0%" stopColor="#6d7cff" stopOpacity={0.45} />
+              <stop offset="100%" stopColor="#6d7cff" stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid stroke="#26304a" strokeDasharray="3 3" vertical={false} />
+          <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
           <XAxis
             dataKey="label"
-            stroke="#6b7896"
+            stroke="var(--text-faint)"
             tickLine={false}
             axisLine={false}
             fontSize={12}
@@ -53,20 +54,20 @@ export default function CollectionTrend({ data = [] }) {
           />
           <YAxis
             tickFormatter={(v) => moneyShort(v)}
-            stroke="#6b7896"
+            stroke="var(--text-faint)"
             tickLine={false}
             axisLine={false}
             fontSize={12}
             width={54}
           />
-          <Tooltip content={<MoneyTip money={money} />} cursor={{ stroke: '#f6a93b', strokeOpacity: 0.35 }} />
+          <Tooltip content={<MoneyTip money={money} />} cursor={{ stroke: '#6d7cff', strokeOpacity: 0.35 }} />
           <Area
             type="monotone"
             dataKey="total"
-            stroke="#f6a93b"
+            stroke="#6d7cff"
             strokeWidth={2.5}
             fill="url(#gCollect)"
-            dot={{ r: 3, fill: '#f6a93b', strokeWidth: 0 }}
+            dot={{ r: 3, fill: '#6d7cff', strokeWidth: 0 }}
             activeDot={{ r: 5 }}
           />
         </AreaChart>

@@ -127,7 +127,7 @@ export default function Discounts() {
                   <tr key={c._id}>
                     <td className="cell-main">
                       <div className="hstack" style={{ gap: 8 }}>
-                        <Tag size={16} color="var(--saffron)" />
+                        <Tag size={16} color="#fbbf24" />
                         <strong style={{ fontFamily: 'monospace', fontSize: 15, letterSpacing: '0.5px' }}>
                           {c.code}
                         </strong>

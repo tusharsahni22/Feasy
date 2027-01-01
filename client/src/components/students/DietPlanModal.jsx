@@ -189,7 +189,7 @@ export default function DietPlanModal({ student, onClose, onUpdated }) {
             icon={Send}
             onClick={() => handleSend('whatsapp')}
             disabled={saving || sending}
-            style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', border: 'none' }}
+            style={{ background: 'linear-gradient(135deg, #2dd4bf 0%, #34d399 100%)', color: '#fff', border: 'none' }}
           >
             {sending ? 'Sending...' : 'Save & Send to WhatsApp'}
           </Button>
@@ -260,8 +260,8 @@ export default function DietPlanModal({ student, onClose, onUpdated }) {
                     <span
                       style={{
                         fontSize: 11,
-                        background: 'rgba(245, 158, 11, 0.15)',
-                        color: 'var(--saffron)',
+                        background: 'rgba(251,191,36, 0.15)',
+                        color: '#fbbf24',
                         padding: '2px 8px',
                         borderRadius: 12,
                         fontWeight: 700,
@@ -334,7 +334,7 @@ export default function DietPlanModal({ student, onClose, onUpdated }) {
                 padding: 12,
               }}
             >
-              <div className="hstack" style={{ gap: 6, marginBottom: 6, color: '#f59e0b', fontSize: 13, fontWeight: 600 }}>
+              <div className="hstack" style={{ gap: 6, marginBottom: 6, color: '#fbbf24', fontSize: 13, fontWeight: 600 }}>
                 <Coffee size={15} /> 1. Breakfast (Morning)
               </div>
               <input
@@ -372,7 +372,7 @@ export default function DietPlanModal({ student, onClose, onUpdated }) {
                 padding: 12,
               }}
             >
-              <div className="hstack" style={{ gap: 6, marginBottom: 6, color: '#10b981', fontSize: 13, fontWeight: 600 }}>
+              <div className="hstack" style={{ gap: 6, marginBottom: 6, color: '#2dd4bf', fontSize: 13, fontWeight: 600 }}>
                 <Utensils size={15} /> 3. Lunch (Afternoon)
               </div>
               <input
@@ -410,7 +410,7 @@ export default function DietPlanModal({ student, onClose, onUpdated }) {
                 padding: 12,
               }}
             >
-              <div className="hstack" style={{ gap: 6, marginBottom: 6, color: '#ec4899', fontSize: 13, fontWeight: 600 }}>
+              <div className="hstack" style={{ gap: 6, marginBottom: 6, color: '#fb7185', fontSize: 13, fontWeight: 600 }}>
                 <Moon size={15} /> 5. Dinner (Night)
               </div>
               <input
@@ -445,7 +445,7 @@ export default function DietPlanModal({ student, onClose, onUpdated }) {
           </Field>
         )}
 
-        <div style={{ fontSize: 12, color: 'var(--text-dim)', background: 'rgba(16, 185, 129, 0.08)', padding: '10px 14px', borderRadius: 8 }}>
+        <div style={{ fontSize: 12, color: 'var(--text-dim)', background: 'rgba(45,212,191, 0.08)', padding: '10px 14px', borderRadius: 8 }}>
           <strong>1-Click WhatsApp Dispatch:</strong> Clicking &quot;Save &amp; Send to WhatsApp&quot; will format the diet breakdown and deliver it directly to <strong>{student.name} ({student.parentPhone})</strong>.
         </div>
       </div>

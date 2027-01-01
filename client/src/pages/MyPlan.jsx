@@ -83,7 +83,7 @@ export default function MyPlan() {
               const source = p.featureSources?.[key];
               return (
                 <div key={key} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', opacity: on ? 1 : 0.65 }}>
-                  {on ? <Check size={16} color="var(--emerald)" /> : <Lock size={15} color="var(--text-faint)" />}
+                  {on ? <Check size={16} color="#34d399" /> : <Lock size={15} color="var(--text-faint)" />}
                   <span>
                     {FEATURE_META[key][0]}
                     <span style={{ display: 'block', fontSize: 12, color: 'var(--text-faint)' }}>
@@ -120,7 +120,7 @@ export default function MyPlan() {
             const msg = `Hi, I want to ${isUp ? 'upgrade' : 'change'} ${p.workspace?.name || 'my workspace'} from ${p.planName} to ${pl.name} (${billing}) plan.`;
             return (
               <div key={pl.id} style={{
-                border: `1px solid ${isCur ? 'var(--saffron)' : 'var(--border)'}`,
+                border: `1px solid ${isCur ? '#6d7cff' : 'var(--border)'}`,
                 borderRadius: 14, padding: 16,
               }}>
                 <div style={{ fontWeight: 800 }}>{pl.name}</div>

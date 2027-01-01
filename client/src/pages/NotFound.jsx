@@ -7,10 +7,10 @@ export default function NotFound() {
     <div className="empty" style={{ paddingTop: 72 }}>
       <div
         style={{
-          fontFamily: 'var(--font-display)',
+          fontFamily: 'inherit',
           fontSize: 68,
           fontWeight: 700,
-          color: 'var(--saffron)',
+          color: '#6d7cff',
           lineHeight: 1,
         }}
       >

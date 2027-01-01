@@ -1,6 +1,6 @@
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 
-const COLORS = { active: '#34d39a', expiring: '#f6a93b', expired: '#ff6b6b' };
+const COLORS = { active: '#34d399', expiring: '#fbbf24', expired: '#fb7185' };
 
 function DonutTip({ active, payload }) {
   if (!active || !payload?.length) return null;
@@ -8,14 +8,15 @@ function DonutTip({ active, payload }) {
   return (
     <div
       style={{
-        background: '#1c2540',
-        border: '1px solid #26304a',
+        background: 'var(--bg-elevated)',
+        color: 'var(--text)',
+        border: '1px solid var(--border)',
         borderRadius: 10,
         padding: '8px 12px',
         fontSize: 13,
       }}
     >
-      <span style={{ color: '#9aa6c2' }}>{p.name}: </span>
+      <span style={{ color: 'var(--text-dim)' }}>{p.name}: </span>
       <b>{p.value}</b>
     </div>
   );
@@ -41,7 +42,7 @@ export default function SubscriptionDonut({ data = [] }) {
               stroke="none"
             >
               {data.map((d) => (
-                <Cell key={d.key} fill={COLORS[d.key] || '#9aa6c2'} />
+                <Cell key={d.key} fill={COLORS[d.key] || '#6d7cff'} />
               ))}
             </Pie>
             <Tooltip content={<DonutTip />} />
@@ -57,10 +58,10 @@ export default function SubscriptionDonut({ data = [] }) {
           }}
         >
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 26, fontWeight: 700, fontFamily: 'Space Grotesk, sans-serif' }}>
+            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--text)' }}>
               {total}
             </div>
-            <div style={{ fontSize: 11, color: '#6b7896', letterSpacing: '0.05em' }}>STUDENTS</div>
+            <div style={{ fontSize: 11, color: 'var(--text-faint)', letterSpacing: '0.05em' }}>STUDENTS</div>
           </div>
         </div>
       </div>
@@ -73,11 +74,11 @@ export default function SubscriptionDonut({ data = [] }) {
                 width: 10,
                 height: 10,
                 borderRadius: 3,
-                background: COLORS[d.key] || '#9aa6c2',
+                background: COLORS[d.key] || '#6d7cff',
               }}
             />
             <span style={{ color: 'var(--text-dim)', fontSize: 13.5, flex: 1 }}>{d.name}</span>
-            <span style={{ fontWeight: 700, fontFamily: 'Space Grotesk, sans-serif' }}>{d.value}</span>
+            <span style={{ fontWeight: 700, color: 'var(--text)' }}>{d.value}</span>
           </div>
         ))}
       </div>

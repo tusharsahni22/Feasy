@@ -3,7 +3,7 @@
    member sheet + desktop member detail. Hero is always deep-navy;
    cards use indigo-tinted glass so they read on Linear Dark and
    Apple Light alike. No truncation/overlap at 360-430px. */
-.mh{--mh-accent:#7c6cff;--mh-accent2:#9d6bff;--mh-teal:#2dd4bf;--mh-amber:#f5b544;
+.mh{--mh-accent:#6d7cff;--mh-accent2:#a855f7;--mh-teal:#2dd4bf;--mh-amber:#fbbf24;
   --mh-coral:#fb7185;--mh-cyan:#38bdf8;
   --mh-card:rgba(148,163,255,.07);--mh-card2:rgba(148,163,255,.11);
   --mh-line:rgba(148,163,255,.18);--mh-solid:#0c1428;
@@ -21,7 +21,7 @@
 
 /* Hero */
 .mh-hero{margin-top:16px;padding:16px;border-radius:24px;color:#f4f6ff;
-  background:linear-gradient(150deg,rgba(124,108,255,.20),rgba(23,29,66,.92) 45%,rgba(45,212,191,.14)),
+  background:linear-gradient(150deg,rgba(109,124,255,.20),rgba(23,29,66,.92) 45%,rgba(45,212,191,.14)),
     linear-gradient(150deg,#232a5e,#101736 55%,#0d2b33);
   border:1px solid rgba(148,163,255,.28);box-shadow:0 18px 44px rgba(10,13,40,.35)}
 .mh-hero-top{display:flex;align-items:center;gap:12px}
@@ -65,13 +65,13 @@
    Column fractions give Attendance/Membership the extra room they need. */
 .mh-tabs{position:sticky;top:8px;z-index:5;display:grid;
   grid-template-columns:.95fr 1fr 1.2fr 1.3fr;gap:4px;margin-top:16px;padding:4px;
-  border-radius:16px;background:rgba(13,20,40,.92);border:1px solid var(--mh-line);
+  border-radius:16px;background:var(--solid,rgba(13,20,40,.92));border:1px solid var(--mh-line);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .mh-tab{min-width:0;min-height:40px;padding:8px 2px;border-radius:12px;cursor:pointer;
   font-size:13px;font-weight:600;color:inherit;opacity:.68;background:transparent;
   border:0;white-space:nowrap}
 .mh-tab.on{color:#fff;opacity:1;background:linear-gradient(135deg,var(--mh-accent),var(--mh-accent2));
-  box-shadow:0 6px 18px rgba(124,108,255,.4)}
+  box-shadow:0 6px 18px rgba(109,124,255,.4)}
 
 /* KPI + cards */
 .mh-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px;grid-auto-rows:1fr}
@@ -117,7 +117,7 @@
 .mh-tl-row{display:flex;gap:12px;padding:12px 0}
 .mh-tl-row+.mh-tl-row{border-top:1px solid var(--mh-line)}
 .mh-tl-dot{flex:0 0 auto;width:12px;height:12px;border-radius:50%;margin-top:4px;
-  background:var(--mh-accent);box-shadow:0 0 0 4px rgba(124,108,255,.18)}
+  background:var(--mh-accent);box-shadow:0 0 0 4px rgba(109,124,255,.18)}
 .mh-tl-body{flex:1 1 auto;min-width:0}
 .mh-tl-title{font-size:15px;font-weight:600;overflow-wrap:break-word}
 .mh-tl-sub{margin-top:2px;font-size:13px;opacity:.62;overflow-wrap:break-word}
@@ -137,7 +137,7 @@
 .mh-cal .day{position:relative;aspect-ratio:1;display:grid;place-items:center;border-radius:8px;
   font-size:13px;opacity:.85;background:rgba(148,163,255,.07)}
 .mh-cal .day.empty{background:transparent}
-.mh-cal .day.today{font-weight:700;background:rgba(124,108,255,.25);
+.mh-cal .day.today{font-weight:700;background:rgba(109,124,255,.25);
   box-shadow:inset 0 0 0 1.5px var(--mh-accent)}
 .mh-cal .day.future{opacity:.45}
 .mh-cal .heat{position:absolute;left:50%;bottom:3px;transform:translateX(-50%);
@@ -164,7 +164,7 @@
   text-decoration:none;border:1px solid var(--mh-line);background:var(--mh-card2);color:inherit}
 .mh-actions-in svg{flex:none}
 .mh-actions-in>.primary{background:linear-gradient(135deg,var(--mh-accent),var(--mh-accent2));
-  color:#fff;border-color:transparent;box-shadow:0 8px 22px rgba(124,108,255,.45)}
+  color:#fff;border-color:transparent;box-shadow:0 8px 22px rgba(109,124,255,.45)}
 .mh-actions-in>*:disabled{opacity:.45;cursor:default}
 
 @media(min-width:760px){

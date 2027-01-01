@@ -223,13 +223,13 @@ ${template.tips}`);
           <div style={{ fontSize: 13, color: 'var(--text-dim)' }}>Total Active Members</div>
         </Card>
         <Card>
-          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--emerald)' }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: '#34d399' }}>
             {membersWithDiet.length}
           </div>
           <div style={{ fontSize: 13, color: 'var(--text-dim)' }}>Assigned Diet Plans</div>
         </Card>
         <Card>
-          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--saffron)' }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: '#6d7cff' }}>
             {students.length - membersWithDiet.length}
           </div>
           <div style={{ fontSize: 13, color: 'var(--text-dim)' }}>Pending Diet Assignment</div>
@@ -315,7 +315,7 @@ ${template.tips}`);
                                   href={s.dietPlan.pdfUrl}
                                   target="_blank"
                                   rel="noreferrer"
-                                  style={{ color: 'var(--sky)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                  style={{ color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: 3 }}
                                 >
                                   PDF attachment <ExternalLink size={10} />
                                 </a>
@@ -416,7 +416,7 @@ ${template.tips}`);
                 icon={Sparkles}
                 onClick={handleBatchAssignTemplate}
                 disabled={assigningBatch}
-                style={{ background: 'linear-gradient(135deg, var(--saffron) 0%, #d97706 100%)', color: '#111827', border: 'none' }}
+                style={{ background: 'linear-gradient(135deg, #6d7cff 0%, #a855f7 100%)', color: '#fff', border: 'none' }}
               >
                 {assigningBatch ? 'Assigning Online?' : 'Confirm & Assign Now'}
               </Button>
@@ -435,15 +435,15 @@ ${template.tips}`);
                     key={t.id}
                     onClick={() => setBatchTemplateId(t.id)}
                     style={{
-                      background: batchTemplateId === t.id ? 'var(--saffron-soft)' : 'var(--bg-elevated)',
-                      border: `1px solid ${batchTemplateId === t.id ? 'var(--saffron)' : 'var(--border)'}`,
+                      background: batchTemplateId === t.id ? 'rgba(109,124,255,0.12)' : 'var(--bg-elevated)',
+                      border: `1px solid ${batchTemplateId === t.id ? '#6d7cff' : 'var(--border)'}`,
                       borderRadius: 10,
                       padding: 12,
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    <div style={{ fontWeight: 700, fontSize: 14, color: batchTemplateId === t.id ? 'var(--saffron-strong)' : 'var(--text-high)' }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: batchTemplateId === t.id ? '#6d7cff' : 'var(--text-high)' }}>
                       {t.name}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2 }}>
@@ -476,7 +476,7 @@ ${template.tips}`);
               </select>
             </Field>
 
-            <div style={{ background: 'rgba(59, 130, 246, 0.08)', padding: '10px 14px', borderRadius: 8, fontSize: 12, color: 'var(--text-dim)' }}>
+            <div style={{ background: 'rgba(56,189,248, 0.08)', padding: '10px 14px', borderRadius: 8, fontSize: 12, color: 'var(--text-dim)' }}>
               ? Members can immediately see their plan in the <strong>Self Check-In Station</strong> and you can send it to their WhatsApp in 1 click!
             </div>
           </div>

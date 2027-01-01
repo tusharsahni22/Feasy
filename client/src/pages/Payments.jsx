@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { IndianRupee, Trash2, Receipt, X } from 'lucide-react';
 import { useApi } from '../hooks/useApi.js';
@@ -67,7 +67,9 @@ export default function Payments() {
   const [tag, setTag] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
   const [picking, setPicking] = useState(false);
+  useEffect(() => { if (searchParams.get('record') === '1') { setPicking(true); const n = new URLSearchParams(searchParams); n.delete('record'); setSearchParams(n, { replace: true }); } }, [searchParams, setSearchParams]);
   const [payFor, setPayFor] = useState(null);
   const [toDelete, setToDelete] = useState(null);
 

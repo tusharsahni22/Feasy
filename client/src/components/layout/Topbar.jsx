@@ -1,90 +1,153 @@
-import { useLocation } from 'react-router-dom';
-import { Menu, LogOut, User as UserIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Menu, Search, Plus, Bell, LogOut } from 'lucide-react';
+import api from '../../api/client.js';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import Button from '../ui/Button.jsx';
+import { lockedFeature } from '../../lib/featureGate.js';
 
 function titleFor(path, labels, orgName) {
   const mSingular = labels.memberSingular || 'Member';
   const mPlural = labels.memberPlural || 'Members';
   const subLabel = labels.subscriptionLabel || 'Subscription';
 
-  if (path === '/') return ['Dashboard', 'Overview & key performance metrics'];
+  if (path === '/') {
+    const today = new Date().toLocaleDateString('en-IN', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata',
+    });
+    return ['Dashboard', `${today} · ${orgName} at a glance`];
+  }
   if (path === '/students/new') return [`Add ${mSingular.toLowerCase()}`, `Register a new ${mSingular.toLowerCase()}`];
   if (path.startsWith('/students/') && path.endsWith('/edit'))
     return [`Edit ${mSingular.toLowerCase()}`, 'Update profile and plan details'];
   if (path.startsWith('/students/')) return [`${mSingular} profile`, `${subLabel}, fee schedule & payment history`];
   if (path === '/students') return [mPlural, `Manage all active and registered ${mPlural.toLowerCase()}`];
-  if (path === '/attendance') return ['Attendance & Access', 'Daily footfall, QR / barcode check-ins & logs'];
-  if (path === '/diet-plans') return ['Diet & Workout Plans', 'Custom nutrition plans, macros and meal builders'];
-  if (path === '/discounts') return ['Discount Coupons', 'Create and manage promotional discount vouchers'];
-  if (path === '/fees') return [labels.plansPageTitle || 'Plans & Add-ons', labels.plansPageSubtitle || 'Base fees and add-ons'];
-  if (path === '/payments') return ['Payments', 'Collection records & transaction ledger'];
+  if (path === '/payments') return ['Payments', `Fees, dues and collections for ${orgName}`];
+  if (path === '/attendance') return ['Attendance', 'QR poster check-in with GPS location check'];
+  if (path === '/enquiries') return ['Enquiries', 'Free-trial and membership enquiries'];
+  if (path === '/notices') return ['Notices', 'Announcements shown in the member app'];
+  if (path === '/diet-plans') return ['Diet Plans', 'Custom nutrition plans, macros and meal builders'];
+  if (path === '/discounts') return ['Discounts', 'Offers and discount codes'];
+  if (path === '/fees') return [labels.plansPageTitle || 'Fees & Plans', labels.plansPageSubtitle || 'Base fees and add-ons'];
   if (path === '/reminders') return ['Reminders', `Send upcoming ${subLabel.toLowerCase()} renewal notifications`];
-  if (path === '/team') return ['Team Management', 'Manage staff accounts and workspace roles'];
-  if (path === '/audit-logs') return ['Activity & Audit Logs', 'Chronological security log of actions'];
-  if (path === '/workspaces') return ['Workspaces & Tenants', 'Platform administration and isolated instances'];
-  if (path === '/settings') return ['Settings', 'Business mode, branding, currency & notifications'];
+  if (path === '/reports') return ['Reports', 'Collection, growth and dues ageing'];
+  if (path === '/team') return ['Team', 'Staff logins for this workspace'];
+  if (path === '/audit-logs') return ['Audit Logs', 'Who changed what'];
+  if (path === '/workspaces') return ['Workspaces', 'Platform administration and isolated instances'];
+  if (path === '/my-plan') return ['My Plan', 'Current plan, usage, available plans and plan-wise features'];
+  if (path === '/settings') return ['Settings', 'Workspace, branding, hours and appearance'];
   return [orgName || 'Workspace', ''];
 }
 
+function initials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || 'F';
+}
+
 export default function Topbar({ onMenu }) {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { settings, labels } = useSettings();
   const { user, tenant, logout } = useAuth();
   const displayName = tenant?.name || settings.instituteName || 'Feasy Workspace';
-  const [title, sub] = titleFor(pathname, labels, displayName);
+  const [title, sub] = titleFor(location.pathname, labels, displayName);
+  const [query, setQuery] = useState('');
+  const [newEnquiries, setNewEnquiries] = useState(0);
+
+  // Keep the box in sync when arriving on /students?q=… from elsewhere.
+  useEffect(() => {
+    if (location.pathname === '/students') {
+      setQuery(new URLSearchParams(location.search).get('q') || '');
+    }
+  }, [location.pathname, location.search]);
+
+  const canEnquiries =
+    ['owner', 'admin', 'staff'].includes(user?.role) || user?.isSuperAdmin;
+  const enquiriesLocked = Boolean(lockedFeature(tenant, user, 'enquiries'));
+
+  // Bell count: new enquiries, only when the API would permit the read
+  // (role + plan feature); any failure just leaves the count at zero.
+  useEffect(() => {
+    if (!canEnquiries || enquiriesLocked) {
+      setNewEnquiries(0);
+      return undefined;
+    }
+    let alive = true;
+    api.get('/enquiries')
+      .then((r) => {
+        if (!alive) return;
+        const list = r.data?.enquiries || [];
+        setNewEnquiries(list.filter((e) => e.status === 'new').length);
+      })
+      .catch(() => { if (alive) setNewEnquiries(0); });
+    return () => { alive = false; };
+  }, [canEnquiries, enquiriesLocked, location.pathname]);
+
+  function submitSearch(e) {
+    e.preventDefault();
+    const q = query.trim();
+    navigate(q ? `/students?q=${encodeURIComponent(q)}` : '/students');
+  }
+
+  const roleLabel = user?.isSuperAdmin
+    ? 'Super admin'
+    : user?.role
+      ? user.role.charAt(0).toUpperCase() + user.role.slice(1)
+      : '';
 
   return (
     <header className="topbar">
-      <button className="hamburger" onClick={onMenu} aria-label="Toggle menu">
+      <button type="button" className="hamburger" onClick={onMenu} aria-label="Toggle menu">
         <Menu size={20} />
       </button>
       <div className="topbar-title-box">
         <h1>{title}</h1>
-        <div className="topbar-sub">{sub}</div>
+        {sub && <p className="topbar-sub">{sub}</p>}
       </div>
-      <div className="topbar-spacer" />
-      <div className="topbar-actions hstack wrap" style={{ gap: 10, alignItems: 'center' }}>
-        <span className="chip topbar-chip">{displayName}</span>
-        {user && (
-          <div
-            className="hstack topbar-user-badge"
-            style={{
-              gap: 8,
-              background: 'var(--surface-2)',
-              padding: '4px 10px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-soft)',
-            }}
-          >
-            <UserIcon size={14} style={{ color: 'var(--saffron)' }} />
-            <span className="topbar-user-name" style={{ fontSize: 13, fontWeight: 600 }}>{user.name}</span>
-            <span
-              className="topbar-user-role"
-              style={{
-                fontSize: 11,
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em',
-                background: 'var(--surface-3)',
-                padding: '2px 6px',
-                borderRadius: 4,
-                color: 'var(--text-dim)',
-              }}
-            >
-              {user.role}
-            </span>
-            <Button
-              variant="subtle"
-              size="sm"
-              icon={LogOut}
-              title="Sign out"
-              onClick={logout}
-              style={{ padding: '2px 6px', height: 'auto', marginLeft: 4 }}
-            />
+      <form className="topbar-search" onSubmit={submitSearch} role="search">
+        <Search size={18} aria-hidden="true" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={`Search ${(labels.memberSingular || 'member').toLowerCase()}`}
+          aria-label={`Search ${labels.memberPlural || 'members'}`}
+        />
+      </form>
+      <button
+        type="button"
+        className="btn btn-primary topbar-record"
+        onClick={() => navigate('/payments?record=1')}
+      >
+        <Plus size={17} /> Record fee
+      </button>
+      <Link
+        to="/enquiries"
+        className="icon-btn"
+        aria-label={newEnquiries ? `Enquiries, ${newEnquiries} new` : 'Enquiries'}
+        title="Enquiries"
+      >
+        <Bell size={20} />
+        {newEnquiries > 0 && <span className="icon-btn-count">{newEnquiries}</span>}
+      </Link>
+      {user && (
+        <div className="who">
+          <div className="avatar topbar-avatar" aria-hidden="true">{initials(user.name)}</div>
+          <div className="who-text">
+            <b>{user.name}</b>
+            {roleLabel && <span>{roleLabel}</span>}
           </div>
-        )}
-      </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={logout}
+            aria-label="Log out"
+            title="Log out"
+          >
+            <LogOut size={19} />
+          </button>
+        </div>
+      )}
     </header>
   );
 }
