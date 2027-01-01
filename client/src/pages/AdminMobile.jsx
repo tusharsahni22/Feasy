@@ -3819,8 +3819,8 @@ export default function AdminMobile() {
 
   if (authLoading) {
     return (
-      <div className="aapp" data-theme={theme}>
-        <section className="screen on"><div className="login">
+      <div className="aapp aapp-login" data-theme={theme}>
+        <section className="screen on login-screen"><div className="login">
           <div className="logo">F</div><h1>Feasy Admin</h1>
           <p className="sub">Loading workspace…</p>
         </div></section>
@@ -3829,7 +3829,7 @@ export default function AdminMobile() {
   }
   if (!isAuthenticated) {
     return (
-      <div className={`aapp${updateWorker ? ' has-updatebar' : ''}`} data-theme={theme}>
+      <div className={`aapp aapp-login${updateWorker ? ' has-updatebar' : ''}`} data-theme={theme}>
         {renderLogin()}
         {updateBar}
         {toastEl}
