@@ -315,7 +315,7 @@ function setupAdminPwa() {
     meta.setAttribute('content', content);
   }
   document.title = 'TIC Admin';
-  for (const [rel, href] of [['icon', '/icons/admin-a6.svg'], ['apple-touch-icon', '/icons/admin-a6.svg']]) {
+  for (const [rel, href] of [['icon', '/icons/admin-a6.svg'], ['apple-touch-icon', '/icons/admin-a6-180.png']]) {
     let link = document.querySelector(`link[rel="${rel}"]`);
     if (!link) { link = document.createElement('link'); link.rel = rel; document.head.appendChild(link); }
     link.type = 'image/svg+xml'; link.href = href;
