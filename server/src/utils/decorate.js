@@ -63,6 +63,8 @@ export function decorateStudent(obj, leadDays = 7, opts = {}) {
     out.paidForPeriod = dues.paidForPeriod;
     out.extendedWithoutFee = Boolean(dues.extendedWithoutFee);
     out.duesDueSoon = Boolean(dues.dueSoon);
+    out.duesOverdueDays = dues.overdueDays ?? null;
+    out.duesOverdueLabel = dues.overdueLabel || '';
   }
 
   if (!isSuperAdmin && role === 'readonly') {

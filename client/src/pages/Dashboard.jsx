@@ -29,6 +29,15 @@ import { initials } from '../lib/format.js';
 import ErrorState from './ErrorState.jsx';
 
 function ExpiringRow({ s }) {
+  const overdueDays = s.duesOverdueDays != null
+    ? Math.max(0, s.duesOverdueDays)
+    : s.nextDue?.daysUntil != null ? Math.max(0, -s.nextDue.daysUntil) : null;
+  const overdueLabel = (s.amountDue || 0) > 0
+    ? s.duesOverdueLabel
+      || (overdueDays == null ? ''
+        : overdueDays === 0 ? 'Due today'
+          : `${overdueDays} ${overdueDays === 1 ? 'day' : 'days'} overdue`)
+    : '';
   return (
     <Link to={`/students/${s._id}`} className="expiry-row" style={{ color: 'inherit' }}>
       <div className="person">
@@ -42,7 +51,10 @@ function ExpiringRow({ s }) {
               : s.classPlan?.name || '—'}</span>
         </div>
       </div>
-      <div style={{ justifySelf: 'end' }}>
+      <div style={{ justifySelf: 'end', display: 'grid', gap: 6, justifyItems: 'end' }}>
+        {overdueLabel && (
+          <span className={`badge ${overdueDays === 0 ? 'expiring' : 'expired'}`}>{overdueLabel}</span>
+        )}
         <SubscriptionBar days={s.remainingDays} />
       </div>
     </Link>
