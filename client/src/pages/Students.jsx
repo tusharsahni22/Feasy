@@ -177,7 +177,8 @@ export default function Students() {
           />
         ) : (
           <div className="table-scroll">
-            <table className="tbl">
+            <table className="tbl members-tbl">
+              <colgroup><col style={{ width: 230 }} /><col style={{ width: 150 }} /><col style={{ width: 90 }} /><col style={{ width: 190 }} /><col style={{ width: 210 }} /><col style={{ width: 150 }} /><col style={{ width: 110 }} /><col style={{ width: 120 }} /></colgroup>
               <thead>
                 <tr>
                   <th>{labels.memberSingular}</th>

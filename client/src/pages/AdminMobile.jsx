@@ -26,19 +26,19 @@ async function downloadPosterPdf(qrSrc, name) {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
   const g = x.createRadialGradient(W/2, 0, 100, W/2, 500, 1400);
-  g.addColorStop(0, '#2a2113'); g.addColorStop(.45, '#141b2e'); g.addColorStop(1, '#0e1220');
+  g.addColorStop(0, '#23265e'); g.addColorStop(.45, '#1a1c3f'); g.addColorStop(1, '#0a0d1c');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
-  x.strokeStyle = 'rgba(246,169,59,.55)'; x.lineWidth = 6;
+  x.strokeStyle = 'rgba(240,161,60,.55)'; x.lineWidth = 6;
   x.beginPath(); x.roundRect(36, 36, W-72, H-72, 48); x.stroke();
   x.textAlign = 'center';
   const badge = 'MEMBER CHECK-IN';
   x.font = '800 34px Inter, system-ui, sans-serif';
   const bw = x.measureText(badge).width + 72;
   const bg = x.createLinearGradient(W/2-bw/2, 0, W/2+bw/2, 0);
-  bg.addColorStop(0, '#ffc15c'); bg.addColorStop(1, '#f0931f');
+  bg.addColorStop(0, '#f5b45c'); bg.addColorStop(1, '#d9821e');
   x.fillStyle = bg; x.beginPath(); x.roundRect(W/2-bw/2, 130, bw, 72, 36); x.fill();
-  x.fillStyle = '#171006'; x.fillText(badge, W/2, 179);
-  x.fillStyle = '#ffffff'; x.font = '800 84px "Space Grotesk", Inter, system-ui, sans-serif';
+  x.fillStyle = '#1d1d1f'; x.fillText(badge, W/2, 179);
+  x.fillStyle = '#ffffff'; x.font = '800 84px Inter, -apple-system, system-ui, sans-serif';
   const words = String(name || 'Gym').split(' '); let line = '', lines = [];
   for (const w of words) { if (x.measureText(line + ' ' + w).width > W-220 && line) { lines.push(line); line = w; } else line = line ? line + ' ' + w : w; }
   lines.push(line);
@@ -48,9 +48,9 @@ async function downloadPosterPdf(qrSrc, name) {
   const img = new Image();
   await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = qrSrc; });
   x.drawImage(img, qrX, qrY, qrS, qrS);
-  x.fillStyle = '#ffb84d'; x.font = '800 92px "Space Grotesk", Inter, system-ui, sans-serif';
+  x.fillStyle = '#f5b45c'; x.font = '800 92px Inter, -apple-system, system-ui, sans-serif';
   x.fillText('Scan to check in', W/2, qrY + qrS + 190);
-  x.fillStyle = '#aebadd'; x.font = '500 40px Inter, system-ui, sans-serif';
+  x.fillStyle = 'rgba(255,255,255,.75)'; x.font = '500 40px Inter, system-ui, sans-serif';
   x.fillText('Open the member app \u2192 Scan QR', W/2, qrY + qrS + 262);
   x.fillText('Point at this code \u00b7 location confirms you are here', W/2, qrY + qrS + 322);
   const jpeg = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
@@ -1277,7 +1277,7 @@ export default function AdminMobile() {
       let qr = '';
       try {
         const QRCode = (await import('qrcode')).default;
-        qr = await QRCode.toDataURL(data.payload, { width: 440, margin: 1, color: { dark: '#11182b', light: '#ffffff' } });
+        qr = await QRCode.toDataURL(data.payload, { width: 440, margin: 1, color: { dark: '#0a0d1c', light: '#ffffff' } });
       } catch { /* payload text still shown */ }
       if (gen !== deskGenRef.current) return;
       setDesk({ payload: data.payload, qr, secs: expiresInSec, error: '', busy: false });
@@ -1305,7 +1305,7 @@ export default function AdminMobile() {
       let qr = '';
       try {
         const QRCode = (await import('qrcode')).default;
-        qr = await QRCode.toDataURL(data.payload, { width: 720, margin: 1, color: { dark: '#11182b', light: '#ffffff' } });
+        qr = await QRCode.toDataURL(data.payload, { width: 720, margin: 1, color: { dark: '#0a0d1c', light: '#ffffff' } });
       } catch { /* payload text still shown */ }
       setGym((g) => ({ ...g, ...data, qr, busy: false, error: '' }));
     } catch (e) {
@@ -1963,7 +1963,7 @@ export default function AdminMobile() {
             <div className="gym-poster-qr">
               {gym.qr
                 ? <img src={gym.qr} alt="Gym check-in QR code" />
-                : <div className="empty" style={{ color: '#7482a3' }}>{gym.busy ? 'Loading gym QR…' : 'QR unavailable'}</div>}
+                : <div className="empty" style={{ color: 'var(--muted)' }}>{gym.busy ? 'Loading gym QR…' : 'QR unavailable'}</div>}
             </div>
             <div className="gym-poster-title">Scan to check in</div>
             <div className="gym-poster-sub">Open the member app → Scan QR → point at this code</div>
@@ -2000,7 +2000,7 @@ export default function AdminMobile() {
           <div className="qrbox">
             {desk.qr
               ? <img src={desk.qr} alt="Rotating desk QR code" />
-              : <div className="empty" style={{ color: '#7482a3' }}>{desk.busy ? 'Loading…' : 'QR unavailable'}</div>}
+              : <div className="empty" style={{ color: 'var(--muted)' }}>{desk.busy ? 'Loading…' : 'QR unavailable'}</div>}
           </div>
           {desk.error && <div className="expnote"><b>Desk QR:</b> {desk.error}</div>}
         </section>
@@ -2466,7 +2466,7 @@ export default function AdminMobile() {
           {subHead('Landing Page', 'Your public workspace website')}
           <div className="summary">
             <span className="small muted">Workspace website</span>
-            <div style={{ fontFamily: "'Space Grotesk',Inter,sans-serif", fontSize: 19, fontWeight: 700, margin: '6px 0', overflowWrap: 'anywhere' }}>
+            <div style={{ fontFamily: "'Inter',-apple-system,system-ui,sans-serif", fontSize: 19, fontWeight: 700, margin: '6px 0', overflowWrap: 'anywhere' }}>
               {url.replace(/^https?:\/\//, '')}
             </div>
             <span className="small muted">Free-trial form feeds the Enquiries inbox · Member Login button included</span>
