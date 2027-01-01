@@ -237,6 +237,48 @@ function Barcode({ value, height = 64, dark = '#111318' }) {
   );
 }
 
+/* ---- v3 graphic helpers (prototype feasy-member-app-v3) ---- */
+let ringSeq = 0;
+function ProgressRing({ pct, size = 104, stroke = 10, from = '#2dd4bf', to = '#3fb97f', track = 'rgba(255,255,255,.18)', children, label }) {
+  const [id] = useState(() => `v3ring${++ringSeq}`);
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.min(100, Math.max(0, pct || 0));
+  return (
+    <span className="v3-ring" style={{ width: size, height: size }} role="img" aria-label={label}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor={from} /><stop offset="1" stopColor={to} />
+          </linearGradient>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} />
+        <circle className="v3-ring-anim" style={{ '--c': c.toFixed(1), '--off': (c * (1 - clamped / 100)).toFixed(1) }}
+          cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#${id})`} strokeWidth={stroke} strokeLinecap="round" />
+      </svg>
+      <span className="v3-ring-c">{children}</span>
+    </span>
+  );
+}
+function EmptyArt({ kind = 'doc' }) {
+  return (
+    <svg className="v3-empty-art" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true">
+      <circle cx="60" cy="46" r="34" fill="rgba(110,123,242,.14)" />
+      <circle cx="60" cy="46" r="24" fill="rgba(45,212,191,.12)" />
+      {kind === 'rupee' ? (
+        <text x="60" y="60" textAnchor="middle" fontSize="34" fontWeight="800" fill="var(--v2-accent, #6e7bf2)">₹</text>
+      ) : (
+        <g fill="none" stroke="var(--v2-accent, #6e7bf2)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="42" y="26" width="36" height="42" rx="7" />
+          <path d="M51 40h18M51 50h18M51 60h11" />
+        </g>
+      )}
+      <circle cx="24" cy="22" r="3" fill="#f0a13c" /><circle cx="98" cy="30" r="2.5" fill="#2dd4bf" />
+      <circle cx="92" cy="74" r="3" fill="#8b5cf6" /><circle cx="26" cy="72" r="2.5" fill="#6e7bf2" />
+    </svg>
+  );
+}
+
 /* ---------------- PWA: service worker + install prompt ---------------- */
 let swRegistered = false;
 function registerMemberSW() {
@@ -253,9 +295,10 @@ function registerMemberSW() {
   }
   let fav = document.querySelector('link[rel="icon"]');
   if (!fav) { fav = document.createElement('link'); fav.rel = 'icon'; document.head.appendChild(fav); }
-  fav.type = 'image/svg+xml'; fav.href = '/icons/dumbbell.svg';
+  fav.type = 'image/svg+xml'; fav.href = '/icons/member-m1.svg';
   let touch = document.querySelector('link[rel="apple-touch-icon"]');
-  if (touch) touch.href = '/icons/dumbbell.svg';
+  if (!touch) { touch = document.createElement('link'); touch.rel = 'apple-touch-icon'; document.head.appendChild(touch); }
+  touch.href = '/icons/member-m1.svg';
   if (swRegistered || !('serviceWorker' in navigator)) return;
   swRegistered = true;
   // Scope '/member' keeps the SW off landing/staff/admin pages while
@@ -1073,11 +1116,19 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
   const visits = summary.monthVisits ?? 0;
   const ringOffset = 150.8 - (150.8 * Math.min(1, visits / goal));
   const diet = member.dietPlan;
+  // Current Mon–Sun week dots for the streak card (real attendance).
+  const presentSet = presentKeySet(attendance);
+  const todayKey = dateKey(istNow.year, istNow.month, istNow.day);
+  const weekMonday = shiftKey(todayKey, -((keyDow(todayKey) + 6) % 7));
+  const weekDots = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((lab, i) => {
+    const k = shiftKey(weekMonday, i);
+    return { lab, key: k, present: presentSet.has(k), today: k === todayKey, future: k > todayKey, sunday: i === 6 };
+  });
 
   return (
     <section className="screen active" aria-label="Home">
       <div className="home-head">
-        <div className="avatar" aria-hidden="true">{initials(member.name)}</div>
+        <div className="avatar-ring"><div className="avatar" aria-hidden="true">{initials(member.name)}</div></div>
         <div className="grow">
           <p className="gym">{member.workspace?.name}</p>
           <h2>Namaste, {member.name?.split(' ')[0]}</h2>
@@ -1090,13 +1141,25 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
         )}
       </div>
 
-      <div className="member-card">
+      <div className="member-card v3-hero">
+        <span className="hero-pattern" aria-hidden="true" />
+        <span className="hero-rings" aria-hidden="true" />
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <span className={`pill ${st.pill}`}><span className="dot" />{st.card}</span>
           <span className="pill amber">{member.expired ? 'Renew to continue' : member.daysLeft !== null ? `${dayCount(member.daysLeft)} left` : ''}</span>
         </div>
-        <p className="plan">{planLabel(member.plan)}{member.plan && !/plan/i.test(member.plan) ? '' : ''}</p>
-        <p className="mid">Member ID · {member.memberId}{member.classPlan ? `  ·  ${member.classPlan}` : ''}</p>
+        <div className="hero-main">
+          <div className="grow">
+            <p className="plan">{planLabel(member.plan)}{member.plan && !/plan/i.test(member.plan) ? '' : ''}</p>
+            <p className="mid">Member ID · {member.memberId}{member.classPlan ? `  ·  ${member.classPlan}` : ''}</p>
+          </div>
+          {member.daysLeft !== null && usedPct !== null && (
+            <ProgressRing pct={100 - usedPct} size={96} stroke={9}
+              label={`${member.daysLeft} days left, ${100 - usedPct} percent of membership remaining`}>
+              <b>{member.expired ? 0 : member.daysLeft}</b><span>days left</span>
+            </ProgressRing>
+          )}
+        </div>
         <div className="dates">
           <div><p className="lab">Started</p><p className="val">{fmtDate(member.subscriptionStart)}</p></div>
           <div><p className="lab">Expires</p><p className="val">{fmtDate(member.subscriptionEnd)}</p></div>
@@ -1118,9 +1181,21 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
             {today ? `In ${fmtTime(today.checkIn)}${today.checkOut ? ` · Out ${fmtTime(today.checkOut)}` : todayStale ? ' · no check-out recorded' : ' · have a great workout'}` : canScan ? 'Tap Scan at the desk to check in' : 'Ask reception to mark your attendance'}
           </span>
         </button>
-        <button type="button" className="stat-card" onClick={() => go('attendance')}>
-          <span className="lab" style={{ color: 'var(--saffron)' }}><Ic name="flame" />STREAK</span>
-          <span className="big" style={{ display: 'block' }}>{dayCount(streak)}</span>
+        <button type="button" className="stat-card streak-card" onClick={() => go('attendance')}>
+          <span className="streak-top">
+            <span className="flame-badge" aria-hidden="true"><Ic name="flame" /></span>
+            <span>
+              <span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span>
+              <span className="big" style={{ display: 'block' }}>{dayCount(streak)}</span>
+            </span>
+          </span>
+          <span className="week-dots" role="img" aria-label={`This week: ${weekDots.filter((d) => d.present).length} of 6 open days visited`}>
+            {weekDots.map((d) => (
+              <span key={d.key} className={`week-dot${d.present ? ' on' : ''}${d.today ? ' today' : ''}${d.future || d.sunday ? ' dim' : ''}`}>
+                <i aria-hidden="true" /><em>{d.lab}</em>
+              </span>
+            ))}
+          </span>
           <span className="sub" style={{ display: 'block' }}>{visits} visits in {monthName}</span>
         </button>
       </div>
@@ -1205,14 +1280,20 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
   // Monday-first calendar (Mon=0 .. Sun=6)
   const firstDow = (keyDow(firstKey) + 6) % 7;
 
-  const { presentDays, absentDays } = useMemo(() => {
-    const present = new Set(); const absent = new Set();
+  const { presentDays, absentDays, heatDays } = useMemo(() => {
+    const present = new Set(); const absent = new Set(); const heat = new Map();
     attendance.forEach((a) => {
       if (!a.date || a.date < firstKey || a.date > lastKey) return;
       const d = Number(a.date.split('-')[2]);
-      if (a.status === 'absent') absent.add(d); else present.add(d);
+      if (a.status === 'absent') absent.add(d);
+      else {
+        present.add(d);
+        // Heat intensity from real workout length (unknown length = mid).
+        const mins = a.durationMinutes || 0;
+        heat.set(d, mins >= 90 ? 3 : mins >= 45 ? 2 : mins > 0 ? 1 : 2);
+      }
     });
-    return { presentDays: present, absentDays: absent };
+    return { presentDays: present, absentDays: absent, heatDays: heat };
   }, [attendance, firstKey, lastKey]);
 
   const streak = streakOf(attendance);
@@ -1289,7 +1370,12 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
             else if (absentDays.has(day)) { cls += ' absent'; label += ', marked absent'; }
             else if (key < todayKey) { cls += ' novisit'; label += ', no visit recorded'; }
             if (isToday) { cls += ' today'; label += ', today'; }
-            return <span key={day} className={cls} role="img" aria-label={label}>{day}</span>;
+            const heat = heatDays.get(day);
+            return (
+              <span key={day} className={cls} role="img" aria-label={label}>{day}
+                {heat && <i className={`heat heat-${heat}`} aria-hidden="true" />}
+              </span>
+            );
           })}
         </div>
         <div className="cal-legend">
@@ -1306,7 +1392,7 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
         <div className="bars">
           {weeks.map((w, i) => (
             <div key={i} className="bar-col">
-              <div className={`bar${w.hot ? ' hot' : ''}${w.n === 0 ? ' zero' : ''}`} style={{ height: w.n === 0 ? '3px' : `${Math.max(10, (w.n / maxWeek) * 72)}%` }} role="img" aria-label={`${w.label}: ${w.n} visit${w.n === 1 ? '' : 's'}`}><span className="n">{w.n}</span></div>
+              <div className={`bar v3-bar${w.hot ? ' hot' : ''}${w.n === 0 ? ' zero' : ''}`} style={{ '--bar-h': w.n === 0 ? '3px' : `${Math.max(10, (w.n / maxWeek) * 72)}%`, animationDelay: `${i * 70}ms` }} role="img" aria-label={`${w.label}: ${w.n} visit${w.n === 1 ? '' : 's'}`}><span className="n">{w.n}</span></div>
               <span className="blab">{w.short}</span>
             </div>
           ))}
@@ -1680,6 +1766,11 @@ function ScanTab({ member, summary, attendance, tokenRef, reload, setSheet, go }
 
 function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleAmounts, dataErrors, reload }) {
   const due = summary.amountDue || 0;
+  const pStart = member.subscriptionStart ? new Date(member.subscriptionStart) : null;
+  const pEnd = member.subscriptionEnd ? new Date(member.subscriptionEnd) : null;
+  const remainingPct = pStart && pEnd && pEnd > pStart
+    ? Math.min(100, Math.max(0, Math.round(((pEnd - Date.now()) / (pEnd - pStart)) * 100)))
+    : null;
   return (
     <section className="screen active" aria-label="Payments">
       <div className="screen-title">
@@ -1705,8 +1796,17 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
           <span className="big" style={{ display: 'block' }}>{money(showAmounts, summary.totalPaid)}</span>
           <span className="sub" style={{ display: 'block' }}>since {fmtDate(member.subscriptionStart)}</span>
         </div>
-        <div className="stat-card">
+        <div className="stat-card renewal-card">
           <span className="lab" style={{ color: 'var(--saffron)' }}><Ic name="cal" />RENEWAL</span>
+          {remainingPct !== null && member.daysLeft !== null ? (
+            <span className="renewal-donut">
+              <ProgressRing pct={remainingPct} size={92} stroke={10} from="#6e7bf2" to="#2dd4bf"
+                track="var(--v2-track, rgba(148,163,255,.18))"
+                label={`${member.daysLeft} days left until renewal on ${fmtDate(member.subscriptionEnd)}`}>
+                <b>{member.expired ? 0 : member.daysLeft}d</b><span>left</span>
+              </ProgressRing>
+            </span>
+          ) : null}
           <span className="big" style={{ display: 'block', fontSize: 21, paddingTop: 3 }}>{fmtDate(member.subscriptionEnd)}</span>
           <span className="sub" style={{ display: 'block' }}>{member.expired ? 'expired' : member.daysLeft !== null ? `${dayCount(member.daysLeft)} remaining` : ''}</span>
         </div>
@@ -1738,7 +1838,13 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
       <div className="card" style={{ paddingTop: 6, paddingBottom: 6 }}>
         {payments.length === 0 && (dataErrors?.payments
           ? <div className="empty-note"><p>Payments could not load — this does not mean you have no payments.</p><button type="button" className="btn-ghost retry-btn" onClick={reload}>Try again</button></div>
-          : <p className="empty-note">No payments recorded yet.</p>)}
+          : (
+            <div className="v3-empty">
+              <EmptyArt kind="rupee" />
+              <b>No payments recorded yet</b>
+              <p>When reception records a payment, its receipt will appear here.</p>
+            </div>
+          ))}
         {payments.map((p) => (
           <div key={p._id} className="list-row">
             <span className="tile green"><Ic name={/upi|card|online|bank/i.test(p.method || '') ? 'card' : /cash/i.test(p.method || '') ? 'rupee' : 'doc'} /></span>
@@ -1814,6 +1920,31 @@ function DietTab({ member, go, toast }) {
               <div className="macro-row">
                 <div className="row"><span className="muted">Calories (set by your trainer)</span><b>{diet.caloriesTarget.toLocaleString('en-IN')} kcal</b></div>
               </div>
+              {/* Macro rings only when the trainer actually set macro
+                  targets — never invented numbers. */}
+              {(diet.proteinTarget > 0 || diet.carbsTarget > 0 || diet.fatsTarget > 0) && (
+                <div className="macro-rings">
+                  {[
+                    ['Protein', diet.proteinTarget, '#6e7bf2', '#8b5cf6'],
+                    ['Carbs', diet.carbsTarget, '#f0a13c', '#f59e0b'],
+                    ['Fats', diet.fatsTarget, '#2dd4bf', '#3fb97f'],
+                  ].filter(([, v]) => v > 0).map(([name, v, from, to]) => {
+                    const kcalShare = diet.caloriesTarget > 0
+                      ? Math.min(100, Math.round(((name === 'Fats' ? v * 9 : v * 4) / diet.caloriesTarget) * 100))
+                      : 0;
+                    return (
+                      <span key={name} className="macro">
+                        <ProgressRing pct={kcalShare} size={80} stroke={8} from={from} to={to}
+                          track="var(--v2-track, rgba(148,163,255,.18))"
+                          label={`${name} target ${v} grams, ${kcalShare} percent of daily calories`}>
+                          <b>{v}g</b>
+                        </ProgressRing>
+                        <span>{name} · {kcalShare}% kcal</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
               <p className="small muted" style={{ lineHeight: 1.55 }}>This is the target your trainer set — the app does not track what you eat or drink.</p>
             </div>
           )}
@@ -2013,7 +2144,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
   return (
     <section className="screen active profile-screen" aria-label="Profile">
       <div className="profile-head">
-        <div className="avatar" aria-hidden="true">{initials(member.name)}</div>
+        <div className="avatar-ring avatar-ring-lg"><div className="avatar" aria-hidden="true">{initials(member.name)}</div></div>
         <h2>{member.name}</h2>
         <p>{member.joinedAt || member.createdAt
           ? `Member since ${fmtDate(member.joinedAt || member.createdAt)}`
@@ -2023,12 +2154,14 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
         </span>
       </div>
 
-      <div className="digital-id">
+      <div className="digital-id v3-id">
+        <span className="id-holo" aria-hidden="true" />
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
             <p className="tiny id-gym">{(member.workspace?.name || '').toUpperCase()}</p>
             <p className="id-name">{member.name}</p>
             <p className="small id-mid">{member.memberId}</p>
+            <span className="chip-holo" aria-hidden="true" />
             <span className={`pill ${st.pill}`} style={{ marginTop: 13 }}>
               {member.expired ? 'Expired member' : member.status === 'active' ? 'Valid member' : `${planLabel(member.status)} member`}
             </span>
