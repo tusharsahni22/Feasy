@@ -434,18 +434,6 @@ function parseAdminHash() {
   return { tab: 'home', sub: null };
 }
 
-function GateQr({ payload }) {
-  const [src, setSrc] = useState('');
-  useEffect(() => {
-    let alive = true;
-    import('qrcode').then((m) => m.default.toDataURL(payload, { width: 220, margin: 1 }))
-      .then((url) => { if (alive) setSrc(url); }).catch(() => {});
-    return () => { alive = false; };
-  }, [payload]);
-  return src
-    ? <img src={src} alt="Staff gate QR" width={220} height={220} style={{ background: '#fff', borderRadius: 16, padding: 8 }} />
-    : <p className="small muted">Loading QR…</p>;
-}
 
 export default function AdminMobile() {
   const navigate = useNavigate();
@@ -2437,8 +2425,7 @@ export default function AdminMobile() {
             <div className="small muted">Staff gate ID</div>
             <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: 1 }}>{g.gateId || '—'}</div>
             <p className="small muted">{g.name} · {cap(g.role || '')} · {g.pinSet ? (g.gateEnabled ? 'Gate PIN set · enabled' : 'PIN set · gate disabled by owner') : 'No gate PIN yet'}</p>
-            {g.qrPayload && <GateQr payload={g.qrPayload} />}
-            <p className="small muted">Show this QR at the gate and enter your 4-digit PIN, or use the button below. Door bridge: {g.bridge || 'offline'}{g.doorUnlockFeature ? '' : ' · door unlock not in plan'}</p>
+            <p className="small muted">Tap Entry when you arrive and Exit when you leave. Door bridge: {g.bridge || 'offline'}{g.doorUnlockFeature ? '' : ' · door unlock not in plan'}</p>
             <p className="small">{g.today?.inside ? 'You are checked in (inside)' : 'You are not checked in'}</p>
             <button type="button" className="btn" onClick={async () => {
               const pin = window.prompt('Set your 4-digit gate PIN');
