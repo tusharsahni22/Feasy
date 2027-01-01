@@ -119,7 +119,7 @@ export default function Reminders() {
                   type="checkbox"
                   checked={allSelected}
                   onChange={toggleAll}
-                  style={{ accentColor: 'var(--saffron)' }}
+                  style={{ accentColor: '#6d7cff' }}
                 />
                 <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>
                   Select all ({list.length})
@@ -135,7 +135,7 @@ export default function Reminders() {
                             type="checkbox"
                             checked={selected.includes(s._id)}
                             onChange={() => toggle(s._id)}
-                            style={{ accentColor: 'var(--saffron)' }}
+                            style={{ accentColor: '#6d7cff' }}
                           />
                         </td>
                         <td className="cell-main">

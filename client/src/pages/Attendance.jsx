@@ -240,7 +240,7 @@ export default function Attendance() {
             variant="primary"
             icon={QrCode}
             onClick={openDeskQr}
-            style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', border: 'none' }}
+            style={{ background: 'linear-gradient(135deg, #2dd4bf 0%, #34d399 100%)', color: '#fff', border: 'none' }}
           >
             Desk QR Poster
           </Button>
@@ -325,13 +325,13 @@ export default function Attendance() {
                 justifyContent: 'space-between',
                 padding: '12px 16px',
                 borderRadius: 10,
-                background: 'rgba(16, 185, 129, 0.08)',
-                border: '1px solid rgba(16, 185, 129, 0.25)',
+                background: 'rgba(45,212,191, 0.08)',
+                border: '1px solid rgba(45,212,191, 0.25)',
                 marginBottom: 16,
               }}
             >
               <div className="hstack" style={{ gap: 10 }}>
-                <QrCode size={24} color="var(--emerald)" />
+                <QrCode size={24} color="#34d399" />
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-high)' }}>
                     Zero Hardware Setup Active
@@ -356,12 +356,12 @@ export default function Attendance() {
                 style={{
                   background:
                     lastScanResult.action === 'checked_in'
-                      ? 'rgba(16, 185, 129, 0.08)'
-                      : 'rgba(59, 130, 246, 0.08)',
+                      ? 'rgba(45,212,191, 0.08)'
+                      : 'rgba(56,189,248, 0.08)',
                   border:
                     lastScanResult.action === 'checked_in'
-                      ? '1px solid rgba(16, 185, 129, 0.3)'
-                      : '1px solid rgba(59, 130, 246, 0.3)',
+                      ? '1px solid rgba(45,212,191, 0.3)'
+                      : '1px solid rgba(56,189,248, 0.3)',
                   borderRadius: 12,
                   padding: 16,
                   marginTop: 8,
@@ -371,7 +371,7 @@ export default function Attendance() {
                   <div className="hstack" style={{ gap: 8 }}>
                     <CheckCircle2
                       size={20}
-                      color={lastScanResult.action === 'checked_in' ? 'var(--emerald)' : 'var(--sky)'}
+                      color={lastScanResult.action === 'checked_in' ? '#34d399' : '#38bdf8'}
                     />
                     {lastScanResult.student?._id
                         ? <Link to={`/students/${lastScanResult.student._id}`} className="link"><strong style={{ fontSize: 16 }}>{lastScanResult.student.name}</strong></Link>
@@ -398,9 +398,9 @@ export default function Attendance() {
                   <div>
                     <span style={{ color: 'var(--text-faint)' }}>Days Available:</span>{' '}
                     {lastScanResult.isExpired ? (
-                      <span style={{ color: 'var(--rose)', fontWeight: 700 }}>Expired</span>
+                      <span style={{ color: '#fb7185', fontWeight: 700 }}>Expired</span>
                     ) : (
-                      <strong style={{ color: (lastScanResult.student?.remainingDays ?? lastScanResult.remainingDays ?? 0) <= 7 ? 'var(--amber)' : 'var(--emerald)', fontSize: 14 }}>
+                      <strong style={{ color: (lastScanResult.student?.remainingDays ?? lastScanResult.remainingDays ?? 0) <= 7 ? '#fbbf24' : '#34d399', fontSize: 14 }}>
                         {lastScanResult.student?.remainingDays ?? lastScanResult.remainingDays ?? 0} days
                       </strong>
                     )}
@@ -420,9 +420,9 @@ export default function Attendance() {
                       marginTop: 10,
                       padding: '8px 12px',
                       borderRadius: 8,
-                      background: 'rgba(245, 158, 11, 0.1)',
-                      border: '1px solid rgba(245, 158, 11, 0.3)',
-                      color: 'var(--amber)',
+                      background: 'rgba(251,191,36, 0.1)',
+                      border: '1px solid rgba(251,191,36, 0.3)',
+                      color: '#fbbf24',
                       fontSize: 12,
                       display: 'flex',
                       alignItems: 'center',
@@ -452,9 +452,9 @@ export default function Attendance() {
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                   <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)' }}>CURRENTLY INSIDE</span>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--emerald)', display: 'inline-block' }} />
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#34d399', display: 'inline-block' }} />
                 </div>
-                <div style={{ fontSize: 32, fontWeight: 800, color: 'var(--emerald)', lineHeight: 1 }}>
+                <div style={{ fontSize: 32, fontWeight: 800, color: '#34d399', lineHeight: 1 }}>
                   {activeInFacility.length}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>Active in facility now</div>
@@ -589,12 +589,12 @@ export default function Attendance() {
                         ) : daysLeft <= 7 ? (
                           <Badge tone="warn">{daysLeft}d left</Badge>
                         ) : (
-                          <span style={{ fontWeight: 600, color: 'var(--emerald)' }}>{daysLeft}d</span>
+                          <span style={{ fontWeight: 600, color: '#34d399' }}>{daysLeft}d</span>
                         )}
                       </td>
                       <td data-label="Check-In">
                         {log?.checkIn ? (
-                          <span style={{ color: 'var(--emerald)', fontWeight: 600 }}>
+                          <span style={{ color: '#34d399', fontWeight: 600 }}>
                             {formatTime(log.checkIn)}
                           </span>
                         ) : (
@@ -603,7 +603,7 @@ export default function Attendance() {
                       </td>
                       <td data-label="Check-Out">
                         {log?.checkOut ? (
-                          <span style={{ color: 'var(--sky)', fontWeight: 600 }}>
+                          <span style={{ color: '#38bdf8', fontWeight: 600 }}>
                             {formatTime(log.checkOut)}
                           </span>
                         ) : isInside ? (
@@ -647,7 +647,7 @@ export default function Attendance() {
                             Check Out
                           </Button>
                         ) : (
-                          <span style={{ fontSize: 12, color: 'var(--emerald)' }}>Completed</span>
+                          <span style={{ fontSize: 12, color: '#34d399' }}>Completed</span>
                         )}
                       </td>
                     </tr>
@@ -698,12 +698,12 @@ export default function Attendance() {
                       </td>
                       <td className="hide-lg" data-label="Contact">{log.studentId?.parentPhone || '—'}</td>
                       <td className="hide-lg" data-label="Shift">{log.studentId?.shiftTiming || 'General'}</td>
-                      <td data-label="Check-In" style={{ color: 'var(--emerald)', fontWeight: 600 }}>
+                      <td data-label="Check-In" style={{ color: '#34d399', fontWeight: 600 }}>
                         {formatTime(log.checkIn)}
                       </td>
                       <td data-label="Check-Out">
                         {log.checkOut ? (
-                          <span style={{ color: 'var(--sky)', fontWeight: 600 }}>
+                          <span style={{ color: '#38bdf8', fontWeight: 600 }}>
                             {formatTime(log.checkOut)}
                           </span>
                         ) : (
@@ -842,7 +842,7 @@ export default function Attendance() {
                   boxSizing: 'border-box',
                 }}
               >
-                <div style={{ textTransform: 'uppercase', letterSpacing: 2, fontSize: 13, fontWeight: 700, color: '#f59e0b', marginBottom: 6 }}>
+                <div style={{ textTransform: 'uppercase', letterSpacing: 2, fontSize: 13, fontWeight: 700, color: '#6d7cff', marginBottom: 6 }}>
                   {settings.instituteName || tenant?.name || 'Fitness & Learning Center'}
                 </div>
                 <h2 style={{ fontSize: 26, fontWeight: 800, margin: '0 0 10px 0', color: '#111827' }}>

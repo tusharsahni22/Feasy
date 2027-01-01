@@ -17,14 +17,14 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             position="top-right"
             toastOptions={{
               style: {
-                background: '#1c2540',
-                color: '#e9edf7',
-                border: '1px solid #26304a',
+                background: 'var(--bg-elevated)',
+                color: 'var(--text)',
+                border: '1px solid var(--border)',
                 fontSize: '14px',
                 borderRadius: '12px',
               },
-              success: { iconTheme: { primary: '#34d39a', secondary: '#0e1220' } },
-              error: { iconTheme: { primary: '#ff6b6b', secondary: '#0e1220' } },
+              success: { iconTheme: { primary: '#34d399', secondary: '#fff' } },
+              error: { iconTheme: { primary: '#fb7185', secondary: '#fff' } },
             }}
           />
         </SettingsProvider>

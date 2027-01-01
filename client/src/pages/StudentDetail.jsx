@@ -160,10 +160,10 @@ export default function StudentDetail() {
       <div className="hstack wrap" style={{
         position: 'sticky', top: 10, zIndex: 20, margin: '16px 0',
         padding: 10, borderRadius: 18, gap: 8,
-        background: 'rgba(20,26,48,.72)', backdropFilter: 'blur(16px) saturate(1.4)',
+        background: 'var(--bg-elevated)', backdropFilter: 'blur(16px) saturate(1.4)',
         WebkitBackdropFilter: 'blur(16px) saturate(1.4)',
-        border: '1px solid rgba(148,163,255,.22)',
-        boxShadow: '0 16px 40px rgba(5,8,24,.35)',
+        border: '1px solid var(--border)',
+        boxShadow: '0 16px 40px rgba(0,0,0,0.25)',
       }}>
         {student.parentPhone && (
           <a className="btn btn-ghost" href={`tel:${student.parentPhone}`}
@@ -304,7 +304,7 @@ export default function StudentDetail() {
                         <td className="right num" data-label="Amount">
                           {money(p.amount)}
                           {p.discountAmount > 0 && (
-                            <div style={{ fontSize: 11, color: 'var(--emerald)' }}>
+                            <div style={{ fontSize: 11, color: '#34d399' }}>
                               Coupon: {p.discountCode} (-{money(p.discountAmount)})
                             </div>
                           )}
@@ -355,7 +355,7 @@ export default function StudentDetail() {
           <Card title="Details">
             <div className="stack" style={{ gap: 16 }}>
               <div className="hstack" style={{ gap: 12 }}>
-                <span className="stat-icon" style={{ '--tone-soft': 'var(--sky-soft)', '--tone': 'var(--sky)' }}>
+                <span className="stat-icon" style={{ '--tone-soft': 'rgba(56,189,248,0.13)', '--tone': '#38bdf8' }}>
                   <User size={18} />
                 </span>
                 <div className="kv">
@@ -364,7 +364,7 @@ export default function StudentDetail() {
                 </div>
               </div>
               <div className="hstack" style={{ gap: 12 }}>
-                <span className="stat-icon" style={{ '--tone-soft': 'var(--emerald-soft)', '--tone': 'var(--emerald)' }}>
+                <span className="stat-icon" style={{ '--tone-soft': 'rgba(52,211,153,0.13)', '--tone': '#34d399' }}>
                   <Phone size={18} />
                 </span>
                 <div className="kv">
@@ -374,7 +374,7 @@ export default function StudentDetail() {
               </div>
 
               <div className="hstack" style={{ gap: 12 }}>
-                <span className="stat-icon" style={{ '--tone-soft': 'var(--rose-soft)', '--tone': 'var(--rose)' }}>
+                <span className="stat-icon" style={{ '--tone-soft': 'rgba(251,113,133,0.13)', '--tone': '#fb7185' }}>
                   <User size={18} />
                 </span>
                 <div className="kv">
@@ -392,7 +392,7 @@ export default function StudentDetail() {
 
               <div className="kv">
                 <span className="k">Member Barcode / QR ID</span>
-                <span className="v" style={{ fontFamily: 'monospace', fontSize: 13, color: 'var(--saffron)' }}>
+                <span className="v" style={{ fontFamily: 'monospace', fontSize: 13, color: '#6d7cff' }}>
                   {student.barcode || '—'}
                 </span>
               </div>

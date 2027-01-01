@@ -62,8 +62,8 @@ export default function Register() {
               width: 54,
               height: 54,
               borderRadius: 16,
-              background: 'linear-gradient(135deg, var(--saffron), var(--coral))',
-              color: '#0E1220',
+              background: 'linear-gradient(135deg, #6d7cff, #a855f7)',
+              color: '#fff',
               fontWeight: 800,
               fontSize: 22,
               marginBottom: 14,
@@ -168,7 +168,7 @@ export default function Register() {
           <Link
             to="/login"
             style={{
-              color: 'var(--saffron)',
+              color: '#6d7cff',
               fontWeight: 600,
               textDecoration: 'none',
             }}

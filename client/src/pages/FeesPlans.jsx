@@ -157,7 +157,7 @@ function SubjectModal({ initial, classes, labels, onClose, onSaved }) {
             type="checkbox"
             checked={active}
             onChange={(e) => setActive(e.target.checked)}
-            style={{ accentColor: 'var(--saffron)' }}
+            style={{ accentColor: '#6d7cff' }}
           />
           Available for selection
         </span>
