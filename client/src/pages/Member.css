@@ -667,3 +667,278 @@ html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
 .mapp .bottom-nav{box-sizing:border-box;left:50%;right:auto;transform:translateX(-50%);width:100%;max-width:430px}
 .mapp .screen{padding-top:calc(14px + env(safe-area-inset-top,0px))}
 .mapp .screen.no-nav{padding-top:calc(8px + env(safe-area-inset-top,0px))}
+
+/* ===== Member App v2 (approved prototype feasy-member-app-v2) =====
+   Same system as Super Admin / Admin v2: layered glass, ambient
+   indigo/teal/amber, 8pt grid, fonts ONLY 32/20/15/13 (inputs 16px),
+   Linear Dark + Apple Light (Profile > Settings > Appearance only),
+   floating glass bottom nav, raised Scan, safe-area top/bottom.
+   Attendance order: calendar, then week-wise bars, then history.
+   Barcode: crisp Code39, white card, mono ID below. Scoped .mapp;
+   no data-theme (desk check-in) = dark. */
+.mapp{
+  --v2-accent:#6e7bf2;--v2-accent2:#8b5cf6;--v2-green:#3fb97f;--v2-amber:#f0a13c;
+  --v2-red:#f26d6d;--v2-teal:#2dd4bf;--v2-sky:#38bdf8;--v2-yellow:#facc15;
+  font-family:"Inter",-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  font-size:15px;line-height:1.45;transition:background .35s ease,color .35s ease;
+}
+.mapp,.mapp[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#07080a;--surface:rgba(255,255,255,.045);--surface-2:rgba(255,255,255,.075);--surface-3:rgba(255,255,255,.09);
+  --border:rgba(255,255,255,.09);--border-soft:rgba(255,255,255,.09);
+  --text:#f4f5f7;--dim:#9ba1ab;--faint:#8b919c;
+  --saffron:#f0a13c;--saffron-strong:#f5b45c;--saffron-600:#d9821e;
+  --emerald:#3fb97f;--coral:#f26d6d;--violet:#a78bfa;--sky:#38bdf8;
+  --v2-surface-solid:#14161a;--v2-border-strong:rgba(255,255,255,.16);
+  --v2-glass:rgba(16,17,21,.72);--v2-glass-nav:rgba(22,23,28,.78);
+  --v2-input:rgba(255,255,255,.05);--v2-shadow:0 24px 64px rgba(0,0,0,.55);
+  --v2-hero:linear-gradient(140deg,#23265e 0%,#1a1c3f 42%,#101623 100%);
+  --v2-id:linear-gradient(140deg,#1a1c3f 0%,#3b41a8 55%,#7c3aed 115%);
+  --v2-track:rgba(255,255,255,.09);
+  background:
+    radial-gradient(560px 380px at 12% -6%,rgba(94,106,210,.34),transparent 62%),
+    radial-gradient(520px 420px at 96% 12%,rgba(45,212,191,.14),transparent 60%),
+    radial-gradient(620px 520px at 50% 108%,rgba(240,161,60,.14),transparent 62%),
+    #07080a;
+  color:var(--text);
+}
+.mapp[data-theme="light"]{
+  color-scheme:light;--v2-accent:#4f5bd5;
+  --bg:#eef0f4;--surface:rgba(255,255,255,.78);--surface-2:rgba(255,255,255,.95);--surface-3:rgba(20,22,40,.08);
+  --border:rgba(20,22,40,.08);--border-soft:rgba(20,22,40,.08);
+  --text:#1d1d1f;--dim:#6e6e73;--faint:#6e6e73;
+  --saffron:#d9821e;--saffron-strong:#f0a13c;--saffron-600:#c77414;
+  --emerald:#1f8a57;--coral:#d64545;--violet:#7c3aed;--sky:#0284c7;
+  --v2-surface-solid:#ffffff;--v2-border-strong:rgba(20,22,40,.14);
+  --v2-glass:rgba(248,248,250,.78);--v2-glass-nav:rgba(255,255,255,.82);
+  --v2-input:rgba(20,22,40,.045);--v2-shadow:0 24px 64px rgba(31,38,80,.16);
+  --v2-hero:linear-gradient(140deg,#3b41a8 0%,#5e6ad2 48%,#7c6cf0 100%);
+  --v2-id:linear-gradient(140deg,#1a1c3f 0%,#3b41a8 55%,#7c3aed 115%);
+  --v2-track:rgba(20,22,40,.08);
+  background:
+    radial-gradient(560px 380px at 12% -6%,rgba(110,123,242,.30),transparent 62%),
+    radial-gradient(520px 420px at 96% 12%,rgba(45,212,191,.22),transparent 60%),
+    radial-gradient(620px 520px at 50% 108%,rgba(240,161,60,.20),transparent 62%),
+    #eef0f4;
+  color:var(--text);
+}
+@media(min-width:431px){.mapp{border-left:1px solid var(--border);border-right:1px solid var(--border);box-shadow:var(--v2-shadow)}}
+.mapp h1,.mapp h2,.mapp h3,.mapp h4{font-family:"Inter",-apple-system,system-ui,sans-serif;letter-spacing:-.02em}
+.mapp .screen{padding:calc(16px + env(safe-area-inset-top,0px)) 24px calc(136px + env(safe-area-inset-bottom,0px))}
+.mapp .screen.no-nav{padding:calc(16px + env(safe-area-inset-top,0px)) 24px calc(24px + env(safe-area-inset-bottom,0px))}
+@media(max-width:380px){.mapp .screen{padding-left:16px;padding-right:16px}}
+.mapp .small{font-size:13px}.mapp .tiny{font-size:13px}.mapp .muted{color:var(--dim)}
+.mapp .screen-title h2{font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.12}
+.mapp .screen-title p{font-size:13px;color:var(--dim);margin-top:8px}
+.mapp .section-head{margin:32px 0 16px}
+.mapp .section-head h3{font-size:20px;font-weight:700}
+.mapp .section-head button{color:var(--v2-accent);font-size:13px;font-weight:700}
+/* Surfaces: layered glass */
+.mapp .card,.mapp .stat-card,.mapp .install-hint,.mapp .door-status{
+  background:var(--surface);border:1px solid var(--border);border-radius:24px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+}
+.mapp[data-theme="light"] .card,.mapp[data-theme="light"] .stat-card,.mapp[data-theme="light"] .install-hint{
+  box-shadow:0 8px 32px rgba(31,38,80,.06),inset 0 1px 0 #fff}
+.mapp .card{padding:24px}
+.mapp .stat-card{padding:16px}
+.mapp .stat-card .big{font-family:"Inter",system-ui,sans-serif;font-size:20px;font-weight:800;letter-spacing:-.02em}
+.mapp .stat-card .lab{font-size:13px;font-weight:700;letter-spacing:.06em}
+.mapp .stat-card .sub{font-size:13px;color:var(--dim)}
+.mapp .pill{font-size:13px;font-weight:700;letter-spacing:0;text-transform:none;padding:4px 12px}
+.mapp .pill.green{background:rgba(63,185,127,.14);color:var(--emerald)}
+.mapp .pill.amber{background:rgba(240,161,60,.15);color:var(--saffron)}
+.mapp .pill.red{background:rgba(242,109,109,.14);color:var(--coral)}
+.mapp .pill.violet{background:rgba(139,92,246,.16);color:var(--violet)}
+.mapp .pill.sky{background:rgba(56,189,248,.14);color:var(--sky)}
+.mapp .list-row{gap:16px;padding:16px 0;border-bottom:1px solid var(--border)}
+.mapp .list-row .tile{width:40px;height:40px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border)}
+.mapp .tile.amber{background:rgba(240,161,60,.14);color:var(--saffron)}
+.mapp .tile.green{background:rgba(63,185,127,.13);color:var(--emerald)}
+.mapp .tile.violet{background:rgba(139,92,246,.14);color:var(--violet)}
+.mapp .tile.sky{background:rgba(56,189,248,.13);color:var(--sky)}
+.mapp .tile.red{background:rgba(242,109,109,.13);color:var(--coral)}
+.mapp .kv{font-size:15px;padding:12px 0;border-bottom:1px solid var(--border)}
+.mapp .kv .k{font-size:13px;color:var(--dim)} .mapp .kv .v{font-size:15px}
+.mapp .progress{height:8px;background:var(--v2-track)}
+.mapp .progress>i{background:linear-gradient(90deg,var(--v2-teal),var(--v2-green))}
+.mapp .switch::before{background:var(--v2-track)}
+.mapp .switch[aria-checked="true"]::before{background:var(--v2-green)}
+/* Buttons / inputs */
+.mapp .btn-primary{background:linear-gradient(140deg,var(--v2-accent),var(--v2-accent2));color:#fff;border-radius:16px;min-height:56px;font-size:15px;font-weight:700;box-shadow:0 12px 32px rgba(110,123,242,.35),inset 0 1px 0 rgba(255,255,255,.35)}
+.mapp .btn-ghost{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:16px;min-height:56px;font-size:15px;font-weight:700;box-shadow:none}
+.mapp .field label{font-size:13px;font-weight:600;color:var(--dim)}
+.mapp .field input,.mapp .manual-code-row input{background:var(--v2-input);border:1px solid var(--border);border-radius:16px;color:var(--text);min-height:56px;font-size:16px}
+.mapp .field input:focus,.mapp .manual-code-row input:focus{border-color:var(--v2-accent);box-shadow:0 0 0 4px rgba(110,123,242,.25);outline:none}
+.mapp .field input::placeholder{color:var(--faint)}
+.mapp .remember-opt{font-size:13px;color:var(--dim)} .mapp .remember-opt input{accent-color:var(--v2-accent)}
+.mapp .login-links button{font-size:13px;color:var(--dim)} .mapp .login-links button b{color:var(--v2-accent)}
+.mapp .eye-toggle{width:44px;height:44px;border-radius:50%;background:var(--surface-2);border:1px solid var(--border);color:var(--dim)}
+.mapp .eye-toggle.is-on{color:var(--v2-accent);border-color:rgba(110,123,242,.55);background:rgba(110,123,242,.14)}
+/* Login */
+.mapp .login-hero{text-align:left;padding:16px 0 8px}
+.mapp .login-hero .logo-mark{width:64px;height:64px;border-radius:20px;font-size:20px;margin:0 0 24px;color:#fff;
+  background:linear-gradient(140deg,#f59e0b,#ef4444);box-shadow:0 8px 24px rgba(239,68,68,.35),inset 0 1px 0 rgba(255,255,255,.35)}
+.mapp .login-hero h2{font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.12}
+.mapp .login-hero p{font-size:13px;color:var(--dim);margin-top:8px;line-height:1.45}
+.mapp .pin-label{font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+.mapp .pin-dots i{border-color:var(--v2-border-strong)}
+.mapp .pin-dots i.filled{background:var(--v2-accent);border-color:var(--v2-accent);box-shadow:0 0 0 6px rgba(110,123,242,.25)}
+.mapp .pin-spinner{border-color:var(--border);border-top-color:var(--v2-accent)}
+.mapp .keypad{gap:8px;max-width:none;margin:16px 0 0}
+.mapp .keypad button{height:64px;border-radius:20px;font-size:20px;font-weight:700;font-family:"Inter",system-ui,sans-serif;
+  background:var(--surface);border:1px solid var(--border);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.mapp .keypad button:active{background:var(--surface-2);transform:scale(.95)}
+.mapp .keypad button.fn{background:transparent;border-color:transparent;box-shadow:none;color:var(--dim)}
+.mapp .keypad button.tick{background:var(--v2-yellow);border-color:transparent;color:#1d1d1f;box-shadow:0 12px 28px rgba(250,204,21,.35),inset 0 1px 0 rgba(255,255,255,.6)}
+.mapp .keypad button.tick:active{background:var(--v2-yellow)}
+@media(max-height:760px){.mapp .keypad button{height:56px}.mapp .login-hero .logo-mark{width:56px;height:56px;margin-bottom:16px}}
+/* Home */
+.mapp .home-head{gap:16px;padding-top:0}
+.mapp .home-head .avatar{width:48px;height:48px;border-radius:16px;font-size:15px;color:#fff;
+  background:linear-gradient(140deg,var(--v2-accent),var(--v2-accent2));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(0,0,0,.18)}
+.mapp .home-head .gym{font-size:13px;color:var(--dim);font-weight:600;letter-spacing:0;text-transform:none}
+.mapp .home-head h2{font-size:20px;font-weight:700;letter-spacing:-.02em}
+.mapp .icon-btn{width:44px;height:44px;border-radius:50%;background:var(--surface);border:1px solid var(--border);color:var(--text)}
+.mapp .bell-btn{width:44px;height:44px;border-radius:50%}
+.mapp .bell-count{background:var(--v2-red);border-color:var(--bg)}
+.mapp .member-card{margin-top:24px;border-radius:32px;padding:24px;color:#fff;background:var(--v2-hero);
+  border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 56px rgba(94,106,210,.34),inset 0 1px 0 rgba(255,255,255,.28)}
+.mapp .member-card::before{background:radial-gradient(circle,rgba(255,255,255,.32),rgba(255,255,255,0) 65%)}
+.mapp .member-card::after{display:none}
+.mapp .member-card .plan{font-family:"Inter",system-ui,sans-serif;font-size:32px;font-weight:800;letter-spacing:-.03em;margin-top:16px;color:#fff}
+.mapp .member-card .mid{color:rgba(255,255,255,.75);font-size:13px}
+.mapp .member-card .dates{margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.18)}
+.mapp .member-card .dates .lab{font-size:13px;color:rgba(255,255,255,.68);letter-spacing:0;text-transform:none;font-weight:600}
+.mapp .member-card .dates .val{font-size:15px;color:#fff}
+.mapp .member-card .days .row{font-size:13px;color:rgba(255,255,255,.75)}
+.mapp .member-card .days .row b{color:#fff}
+.mapp .member-card .progress{background:rgba(255,255,255,.18)}
+.mapp .stat-grid{gap:16px;margin-top:16px}
+.mapp .quick-grid{gap:8px}
+.mapp .quick{font-size:13px;color:var(--dim);gap:8px;padding:16px 0}
+.mapp .quick .tile{width:56px;height:56px;border-radius:20px;background:var(--surface);border:1px solid var(--border);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.mapp .offer-card{border-radius:24px;padding:24px;background:var(--surface);border:1px solid var(--border);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.mapp .offer-card .pct{font-family:"Inter",system-ui,sans-serif;font-size:32px;font-weight:800;color:var(--v2-accent)}
+.mapp .offer-card.expired{background:rgba(242,109,109,.10);border-color:rgba(242,109,109,.38)}
+.mapp .offer-card.expired .pct{color:var(--coral)}
+.mapp .today-card .ring .c{color:var(--emerald)}
+/* Attendance: calendar first, then week bars */
+.mapp .att-summary{gap:16px;margin-top:16px}
+.mapp .cal-head h3{font-size:20px;font-weight:700}
+.mapp .cal-nav{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;color:var(--text)}
+.mapp .cal-grid{gap:8px;margin-top:16px}
+.mapp .cal-grid .dow{font-size:13px;color:var(--faint);font-weight:700;padding:4px 0}
+.mapp .cal-day{height:40px;aspect-ratio:auto;border-radius:12px;font-size:13px;font-weight:600;color:var(--dim)}
+.mapp .cal-day.present{background:rgba(63,185,127,.16);color:var(--emerald)}
+.mapp .cal-day.absent{background:rgba(242,109,109,.12);color:var(--coral)}
+.mapp .cal-day.novisit{background:transparent;color:var(--dim)}
+.mapp .cal-day.rest{color:var(--faint);opacity:.55}
+.mapp .cal-day.future{opacity:.35}
+.mapp .cal-day.today{background:linear-gradient(140deg,var(--v2-accent),var(--v2-accent2));color:#fff;box-shadow:0 8px 20px rgba(110,123,242,.4)}
+.mapp .cal-day.today.present{background:linear-gradient(140deg,var(--v2-accent),var(--v2-accent2));color:#fff;box-shadow:inset 0 0 0 2px var(--v2-green),0 8px 20px rgba(110,123,242,.4)}
+.mapp .cal-day.today.absent{box-shadow:inset 0 0 0 2px var(--v2-red)}
+.mapp .cal-legend{font-size:13px;color:var(--dim);margin-top:16px;gap:24px}
+.mapp .bars{height:128px;gap:8px;padding-top:24px;margin-top:0}
+.mapp .bars::after{border-bottom:1px solid var(--border);bottom:29px}
+.mapp .bar-col{gap:8px}
+.mapp .bar-col .bar{max-width:32px;border-radius:8px 8px 4px 4px;background:var(--v2-track)}
+.mapp .bar-col .bar.hot{background:linear-gradient(180deg,var(--v2-teal),var(--v2-green));box-shadow:0 8px 24px rgba(45,212,191,.3)}
+.mapp .bar-col .bar.zero{background:var(--v2-track)}
+.mapp .bar-col .bar .n{font-family:"Inter",system-ui,sans-serif;font-size:13px;font-weight:700;color:var(--dim)}
+.mapp .bar-col .bar.hot .n{color:var(--emerald)}
+.mapp .bar-col .blab{font-size:13px;color:var(--faint);font-weight:600}
+/* Scan */
+.mapp .door-status{border-radius:24px;padding:16px;margin-top:16px;font-size:15px}
+.mapp .door-status .pulse{background:var(--v2-green)}
+.mapp .viewfinder{margin-top:16px;border-radius:32px;aspect-ratio:1/1.08;border:1px solid var(--v2-border-strong);box-shadow:var(--v2-shadow);
+  background:radial-gradient(420px 320px at 70% 20%,rgba(110,123,242,.5),transparent 65%),radial-gradient(360px 300px at 20% 90%,rgba(45,212,191,.35),transparent 65%),linear-gradient(160deg,#14161f,#07080a)}
+.mapp .viewfinder .grid-bg{background-image:linear-gradient(rgba(255,255,255,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.5) 1px,transparent 1px);opacity:.10}
+.mapp .corner{width:40px;height:40px;border:4px solid #fff}
+.mapp .corner.tl{top:24px;left:24px;border-radius:24px 0 0 0}.mapp .corner.tr{top:24px;right:24px;border-radius:0 24px 0 0}
+.mapp .corner.bl{bottom:24px;left:24px;border-radius:0 0 0 24px}.mapp .corner.br{bottom:24px;right:24px;border-radius:0 0 24px 0}
+.mapp .scan-line{left:48px;right:48px;background:linear-gradient(90deg,transparent,var(--v2-teal),transparent);box-shadow:0 0 24px var(--v2-teal)}
+.mapp .vf-label{font-size:13px;color:rgba(255,255,255,.85)}
+.mapp .vf-pill{background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.2);color:#fff}
+.mapp .id-fallback .mini-barcode{width:112px;height:auto;background:#fff;border-radius:12px;padding:8px;flex:none;overflow:hidden}
+.mapp .id-fallback .mini-barcode svg{width:100%;height:auto;display:block}
+@media(max-width:360px){.mapp .id-fallback .mini-barcode{width:88px}}
+/* Payments / diet / notices */
+.mapp .pay-hero{gap:16px;margin-top:24px}
+.mapp .pay-hero .due-card{border-radius:24px;padding:24px;background:var(--surface);border:1px solid var(--border)}
+.mapp .pay-hero .amount{font-family:"Inter",system-ui,sans-serif;font-size:32px;font-weight:800;letter-spacing:-.03em}
+.mapp .receipt-btn{font-size:13px;color:var(--v2-accent);background:rgba(110,123,242,.14);border-radius:12px;min-height:44px}
+.mapp .meal{gap:16px;padding:16px 0;border-bottom:1px solid var(--border)}
+.mapp .meal .time .t{font-family:"Inter",system-ui,sans-serif;font-size:15px}
+.mapp .meal .time .ap{font-size:13px;color:var(--faint)}
+.mapp .meal .rail i{border-color:var(--v2-accent)} .mapp .meal .rail::after{background:var(--border)}
+.mapp .meal h4{font-size:15px}.mapp .meal p{font-size:13px;color:var(--dim)}
+.mapp .meal .kcal{font-size:13px;color:var(--emerald)}
+.mapp .notice-card{gap:16px}.mapp .notice-card h4{font-size:15px}.mapp .notice-card p{font-size:13px;color:var(--dim)}
+.mapp .stack{gap:16px;margin-top:16px}
+.mapp .remember-note{background:rgba(63,185,127,.10);border:1px solid rgba(63,185,127,.28);border-radius:24px;padding:16px;font-size:13px;color:var(--dim)}
+.mapp .remember-note svg.ic{color:var(--emerald)} .mapp .remember-note b{color:var(--text)}
+.mapp .form-error,.mapp .denied-note{background:rgba(242,109,109,.10);border:1px solid rgba(242,109,109,.32);border-radius:24px;padding:16px;font-size:13px;color:var(--dim)}
+.mapp .form-error svg.ic,.mapp .denied-note svg.ic{color:var(--coral)}
+.mapp .empty-note{font-size:13px;color:var(--dim)}
+.mapp .phone-link{color:var(--v2-accent);font-size:15px}
+/* Profile + digital ID + barcode */
+.mapp .profile-screen .profile-head{padding-top:0}
+.mapp .profile-head .avatar{width:64px;height:64px;border-radius:20px;font-size:20px;color:#fff;
+  background:linear-gradient(140deg,var(--v2-accent),var(--v2-accent2));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(0,0,0,.18)}
+.mapp .profile-screen .profile-head .avatar{width:64px;height:64px;font-size:20px}
+.mapp .profile-head h2{font-size:20px;font-weight:700;margin-top:16px}
+.mapp .profile-screen .profile-head h2{font-size:20px}
+.mapp .profile-head p{font-size:13px;color:var(--dim)}
+.mapp .digital-id,.mapp .profile-screen .digital-id{margin-top:24px;border-radius:32px;padding:24px;color:#fff;
+  background:var(--v2-id);border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 56px rgba(94,106,210,.34),inset 0 1px 0 rgba(255,255,255,.3)}
+.mapp .digital-id::before{background:radial-gradient(circle,rgba(255,255,255,.3),rgba(255,255,255,0) 65%)}
+.mapp .digital-id .tiny{color:rgba(255,255,255,.68)}
+.mapp .digital-id .small{color:rgba(255,255,255,.75)}
+.mapp .digital-id-side .lab{font-size:13px;color:rgba(255,255,255,.68);letter-spacing:0;text-transform:none;font-weight:600}
+.mapp .digital-id-side .val{font-size:15px;color:#fff}
+.mapp .barcode-real,.mapp .profile-screen .barcode-real{height:auto;margin-top:24px;background:#fff;border-radius:16px;padding:16px;overflow:hidden}
+.mapp .barcode-real svg{width:100%;height:auto;display:block}
+.mapp .barcode-id{text-align:center;color:#1d1d1f;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  font-size:13px;font-weight:700;letter-spacing:.24em;margin-top:8px}
+.mapp .logout-btn{background:rgba(242,109,109,.12);border:1px solid rgba(242,109,109,.32);color:var(--coral);border-radius:16px;font-size:15px;min-height:56px;margin-top:16px}
+/* Appearance segmented (Profile > Settings only) */
+.mapp .appearance-card{padding:24px}
+.mapp .appearance-label{font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-bottom:16px}
+.mapp .appearance-seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--v2-input);border:1px solid var(--border)}
+.mapp .appearance-seg button{flex:1;min-height:44px;border-radius:999px;font-weight:700;font-size:13px;color:var(--dim);background:transparent;border:0;cursor:pointer}
+.mapp .appearance-seg button.on{background:var(--v2-surface-solid);color:var(--text);box-shadow:0 4px 16px rgba(0,0,0,.14)}
+/* Floating glass bottom nav + raised Scan (explicit centering) */
+.mapp .bottom-nav{position:fixed;left:50%;right:auto;transform:translateX(-50%);width:100%;max-width:430px;box-sizing:border-box;
+  bottom:0;padding:0 16px max(16px,env(safe-area-inset-bottom,0px));background:none;z-index:55}
+.mapp .nav-bar{display:flex;align-items:center;background:var(--v2-glass-nav);border:1px solid var(--v2-border-strong);border-radius:32px;
+  padding:8px;box-shadow:0 16px 48px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.16);
+  backdrop-filter:blur(28px) saturate(1.7);-webkit-backdrop-filter:blur(28px) saturate(1.7)}
+.mapp .nav-item{flex:1;min-width:0;flex-direction:column;gap:4px;padding:8px 0;border-radius:24px;color:var(--dim);font-size:13px;font-weight:600;min-height:52px;white-space:nowrap}
+.mapp .nav-item svg.ic{width:20px;height:20px}
+.mapp .nav-item.active{color:var(--text);background:var(--surface-2)}
+.mapp .nav-item.active svg.ic{color:var(--v2-accent)}
+.mapp .nav-scan{flex:none;width:56px;flex-direction:column;gap:0;color:var(--dim);font-size:13px;font-weight:700;min-height:52px}
+.mapp .nav-scan .scan-fab{width:56px;height:56px;border-radius:50%;margin-top:-32px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(140deg,var(--v2-accent),var(--v2-accent2));border:4px solid var(--bg);
+  box-shadow:0 12px 32px rgba(110,123,242,.4),inset 0 1px 0 rgba(255,255,255,.4)}
+.mapp .nav-scan .scan-fab svg.ic{width:24px;height:24px}
+.mapp .nav-scan.active{color:var(--v2-accent)}
+@media(max-width:400px){.mapp .nav-item{font-size:13px}.mapp .nav-scan{font-size:13px}}
+@media(max-width:360px){.mapp .nav-item{font-size:13px;letter-spacing:-.03em}}
+/* Sheet / toast glass */
+.mapp .sheet{background:var(--v2-glass-nav);border:1px solid var(--v2-border-strong);border-bottom:none;border-radius:32px 32px 0 0;color:var(--text);
+  box-shadow:var(--v2-shadow);backdrop-filter:blur(32px) saturate(1.7);-webkit-backdrop-filter:blur(32px) saturate(1.7);
+  padding:16px 24px calc(24px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+.mapp .sheet h3{font-size:20px;font-weight:700}
+.mapp .sheet .sheet-body{font-size:13px;color:var(--dim)} .mapp .sheet .sheet-body b{color:var(--text)}
+.mapp .sheet .grab::after{background:var(--v2-border-strong)}
+.mapp .sheet-close{background:var(--surface-2);border:1px solid var(--border);color:var(--dim);border-radius:50%}
+.mapp .sheet-icon.green{background:rgba(63,185,127,.15);color:var(--emerald)}
+.mapp .sheet-icon.red{background:rgba(242,109,109,.14);color:var(--coral)}
+.mapp .sheet-icon.amber{background:rgba(240,161,60,.15);color:var(--saffron)}
+.mapp .toast{background:var(--v2-surface-solid);border:1px solid var(--v2-border-strong);color:var(--text);border-radius:16px;
+  box-shadow:var(--v2-shadow);font-size:13px;bottom:calc(112px + env(safe-area-inset-bottom,0px))}
+.mapp .toast svg.ic{color:var(--emerald)} .mapp .toast-error svg.ic{color:var(--coral)} .mapp .toast-info svg.ic{color:var(--saffron)}
+html:has(.mapp){scrollbar-color:var(--v2-border-strong,#33406a) transparent}
+@media print{.mapp .sheet{background:#fff;color:#111}}
