@@ -176,6 +176,7 @@ const ICONS = {
   back: '<path d="m14.5 5-7 7 7 7"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3.5v4h-4"/>',
   device: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  edit: '<path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z"/><path d="m14.5 6.5 3 3"/>',
 };
 function Ic({ n, s = 22 }) {
   return (
@@ -2843,18 +2844,18 @@ export default function AdminMobile() {
             actions={(
               <>
                 {validMobile
-                  ? <a href={`tel:+${waNumber(s.parentPhone)}`}>Call</a>
-                  : <button type="button" disabled>Call</button>}
+                  ? <a href={`tel:+${waNumber(s.parentPhone)}`}><Ic n="phone" s={17} />Call</a>
+                  : <button type="button" disabled><Ic n="phone" s={17} />Call</button>}
                 {validMobile
                   ? <a href={`https://wa.me/${waNumber(s.parentPhone)}?text=${encodeURIComponent(waText)}`}
-                      target="_blank" rel="noreferrer">WhatsApp</a>
-                  : <button type="button" disabled>WhatsApp</button>}
+                      target="_blank" rel="noreferrer"><Ic n="msg" s={17} />WhatsApp</a>
+                  : <button type="button" disabled><Ic n="msg" s={17} />WhatsApp</button>}
                 {canCollect
-                  ? <button type="button" className="primary" onClick={() => openCollect(s)}>Collect</button>
-                  : <button type="button" disabled>Collect</button>}
+                  ? <button type="button" className="primary" onClick={() => openCollect(s)}><Ic n="wallet" s={17} />Collect</button>
+                  : <button type="button" disabled><Ic n="wallet" s={17} />Collect</button>}
                 {canWriteMembers
-                  ? <button type="button" onClick={() => openEdit(s)}>Edit</button>
-                  : <button type="button" disabled>Edit</button>}
+                  ? <button type="button" onClick={() => openEdit(s)}><Ic n="edit" s={17} />Edit</button>
+                  : <button type="button" disabled><Ic n="edit" s={17} />Edit</button>}
               </>
             )}
           />

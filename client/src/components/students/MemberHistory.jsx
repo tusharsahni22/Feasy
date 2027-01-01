@@ -197,11 +197,11 @@ export default function MemberHistory({
       <div className="mh-hero">
         <div className="mh-hero-top">
           <div className="mh-avatar-ring"><div className="mh-avatar">{initials(student.name || '?')}</div></div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="mh-hero-name">{student.name || 'Member'}</div>
+          <div className="mh-hero-main">
+            <div className="mh-hero-name" title={student.name || 'Member'}>{student.name || 'Member'}</div>
             <div className="mh-hero-sub">
-              {memberIdOf(student)} · {planLabel} plan
-              {student.parentPhone ? ` · ${student.parentPhone}` : ''}
+              <span>{memberIdOf(student)} · {planLabel} plan</span>
+              {student.parentPhone ? <span>{student.parentPhone}</span> : null}
             </div>
             <div className="mh-chips">
               <span className={`mh-chip ${statusTone}`}><span className="dot" />{status}</span>
@@ -209,11 +209,11 @@ export default function MemberHistory({
                 ? <span className="mh-chip warn">{money(dues.amountDue)} due</span>
                 : dues.status === 'due_soon'
                   ? <span className="mh-chip warn">Due soon</span>
-                  : <span className="mh-chip">Paid till {formatDate(student.subscriptionEnd)}</span>}
+                  : null}
             </div>
           </div>
           <div className="mh-ring">
-            <svg width="80" height="80" viewBox="0 0 76 76" role="img" aria-label="Days left">
+            <svg width="64" height="64" viewBox="0 0 76 76" role="img" aria-label="Days left">
               <circle cx="38" cy="38" r={R} fill="none" stroke="rgba(255,255,255,.18)" strokeWidth="8" />
               <circle cx="38" cy="38" r={R} fill="none"
                 stroke={ring.left < 0 ? '#fb7185' : ring.left <= 7 ? '#f5a623' : '#2dd4bf'}
@@ -234,17 +234,13 @@ export default function MemberHistory({
             <b>{dues.amountDue > 0
               ? `${money(dues.amountDue)} · ${dues.dueLabel || 'fee due'}`
               : dues.nextDue
-                ? `${money(dues.nextDue.amount)} by ${formatDate(dues.nextDue.date)}`
+                ? `${money(dues.nextDue.amount)} · ${formatDate(dues.nextDue.date, { day: '2-digit', month: 'short' })}`
                 : 'Nothing pending'}</b></div>
-          <div><span>Monthly fee</span><b>{student.monthlyFee != null ? money(student.monthlyFee) : '—'}</b></div>
+          <div><span>Fee/mo</span><b>{student.monthlyFee != null ? money(student.monthlyFee) : '—'}</b></div>
           <div><span>Joined</span><b>{formatDate(membership.joinedAt || student.subscriptionStart || student.createdAt)}</b></div>
         </div>
         {(dues.lastFeeLabel || dues.statusLabel) && (
-          <div style={{ position: 'relative', zIndex: 1, marginTop: 12, fontSize: 13,
-            color: 'rgba(255,255,255,.82)', lineHeight: 1.55 }}>
-            {dues.statusLabel}
-            {dues.lastFeeLabel ? <> · {dues.lastFeeLabel}</> : null}
-          </div>
+          <div className="mh-lastfee">{dues.lastFeeLabel || dues.statusLabel}</div>
         )}
       </div>
 

@@ -713,6 +713,9 @@
 .aapp .sheet h3{font-size:20px;font-weight:700}
 .aapp .sheet .sub{font-size:13px;color:var(--muted)}
 .aapp .sheet-close{background:var(--card);border-color:var(--line);color:var(--muted)}
+/* Member profile sheet: sticky tabs + action bar opaque in both themes */
+.aapp .mh-tabs{background:var(--v2-surface-solid)}
+.aapp .mh-actions{background:var(--v2-surface-solid);border-top-color:var(--line)}
 .aapp .grab{background:var(--v2-track)}
 .aapp .method{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:16px;min-height:48px;font-size:13px}
 .aapp .method.on{background:rgba(110,123,242,.16);border-color:var(--v2-accent);color:var(--v2-accent)}
