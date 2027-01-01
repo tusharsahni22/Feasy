@@ -11,12 +11,33 @@ import { clampLimit, requireFiniteNumber, optionalFiniteNumber, requireValidDate
 import { computeDues, duesPaymentWindow } from '../utils/dues.js';
 
 const METHODS = ['cash', 'upi', 'card', 'bank', 'other'];
+export const PAYMENT_TAGS = ['on_time', 'late_fee', 'extension', 'extension_without_fee', 'admission', 'other'];
 
-// GET /api/payments?student=&from=&to=&method=&limit=
+/** Normalise a client tag ('Late fee', 'late-fee', 'extension without fee')
+ *  to the stored enum value; '' when absent, null when unrecognised. */
+export function normalizePaymentTag(raw) {
+  if (raw === undefined || raw === null || raw === '') return '';
+  const key = String(raw).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return PAYMENT_TAGS.includes(key) ? key : null;
+}
+
+// GET /api/payments?student=&from=&to=&method=&tag=&forMonth=&limit=
 export const listPayments = asyncHandler(async (req, res) => {
-  const { student, from, to, method, limit } = req.query;
+  const { student, from, to, method, tag, forMonth, limit } = req.query;
   const filter = { tenantId: req.tenantId };
   if (student) filter.student = student;
+  if (tag !== undefined && tag !== '') {
+    if (tag === 'untagged') filter.$or = [{ tag: '' }, { tag: { $exists: false } }];
+    else {
+      const normalized = normalizePaymentTag(tag);
+      if (!normalized) throw new ApiError(400, `tag must be one of: ${PAYMENT_TAGS.join(', ')}, untagged`);
+      filter.tag = normalized;
+    }
+  }
+  if (forMonth !== undefined && forMonth !== '') {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(forMonth))) throw new ApiError(400, 'forMonth must be YYYY-MM');
+    filter.forMonth = String(forMonth);
+  }
   if (method) {
     if (!METHODS.includes(method)) throw new ApiError(400, `method must be one of: ${METHODS.join(', ')}`);
     filter.method = method;
@@ -30,7 +51,7 @@ export const listPayments = asyncHandler(async (req, res) => {
   }
 
   const payments = await Payment.find(filter)
-    .populate({ path: 'student', select: 'name parentName classPlan', populate: { path: 'classPlan', select: 'name' } })
+    .populate({ path: 'student', select: 'name parentName parentPhone barcode plan monthlyFee subscriptionEnd status remainingDays classPlan', populate: { path: 'classPlan', select: 'name' } })
     .sort({ paidAt: -1 })
     .limit(clampLimit(limit, 200, 1000))
     .lean();
@@ -100,6 +121,8 @@ export const createPayment = asyncHandler(async (req, res) => {
     student: studentId,
     method,
     forMonth,
+    tag: rawTag,
+    customTag: rawCustomTag,
     note,
     paidAt,
     renew,
@@ -144,6 +167,22 @@ export const createPayment = asyncHandler(async (req, res) => {
   const when = parsedPaidAt ? parsedPaidAt.date : new Date();
   if (forMonth !== undefined && forMonth !== '' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(forMonth))) {
     throw new ApiError(400, 'forMonth must be YYYY-MM');
+  }
+  // Fee tag: enum only (labels like "Late fee" are normalised); a custom
+  // tag is short free text and only meaningful with tag 'other'.
+  const tag = normalizePaymentTag(rawTag);
+  if (tag === null) {
+    throw new ApiError(400, `tag must be one of: ${PAYMENT_TAGS.join(', ')}`);
+  }
+  let customTag = '';
+  if (rawCustomTag !== undefined && rawCustomTag !== null && rawCustomTag !== '') {
+    if (typeof rawCustomTag !== 'string' || rawCustomTag.trim().length > 40) {
+      throw new ApiError(400, 'customTag must be text of 40 characters or less');
+    }
+    if (tag !== 'other') {
+      throw new ApiError(400, 'customTag is only allowed when tag is other');
+    }
+    customTag = rawCustomTag.trim();
   }
   if (renewPlan !== undefined && !PLAN_MONTHS[renewPlan]) {
     throw new ApiError(400, `renewPlan must be one of: ${Object.keys(PLAN_MONTHS).join(', ')}`);
@@ -274,6 +313,8 @@ export const createPayment = asyncHandler(async (req, res) => {
       amount,
       method: method || 'cash',
       forMonth: forMonth || monthKey(when),
+      tag,
+      customTag,
       note,
       paidAt: when,
       renewed: shouldRenew,
@@ -336,6 +377,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     description: `Recorded payment of ₹${amount} (${payment.method}) for member ${student.name}${shouldRenew ? ' (Renewed)' : ''}`,
     changes: {
       amount, method: payment.method, renewed: shouldRenew, autoRenewed,
+      forMonth: payment.forMonth, tag: payment.tag, customTag: payment.customTag,
       extendMode: extendMode || (shouldRenew ? 'from_end' : 'none'),
       studentId: String(student._id),
       previousSubscriptionEnd,

@@ -60,7 +60,7 @@ export const getSummary = asyncHandler(async (req, res) => {
   // quarterly/annual members who paid for their cycle are not in dues,
   // expired members owe the renewal fee, advance payments carry forward.
   const duesPayments = await Payment.find({ tenantId, ...duesPaymentWindow(now) })
-    .select('student amount forMonth paidAt createdAt')
+    .select('student amount forMonth paidAt createdAt tag customTag method')
     .lean();
   const paymentsByStudent = groupPaymentsByStudent(duesPayments);
 
@@ -256,11 +256,11 @@ export const getDues = asyncHandler(async (req, res) => {
   const [students, payments] = await Promise.all([
     Student.find({ tenantId, status: 'active' }).populate('classPlan', 'name').lean(),
     Payment.find({ tenantId, ...duesPaymentWindow() })
-      .select('student amount forMonth paidAt createdAt')
+      .select('student amount forMonth paidAt createdAt tag customTag method')
       .lean(),
   ]);
   const paymentsByStudent = groupPaymentsByStudent(payments);
-  const dues = students
+  const all = students
     .map((s) => {
       const d = computeDues(s, paymentsByStudent.get(String(s._id)) || []);
       return {
@@ -269,15 +269,28 @@ export const getDues = asyncHandler(async (req, res) => {
         }),
         amountDue: d.amountDue,
         dueLabel: d.dueLabel,
+        duesStatus: d.status,
+        duesStatusLabel: d.statusLabel,
+        duesMessage: d.message,
+        lastFee: d.lastFee,
+        lastFeeLabel: d.lastFeeLabel,
+        nextDue: d.nextDue,
+        nextDueLabel: d.nextDueLabel,
         periodFee: d.periodFee,
         expired: d.expired,
       };
-    })
-    .filter((s) => s.amountDue > 0)
+    });
+  const dues = all.filter((s) => s.amountDue > 0)
     .sort((a, b) => b.amountDue - a.amountDue);
+  // Due soon = current cycle paid, next cycle falls due within 7 days.
+  // Surfaced for collection, but NOT counted in totalDue (not yet due).
+  const dueSoon = all.filter((s) => s.amountDue === 0 && s.duesStatus === 'due_soon')
+    .sort((a, b) => String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || '')));
   res.json({
     dues: dues.slice(0, limit),
+    dueSoon: dueSoon.slice(0, limit),
     totalDue: dues.reduce((sum, s) => sum + s.amountDue, 0),
     membersDue: dues.length,
+    membersDueSoon: dueSoon.length,
   });
 });

@@ -12,9 +12,10 @@ import {
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { MAIN_ORIGIN } from '../lib/host.js';
-import { PLAN_LABELS, PLAN_OPTIONS } from '../lib/constants.js';
-import { money as moneyFmt, moneyShort, initials, symbolFor } from '../lib/format.js';
+import { PLAN_LABELS, PLAN_OPTIONS, PAYMENT_TAGS } from '../lib/constants.js';
+import { money as moneyFmt, moneyShort, initials, symbolFor, feeMonthOptions, formatMonthKey } from '../lib/format.js';
 import MemberHistory from '../components/students/MemberHistory.jsx';
+import PaymentTagPill from '../components/students/PaymentTagPill.jsx';
 import './AdminMobile.css';
 
 /* Prototype icon set, verbatim paths (24x24, stroke 1.9). */
@@ -672,23 +673,34 @@ export default function AdminMobile() {
 
   const { summary, students, payments, enquiries, notices, classes } = core;
   const curMonth = monthKeyOf(new Date());
+  /* Dues come from the server billing-cycle model (decorateStudent):
+     amountDue is only money already due for the current cycle — a fee
+     cleared today for last month does NOT make this month "cleared";
+     the next cycle shows as nextDue / due_soon instead. Local fallback
+     only if an older API response lacks the fields. */
   const paidThisMonth = useMemo(() => {
     const map = new Map();
     for (const p of payments) {
-      const forMonth = p.forMonth || (p.paidAt ? monthKeyOf(new Date(p.paidAt)) : '');
-      if (forMonth !== curMonth) continue;
+      if (!p.paidAt || monthKeyOf(new Date(p.paidAt)) !== curMonth) continue;
       const id = String(p.student?._id || p.student || '');
       if (id) map.set(id, (map.get(id) || 0) + (p.amount || 0));
     }
     return map;
   }, [payments, curMonth]);
   const dueFor = useCallback(
-    (s) => Math.max(0, (s?.monthlyFee || 0) - (paidThisMonth.get(String(s?._id)) || 0)),
+    (s) => (s?.amountDue != null ? Math.max(0, s.amountDue)
+      : Math.max(0, (s?.monthlyFee || 0) - (paidThisMonth.get(String(s?._id)) || 0))),
     [paidThisMonth]
   );
   const duesList = useMemo(
     () => students.filter((s) => s.status === 'active' && dueFor(s) > 0)
       .sort((a, b) => dueFor(b) - dueFor(a)),
+    [students, dueFor]
+  );
+  const dueSoonList = useMemo(
+    () => students.filter((s) => s.status === 'active' && dueFor(s) === 0
+      && s.duesStatus === 'due_soon')
+      .sort((a, b) => String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || ''))),
     [students, dueFor]
   );
   const expiringSoon = useMemo(() => {
@@ -717,6 +729,7 @@ export default function AdminMobile() {
 
   /* ---------- members search (server q, race-guarded, +91 normalised) ---------- */
   const [memberQ, setMemberQ] = useState('');
+  const [payTagFilter, setPayTagFilter] = useState('all');
   const [memberChip, setMemberChip] = useState('All');
   const [memberResults, setMemberResults] = useState(null);
   const [memberSearchError, setMemberSearchError] = useState('');
@@ -742,7 +755,7 @@ export default function AdminMobile() {
   }, [memberQ]);
   const memberRows = (memberResults ?? students).filter((s) => {
     if (memberChip === 'All') return true;
-    if (memberChip === 'Dues') return dueFor(s) > 0;
+    if (memberChip === 'Dues') return dueFor(s) > 0 || s.duesStatus === 'due_soon';
     if (memberChip === 'Expired') return statusOf(s) === 'Expired';
     return statusOf(s) === 'Active' || statusOf(s) === 'Expiring';
   });
@@ -750,6 +763,7 @@ export default function AdminMobile() {
   /* ---------- record fee sheet (busy-locked, idempotent) ---------- */
   const [collect, setCollect] = useState({
     q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '', paidDate: '', extendMode: 'from_end', renewUntil: '',
+    forMonth: curMonth, tag: 'on_time', customTag: '',
   });
   const collectBusyRef = useRef(false);
   const [collectServerResults, setCollectServerResults] = useState(null);
@@ -763,6 +777,7 @@ export default function AdminMobile() {
       amount: student ? (dueFor(student) || student.monthlyFee || '') : '',
       method: 'upi', busy: false, idemKey: newIdempotencyKey(),
       paidDate: todayStr(), extendMode: 'from_end', renewUntil: '',
+      forMonth: curMonth, tag: 'on_time', customTag: '',
     });
     setSheet({ kind: 'collect' });
   };
@@ -810,6 +825,7 @@ export default function AdminMobile() {
     const amount = Number(String(collect.amount).replace(/[^\d.]/g, ''));
     if (!amount || amount <= 0) { toastErr('Enter the fee amount'); return; }
     if ((collect.paidDate || todayStr()) > todayStr()) { toastErr('Payment date cannot be in the future'); return; }
+    if (collect.tag === 'other' && collect.customTag.trim().length > 40) { toastErr('Custom tag must be 40 characters or less'); return; }
     if (collect.extendMode === 'till_date') {
       const floor = collectCurExpiry >= todayStr() ? collectCurExpiry : todayStr();
       if (!collect.renewUntil) { toastErr('Pick the date membership should be valid till'); return; }
@@ -823,7 +839,9 @@ export default function AdminMobile() {
          editing student/amount/method mints a fresh key (see sheet). */
       await api.post('/payments', {
         student: collectSel._id, amount, method: collect.method,
-        forMonth: (collect.paidDate || todayStr()).slice(0, 7), paidAt: collect.paidDate || todayStr(),
+        forMonth: collect.forMonth || curMonth, paidAt: collect.paidDate || todayStr(),
+        tag: collect.tag || 'on_time',
+        ...(collect.tag === 'other' && collect.customTag.trim() ? { customTag: collect.customTag.trim() } : {}),
         extendMode: collect.extendMode,
         renew: collect.extendMode !== 'none',
         ...(collect.extendMode === 'till_date' && collect.renewUntil
@@ -1273,7 +1291,7 @@ export default function AdminMobile() {
     setSheet(null);
     setConfirmDlg(null);
     setMemberQ(''); setMemberChip('All'); setMemberResults(null); setMemberSearchError('');
-    setCollect({ q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '' });
+    setCollect({ q: '', selId: '', selStudent: null, amount: '', method: 'upi', busy: false, idemKey: '', paidDate: '', extendMode: 'from_end', renewUntil: '', forMonth: curMonth, tag: 'on_time', customTag: '' });
     setCollectServerResults(null);
     setPinForm({ pin: '', busy: false });
     setAddForm({ name: '', mobile: '', parentName: '', emergency: '', classPlan: '', plan: 'quarterly', start: todayStr(), busy: false });
@@ -1313,27 +1331,47 @@ export default function AdminMobile() {
   ) : null);
 
   /* ---------- shared rows ---------- */
+  /* Member profile opens from ANY name/avatar: resolve the full student
+     from the loaded list when only a partial row (payment/attendance)
+     was clicked; history fetch fills the rest. */
+  const openMember = (studentOrId, fallback = null) => {
+    const id = String(studentOrId?._id || studentOrId || '');
+    if (!id) return;
+    const full = students.find((st) => String(st._id) === id);
+    setSheet({ kind: 'member', student: full || fallback || studentOrId });
+  };
   const memberRow = (s, i, extra) => (
     <button key={s._id} type="button" className="listrow"
-      onClick={() => setSheet({ kind: 'member', student: s })}>
+      onClick={() => openMember(s)}>
       <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
       <span className="grow">
         <b>{s.name}</b>
         <span>{memberIdOf(s)} · {planNameOf(s)} · expires {fmtD(s.subscriptionEnd)}</span>
       </span>
-      {extra || <Pill>{dueFor(s) > 0 && statusOf(s) === 'Active' ? 'Dues' : statusOf(s)}</Pill>}
+      {extra || <Pill>{dueFor(s) > 0 && statusOf(s) === 'Active' ? 'Dues' : s.duesStatus === 'due_soon' ? 'Due soon' : statusOf(s)}</Pill>}
     </button>
   );
-  const payRow = (p, i) => (
-    <div key={p._id || i} className="listrow">
-      <span className={`ini ${accentFor(i)}`}>{initials(p.student?.name || '?')}</span>
-      <span className="grow">
-        <b>{p.student?.name || 'Deleted member'}</b>
-        <span>{p.student?.classPlan?.name || PLAN_LABELS[p.student?.plan] || 'Fee'} · {cap(p.method)} · {relDay(p.paidAt)}</span>
-      </span>
-      <span className="amt" style={{ color: 'var(--green)' }}>+{money(p.amount)}</span>
-    </div>
-  );
+  const payRow = (p, i) => {
+    const sid = p.student?._id || p.student;
+    const inner = (
+      <>
+        <span className={`ini ${accentFor(i)}`}>{initials(p.student?.name || '?')}</span>
+        <span className="grow">
+          <b>{p.student?.name || 'Deleted member'}</b>
+          <span>{cap(p.method)} · {relDay(p.paidAt)}{p.forMonth ? ` · fee for ${formatMonthKey(p.forMonth)}` : ''}</span>
+          <span style={{ display: 'flex', marginTop: 6 }}><PaymentTagPill payment={p} /></span>
+        </span>
+        <span className="amt" style={{ color: 'var(--green)' }}>+{money(p.amount)}</span>
+      </>
+    );
+    return sid && p.student?.name ? (
+      <button key={p._id || i} type="button" className="listrow"
+        aria-label={`Open profile of ${p.student.name}`}
+        onClick={() => openMember(sid, p.student)}>{inner}</button>
+    ) : (
+      <div key={p._id || i} className="listrow">{inner}</div>
+    );
+  };
   const genericRow = (title, subText, right, icon, i = 0) => (
     <div className="listrow" key={`${title}-${i}`}>
       <span className={`ini ${accentFor(i)}`}>{icon ? <Ic n={icon} /> : initials(title)}</span>
@@ -1549,9 +1587,13 @@ export default function AdminMobile() {
           <div className="card">
             {duesList.slice(0, 50).map((s, i) => (
               <div className="listrow" key={s._id}>
-                <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
-                <span className="grow"><b>{s.name}</b>
-                  <span>{memberIdOf(s)} · {planNameOf(s)} · expires {fmtD(s.subscriptionEnd)}</span></span>
+                <button type="button" className="grow" style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', minWidth: 0 }}
+                  aria-label={`Open profile of ${s.name}`} onClick={() => openMember(s)}>
+                  <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
+                  <span className="grow"><b>{s.name}</b>
+                    <span>{s.duesStatusLabel || `${memberIdOf(s)} · expires ${fmtD(s.subscriptionEnd)}`}</span>
+                    {s.lastFeeLabel && <span>{s.lastFeeLabel}</span>}</span>
+                </button>
                 <span style={{ textAlign: 'right' }}>
                   <span className="amt">{money(dueFor(s))}</span><br />
                   {canCollect && (
@@ -1562,12 +1604,50 @@ export default function AdminMobile() {
               </div>
             ))}
           </div>
-        ) : emptyCard('No dues pending this month. 🎉')}
+        ) : emptyCard('No dues pending. 🎉')}
+        {dueSoonList.length > 0 && (
+          <>
+            <div className="sec"><h3>Due soon</h3>
+              <span className="small muted">Next cycle within 7 days</span></div>
+            <div className="card">
+              {dueSoonList.slice(0, 50).map((s, i) => (
+                <div className="listrow" key={s._id}>
+                  <button type="button" className="grow" style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', minWidth: 0 }}
+                    aria-label={`Open profile of ${s.name}`} onClick={() => openMember(s)}>
+                    <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
+                    <span className="grow"><b>{s.name}</b>
+                      <span>{s.nextDueLabel || `Paid till ${fmtD(s.subscriptionEnd)}`}</span>
+                      {s.lastFeeLabel && <span>{s.lastFeeLabel}</span>}</span>
+                  </button>
+                  <span style={{ textAlign: 'right' }}>
+                    <span className="amt">{money(s.nextDue?.amount || s.monthlyFee || 0)}</span><br />
+                    {canCollect && (
+                      <button type="button" className="link" style={{ padding: '4px 0' }}
+                        onClick={() => openCollect(s)}>Collect</button>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
         <div className="sec"><h3>Recent transactions</h3>
           {payments.length > 20 && <span className="small muted">Latest 20 of {payments.length}</span>}</div>
-        {core.loading ? loadingCard() : payments.length ? (
-          <div className="card">{payments.slice(0, 20).map(payRow)}</div>
-        ) : emptyCard('No transactions yet.')}
+        <div className="chips" role="group" aria-label="Filter by fee tag">
+          {[['all', 'All tags'], ...PAYMENT_TAGS.map((t) => [t.value, t.label]), ['untagged', 'Untagged']]
+            .map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={payTagFilter === value}
+                className={`chip${payTagFilter === value ? ' on' : ''}`}
+                onClick={() => setPayTagFilter(value)}>{label}</button>
+            ))}
+        </div>
+        {core.loading ? loadingCard() : (() => {
+          const filtered = payments.filter((p) => payTagFilter === 'all'
+            || (payTagFilter === 'untagged' ? !p.tag : p.tag === payTagFilter));
+          return filtered.length ? (
+            <div className="card">{filtered.slice(0, 20).map(payRow)}</div>
+          ) : emptyCard(payTagFilter === 'all' ? 'No transactions yet.' : 'No payments with this tag yet.');
+        })()}
         {canCollect && (
           <button type="button" className="btn" style={{ marginTop: 16 }} onClick={() => openCollect(null)}>
             + Record fee
@@ -1896,11 +1976,20 @@ export default function AdminMobile() {
             <button type="button" onClick={() => { loadSub('attendance'); refreshCore(); toast('Feed refreshed'); }}>Refresh</button></div>
           {d.loading && !records.length ? loadingCard() : records.length ? (
             <div className="card">
-              {records.map((r, i) => genericRow(
-                r.studentId?.name || r.student?.name || 'Member',
-                `${memberIdOf(r.studentId || r.student || {})} · In ${timeOf(r.checkIn)}${r.checkOut ? ` · Out ${timeOf(r.checkOut)}` : ''}`,
-                <Pill>{r.status === 'absent' ? 'Absent' : r.checkOut ? 'Done' : 'In gym'}</Pill>, null, i
-              ))}
+              {records.map((r, i) => {
+                const stu = r.studentId || r.student || {};
+                const sid = stu._id || r.studentId;
+                return (
+                  <button key={r._id || i} type="button" className="listrow"
+                    aria-label={`Open profile of ${stu.name || 'member'}`}
+                    onClick={() => openMember(sid, stu)}>
+                    <span className={`ini ${accentFor(i)}`}>{initials(stu.name || '?')}</span>
+                    <span className="grow"><b>{stu.name || 'Member'}</b>
+                      <span>{memberIdOf(stu)} · In {timeOf(r.checkIn)}{r.checkOut ? ` · Out ${timeOf(r.checkOut)}` : ''}</span></span>
+                    <Pill>{r.status === 'absent' ? 'Absent' : r.checkOut ? 'Done' : 'In gym'}</Pill>
+                  </button>
+                );
+              })}
             </div>
           ) : emptyCard('No check-ins yet today.')}
           <button type="button" className="btn ghost" style={{ marginTop: 16 }}
@@ -2002,7 +2091,8 @@ export default function AdminMobile() {
           {!sel && q && (
             <div className="card" style={{ marginBottom: 14 }}>
               {results.length ? results.map((s, i) => (
-                <button key={s._id} type="button" className="studentrow"
+                <div key={s._id} className="studentrow">
+                <button type="button" className="grow" style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', minWidth: 0 }}
                   onClick={() => setDietForm((f) => ({
                     ...f, studentId: s._id, q: s.name,
                     title: s.dietPlan?.title || f.title,
@@ -2014,6 +2104,9 @@ export default function AdminMobile() {
                   <span className="grow"><b>{s.name}</b><span>{memberIdOf(s)} · {s.parentPhone}</span></span>
                   {s.dietPlan?.title ? <Pill>Active</Pill> : null}
                 </button>
+                <button type="button" className="link" aria-label={`Open profile of ${s.name}`}
+                  onClick={() => openMember(s)}>Profile</button>
+                </div>
               )) : <div className="empty">No member matches “{dietForm.q}”.</div>}
             </div>
           )}
@@ -2161,10 +2254,15 @@ export default function AdminMobile() {
           <div className="sec"><h3>Recent reminders</h3></div>
           {logs.length ? (
             <div className="card">
-              {logs.slice(0, 10).map((l, i) => genericRow(
-                l.student?.name || 'Member',
-                `${cap(l.channel)} · ${relDay(l.sentAt)} · ${(l.message || '').slice(0, 60)}`,
-                <Pill>{l.status === 'sent' ? 'Done' : l.status === 'simulated' ? 'Simulated' : cap(l.status)}</Pill>, 'send', i
+              {logs.slice(0, 10).map((l, i) => (
+                <button key={l._id || i} type="button" className="listrow"
+                  aria-label={`Open profile of ${l.student?.name || 'member'}`}
+                  onClick={() => openMember(l.student?._id || l.student, l.student)}>
+                  <span className={`ini ${accentFor(i)}`}>{initials(l.student?.name || '?')}</span>
+                  <span className="grow"><b>{l.student?.name || 'Member'}</b>
+                    <span>{cap(l.channel)} · {relDay(l.sentAt)} · {(l.message || '').slice(0, 60)}</span></span>
+                  <Pill>{l.status === 'sent' ? 'Done' : l.status === 'simulated' ? 'Simulated' : cap(l.status)}</Pill>
+                </button>
               ))}
             </div>
           ) : emptyCard('No reminders sent yet.')}
@@ -2709,56 +2807,62 @@ export default function AdminMobile() {
         </>
       );
     } else if (sheet.kind === 'member') {
-      const s = sheet.student;
+      const s = { ...sheet.student, ...(memberHistory.data?.student || {}) };
       const due = dueFor(s);
-      const devices = (s.memberDevices || []).filter((dv) => new Date(dv.expiresAt) > new Date()).length;
+      const devices = (s.memberDevices || []).filter((dv) => new Date(dv.expiresAt) > new Date()).length
+        || s.memberDeviceCount || 0;
+      const validMobile = normalizePhoneQuery(s.parentPhone).length === 10;
+      const waText = due > 0
+        ? `Hi ${s.name.split(' ')[0]}! Friendly reminder from ${gymName}: your fee of ${money(due)} is due${s.subscriptionEnd ? ` and your ${planNameOf(s)} plan expires on ${fmtD(s.subscriptionEnd)}` : ''}. Please renew at the gym or reply here to pay. Thank you!`
+        : s.duesStatus === 'due_soon'
+          ? `Hi ${s.name.split(' ')[0]}! Your next fee${s.nextDue?.amount ? ` of ${money(s.nextDue.amount)}` : ''} at ${gymName} is due by ${fmtD(s.subscriptionEnd)}. Renew early to keep training without a break.`
+          : statusOf(s) !== 'Active'
+            ? `Hi ${s.name.split(' ')[0]}! Your ${planNameOf(s)} plan at ${gymName}${s.subscriptionEnd ? ` expired on ${fmtD(s.subscriptionEnd)}` : ' has expired'}. Renew today to continue your training — reply here and we will help you.`
+            : `Hi ${s.name.split(' ')[0]}! This is ${gymName}. Your ${planNameOf(s)} plan is active${s.subscriptionEnd ? ` till ${fmtD(s.subscriptionEnd)}` : ''}. Let us know if you need anything. Happy training!`;
       body = (
         <>
-          <div className="row">
-            <span className="ini a-amber" style={{ width: 58, height: 58, borderRadius: 20, fontSize: 18 }}>
-              {initials(s.name)}
-            </span>
-            <div className="grow"><h3>{s.name}</h3>
-              <p className="sub" style={{ margin: '3px 0 0' }}>{memberIdOf(s)} · {planNameOf(s)} plan</p></div>
-            <Pill>{due > 0 && statusOf(s) === 'Active' ? 'Dues' : statusOf(s)}</Pill>
-          </div>
-          <div style={{ marginTop: 14 }}>
-            <div className="kv"><span>Mobile</span><b>{s.parentPhone || '—'}</b></div>
-            <div className="kv"><span>Parent / contact name</span><b>{s.parentName || '—'}</b></div>
-            <div className="kv"><span>Emergency contact</span><b>{s.emergencyContact || 'Not recorded'}</b></div>
-            <div className="kv"><span>Plan expires</span><b>{fmtD(s.subscriptionEnd)}</b></div>
-            <div className="kv"><span>Dues</span>
-              <b style={{ color: due ? 'var(--amber2)' : 'var(--green)' }}>{due ? money(due) : 'Cleared'}</b></div>
-            <div className="kv"><span>Monthly fee</span><b>{money(s.monthlyFee)}</b></div>
-            <div className="kv"><span>Member app PIN</span><b>{s.memberPinSetAt ? 'Set' : 'Not set / unknown'}</b></div>
-            <div className="kv"><span>Remembered phones</span><b>{devices ? `${devices} phone${devices === 1 ? '' : 's'}` : '—'}</b></div>
-          </div>
-          {memberHistory.loading && String(memberHistory.id) === String(s._id) && (
-            <p className="small muted" style={{ marginTop: 14 }}>Loading history & graphs…</p>
-          )}
-          {memberHistory.error && String(memberHistory.id) === String(s._id) && (
-            <p className="small muted" style={{ marginTop: 14 }}>{memberHistory.error}</p>
-          )}
-          {memberHistory.data && String(memberHistory.id) === String(s._id) && (
-            <MemberHistory history={memberHistory.data} money={money} />
-          )}
-          <div className="btnrow" style={{ marginTop: 16 }}>
-            {canCollect && <button type="button" className="btn" onClick={() => openCollect(s)}>Collect fee</button>}
-            {normalizePhoneQuery(s.parentPhone).length === 10 ? (
-              <a className="btn ghost" style={{ display: 'grid', placeItems: 'center' }}
-                href={`https://wa.me/${waNumber(s.parentPhone)}?text=${encodeURIComponent(
-                  due > 0
-                    ? `Hi ${s.name.split(' ')[0]}! Friendly reminder from ${gymName}: your fee of ${money(due)} is due${s.subscriptionEnd ? ` and your ${planNameOf(s)} plan expires on ${fmtD(s.subscriptionEnd)}` : ''}. Please renew at the gym or reply here to pay. Thank you!`
-                    : statusOf(s) !== 'Active'
-                      ? `Hi ${s.name.split(' ')[0]}! Your ${planNameOf(s)} plan at ${gymName}${s.subscriptionEnd ? ` expired on ${fmtD(s.subscriptionEnd)}` : ' has expired'}. Renew today to continue your training — reply here and we will help you.`
-                      : `Hi ${s.name.split(' ')[0]}! This is ${gymName}. Your ${planNameOf(s)} plan is active${s.subscriptionEnd ? ` till ${fmtD(s.subscriptionEnd)}` : ''}. Let us know if you need anything. Happy training!`
-                )}`} target="_blank" rel="noreferrer">WhatsApp</a>
-            ) : (
-              <button type="button" className="btn ghost" disabled>WhatsApp (no valid mobile)</button>
+          <MemberHistory
+            history={memberHistory.data && String(memberHistory.id) === String(s._id) ? memberHistory.data : null}
+            studentFallback={s}
+            duesFallback={{
+              amountDue: due, dueLabel: s.dueLabel, status: s.duesStatus,
+              statusLabel: s.duesStatusLabel, lastFeeLabel: s.lastFeeLabel,
+              nextDue: s.nextDue, nextDueLabel: s.nextDueLabel,
+            }}
+            money={money}
+            extraOverview={(
+              <div className="mh-card">
+                <h4>Contact &amp; app access</h4>
+                <div className="kv"><span>Mobile</span><b>{s.parentPhone || '—'}</b></div>
+                <div className="kv"><span>Parent / contact name</span><b>{s.parentName || '—'}</b></div>
+                <div className="kv"><span>Emergency contact</span><b>{s.emergencyContact || 'Not recorded'}</b></div>
+                <div className="kv"><span>Member app PIN</span><b>{s.memberPinSetAt || s.memberPinSet ? 'Set' : 'Not set / unknown'}</b></div>
+                <div className="kv"><span>Remembered phones</span><b>{devices ? `${devices} phone${devices === 1 ? '' : 's'}` : '—'}</b></div>
+              </div>
             )}
-          </div>
+            actions={(
+              <>
+                {validMobile
+                  ? <a href={`tel:+${waNumber(s.parentPhone)}`}>Call</a>
+                  : <button type="button" disabled>Call</button>}
+                {validMobile
+                  ? <a href={`https://wa.me/${waNumber(s.parentPhone)}?text=${encodeURIComponent(waText)}`}
+                      target="_blank" rel="noreferrer">WhatsApp</a>
+                  : <button type="button" disabled>WhatsApp</button>}
+                {canCollect
+                  ? <button type="button" className="primary" onClick={() => openCollect(s)}>Collect</button>
+                  : <button type="button" disabled>Collect</button>}
+                {canWriteMembers
+                  ? <button type="button" onClick={() => openEdit(s)}>Edit</button>
+                  : <button type="button" disabled>Edit</button>}
+              </>
+            )}
+          />
+          {memberHistory.error && String(memberHistory.id) === String(s._id) && (
+            <p className="small muted" style={{ marginTop: 12 }}>{memberHistory.error}</p>
+          )}
           {canOwnerAdmin && (
-            <div className="btnrow">
+            <div className="btnrow" style={{ marginTop: 14 }}>
               <button type="button" className="btn ghost"
                 onClick={() => { setPinForm({ pin: '', busy: false }); setSheet({ kind: 'pin', student: s }); }}>
                 Set / reset PIN
@@ -2768,10 +2872,6 @@ export default function AdminMobile() {
                 Revoke phones
               </button>
             </div>
-          )}
-          {canWriteMembers && (
-            <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-              onClick={() => openEdit(s)}>Edit member</button>
           )}
           <button type="button" className="btn ghost" style={{ marginTop: 10 }}
             onClick={() => navigate(`/students/${s._id}`)}>Full member profile</button>
@@ -2848,7 +2948,7 @@ export default function AdminMobile() {
             <div className="selectedcard">
               <span className="ini a-amber">{initials(collectSel.name)}</span>
               <span className="grow"><b>{collectSel.name}</b>
-                <span>{memberIdOf(collectSel)} · {planNameOf(collectSel)} plan · {dueFor(collectSel) > 0 ? `${money(dueFor(collectSel))} due` : 'dues cleared'}</span></span>
+                <span>{memberIdOf(collectSel)} · {planNameOf(collectSel)} plan · {dueFor(collectSel) > 0 ? `${money(dueFor(collectSel))} due` : collectSel.duesStatus === 'due_soon' ? (collectSel.nextDueLabel || 'due soon') : `paid till ${fmtD(collectSel.subscriptionEnd)}`}</span></span>
               <button type="button" className="changebtn" disabled={collect.busy}
                 onClick={() => setCollect((c) => ({ ...c, selId: '', selStudent: null, amount: '', idemKey: newIdempotencyKey() }))}>Change</button>
             </div>
@@ -2869,6 +2969,35 @@ export default function AdminMobile() {
             <input id="collect-date" type="date" className="input" disabled={collect.busy}
               value={collect.paidDate || ''} max={todayStr()}
               onChange={(e) => setCollect((c) => ({ ...c, paidDate: e.target.value, idemKey: newIdempotencyKey() }))} /></div>
+          <div className="field"><label htmlFor="collect-formonth">Fee for month</label>
+            <select id="collect-formonth" className="input" disabled={collect.busy}
+              value={collect.forMonth || curMonth}
+              onChange={(e) => setCollect((c) => ({ ...c, forMonth: e.target.value, idemKey: newIdempotencyKey() }))}>
+              {feeMonthOptions().map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            <span className="small muted" style={{ display: 'block', marginTop: 7 }}>
+              Which month this fee clears — can differ from the payment date (e.g. December fee paid in January).
+            </span></div>
+          <span className="small muted" style={{ fontWeight: 600 }}>Fee tag</span>
+          <div className="chips" style={{ margin: '8px 0 14px' }} role="group" aria-label="Fee tag">
+            {PAYMENT_TAGS.map((t) => (
+              <button key={t.value} type="button" disabled={collect.busy} aria-pressed={collect.tag === t.value}
+                className={`chip${collect.tag === t.value ? ' on' : ''}`}
+                style={collect.tag === t.value ? undefined : { borderColor: `${t.color}66`, color: t.color }}
+                onClick={() => setCollect((c) => ({ ...c, tag: t.value, idemKey: newIdempotencyKey() }))}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {collect.tag === 'other' && (
+            <div className="field"><label htmlFor="collect-customtag">Custom tag</label>
+              <input id="collect-customtag" className="input" maxLength={40} disabled={collect.busy}
+                placeholder="e.g. PT session, Locker fee"
+                value={collect.customTag}
+                onChange={(e) => setCollect((c) => ({ ...c, customTag: e.target.value, idemKey: newIdempotencyKey() }))} /></div>
+          )}
           <span className="small muted" style={{ fontWeight: 600 }}>Extend membership</span>
           <div className="methods" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
             {[['from_end', 'From end date'], ['from_today', 'From today'], ['till_date', 'Till date'], ['none', 'No extend']].map(([value, label]) => (
@@ -3270,6 +3399,19 @@ export default function AdminMobile() {
                 target="_blank" rel="noreferrer">WhatsApp</a>
             ) : <button type="button" className="btn ghost" disabled>WhatsApp (no valid mobile)</button>}
           </div>
+          {e.status === 'converted' && (() => {
+            const match = students.find((st) => normalizePhoneQuery(st.parentPhone)
+              && normalizePhoneQuery(st.parentPhone) === normalizePhoneQuery(e.mobile))
+              || students.find((st) => st.name?.trim().toLowerCase() === e.name?.trim().toLowerCase());
+            return match ? (
+              <button type="button" className="btn" style={{ marginTop: 14 }}
+                onClick={() => openMember(match)}>Open member profile</button>
+            ) : (
+              <p className="small muted" style={{ marginTop: 14 }}>
+                Marked joined — add them as a member to open their profile here.
+              </p>
+            );
+          })()}
           <div className="sec"><h3>Update status</h3></div>
           <div className="chips">
             {[['new', 'New'], ['contacted', 'Contacted'], ['converted', 'Joined'], ['closed', 'Closed']]

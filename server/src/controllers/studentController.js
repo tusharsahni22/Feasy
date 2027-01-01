@@ -174,7 +174,7 @@ export const listStudents = asyncHandler(async (req, res) => {
   // client never recomputes dues from a truncated payments page.
   const payments = students.length
     ? await Payment.find({ tenantId: req.tenantId, ...duesPaymentWindow() })
-        .select('student amount forMonth paidAt createdAt')
+        .select('student amount forMonth paidAt createdAt tag customTag method')
         .lean()
     : [];
   const paymentsByStudent = groupPaymentsByStudent(payments);
@@ -209,7 +209,7 @@ export const getStudent = asyncHandler(async (req, res) => {
   if (!student) throw new ApiError(404, 'Member not found in your workspace');
   const payments = await Payment.find({
     tenantId: req.tenantId, student: student._id, ...duesPaymentWindow(),
-  }).select('student amount forMonth paidAt createdAt').lean();
+  }).select('student amount forMonth paidAt createdAt tag customTag method').lean();
   res.json(decorateStudent(student, reminderLeadDays, {
     role: req.user?.role,
     isSuperAdmin: req.user?.isSuperAdmin,
@@ -265,6 +265,20 @@ export const getStudentHistory = asyncHandler(async (req, res) => {
     row.count += 1;
     methodMap.set(m, row);
   }
+  const TAG_LABELS = {
+    on_time: 'On time', late_fee: 'Late fee', extension: 'Extension',
+    extension_without_fee: 'Extension without fee', admission: 'Admission', other: 'Other',
+  };
+  const tagMap = new Map();
+  for (const pay of payments) {
+    const key = pay.tag || 'untagged';
+    const row = tagMap.get(key) || {
+      tag: key, label: TAG_LABELS[key] || 'Untagged', total: 0, count: 0,
+    };
+    row.total += Number(pay.amount) || 0;
+    row.count += 1;
+    tagMap.set(key, row);
+  }
   const curKey = monthKey(new Date());
   const monthly = [];
   for (let i = 5; i >= 0; i -= 1) {
@@ -318,7 +332,11 @@ export const getStudentHistory = asyncHandler(async (req, res) => {
         type: 'renewal',
         date: pay.paidAt || pay.createdAt,
         label: 'Renewed / extended',
-        detail: `₹${Number(pay.amount) || 0} via ${String(pay.method || '').toUpperCase()}`,
+        detail: [
+          `₹${Number(pay.amount) || 0} via ${String(pay.method || '').toUpperCase()}`,
+          pay.forMonth ? `fee for ${pay.forMonth}` : '',
+          pay.tag === 'other' && pay.customTag ? pay.customTag : (TAG_LABELS[pay.tag] || ''),
+        ].filter(Boolean).join(' · '),
       });
     }
   }
@@ -346,6 +364,7 @@ export const getStudentHistory = asyncHandler(async (req, res) => {
       totalPaid,
       count: payments.length,
       methodSplit: [...methodMap.values()].sort((a, b) => b.total - a.total),
+      tagSplit: [...tagMap.values()].sort((a, b) => b.total - a.total),
       monthly,
       timeline: payments.slice(0, 100),
     },
@@ -550,7 +569,7 @@ export const updateStudent = asyncHandler(async (req, res) => {
   const { reminderLeadDays } = await getSettings(req.tenantId);
   const payments = await Payment.find({
     tenantId: req.tenantId, student: updated._id, ...duesPaymentWindow(),
-  }).select('student amount forMonth paidAt createdAt').lean();
+  }).select('student amount forMonth paidAt createdAt tag customTag method').lean();
   res.json(decorateStudent(updated, reminderLeadDays, {
     role: req.user?.role, isSuperAdmin: req.user?.isSuperAdmin,
     dues: computeDues(updated, payments),
