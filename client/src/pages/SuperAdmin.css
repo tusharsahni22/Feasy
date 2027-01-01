@@ -406,3 +406,8 @@
   width:100%;min-width:0;white-space:nowrap;text-decoration:none;box-sizing:border-box}
 .sapp .sa-contact-actions .sa-btn svg{flex:none}
 .sapp .sa-contact-actions .sa-action-full{grid-column:1/-1}
+
+/* Desktop login: centred card, no page scroll */
+@media(min-width:1024px){
+  .sapp .sa-loginwrap{height:100dvh;min-height:100dvh;overflow:hidden;width:min(420px,100%);padding:24px}
+}
