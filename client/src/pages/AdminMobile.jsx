@@ -307,7 +307,7 @@ function setupAdminPwa() {
     ['mobile-web-app-capable', 'yes'],
     ['apple-mobile-web-app-title', 'TIC Admin'],
     ['apple-mobile-web-app-status-bar-style', 'black-translucent'],
-    ['theme-color', '#0e1220'],
+    ['theme-color', '#0a0d1c'],
   ];
   for (const [name, content] of metas) {
     let meta = document.querySelector(`meta[name="${name}"]`);
@@ -315,6 +315,11 @@ function setupAdminPwa() {
     meta.setAttribute('content', content);
   }
   document.title = 'TIC Admin';
+  for (const [rel, href] of [['icon', '/icons/admin-a6.svg'], ['apple-touch-icon', '/icons/admin-a6.svg']]) {
+    let link = document.querySelector(`link[rel="${rel}"]`);
+    if (!link) { link = document.createElement('link'); link.rel = rel; document.head.appendChild(link); }
+    link.type = 'image/svg+xml'; link.href = href;
+  }
   // Zoom lock like member PWA (restored never — admin host only).
   const vp = document.querySelector('meta[name="viewport"]');
   if (vp) vp.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');

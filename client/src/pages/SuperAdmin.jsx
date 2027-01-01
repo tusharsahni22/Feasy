@@ -165,7 +165,17 @@ export default function SuperAdmin() {
     toastTimer.current = setTimeout(() => setToastMsg(''), 4200);
   }, []);
   useEffect(() => { localStorage.setItem('feasy-super-theme', theme); }, [theme]);
-  useEffect(() => { document.title = 'Feasy Super Admin'; }, []);
+  useEffect(() => {
+    document.title = 'Feasy Super Admin';
+    for (const [rel, href] of [['icon', '/icons/super-s1.svg'], ['apple-touch-icon', '/icons/super-s1.svg']]) {
+      let link = document.querySelector(`link[rel="${rel}"]`);
+      if (!link) { link = document.createElement('link'); link.rel = rel; document.head.appendChild(link); }
+      link.type = 'image/svg+xml'; link.href = href;
+    }
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; document.head.appendChild(meta); }
+    meta.setAttribute('content', '#0a0d1c');
+  }, []);
   useEffect(() => {
     const onKey = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); searchRef.current?.focus(); } };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
