@@ -3716,12 +3716,12 @@ export default function AdminMobile() {
   /* ---------- login screen ---------- */
   function renderLogin() {
     return (
-      <section className="screen on">
+      <section className="screen on login-screen">
         <form className="login" onSubmit={doLogin}>
           <div className="logo">F</div>
           <h1>Welcome back, Admin</h1>
           <p className="sub">{gymName} admin panel.<br />
-            Manage members, fees, attendance &amp; enquiries from your phone.</p>
+            Manage members, fees, attendance &amp; enquiries from anywhere.</p>
           <div className="field"><label htmlFor="admin-email">Email</label>
             <input id="admin-email" className="input" type="email" autoComplete="username"
               placeholder="owner@gym.in" value={loginForm.email}
@@ -3753,10 +3753,10 @@ export default function AdminMobile() {
             {loginForm.busy ? 'Logging in…' : 'Log in'}
           </button>
           <p className="small muted" style={{ marginTop: 22, lineHeight: 1.6 }}>
-            Staff access only · Session stays signed in on this phone<br />
+            Staff access only · Session stays signed in on this device<br />
             Members log in from the member app with their PIN.
           </p>
-          <div style={{ marginTop: 18, textAlign: 'left' }}><AdminInstallHint /></div>
+          <div className="install-wrap" style={{ marginTop: 18, textAlign: 'left' }}><AdminInstallHint /></div>
         </form>
       </section>
     );
