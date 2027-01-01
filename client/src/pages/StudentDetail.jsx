@@ -24,6 +24,7 @@ import { Loading } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import PaymentModal from '../components/students/PaymentModal.jsx';
+import MemberHistory from '../components/students/MemberHistory.jsx';
 import ReminderModal from '../components/students/ReminderModal.jsx';
 import DietPlanModal from '../components/students/DietPlanModal.jsx';
 import { PLAN_LABELS, PLAN_MONTHS } from '../lib/constants.js';
@@ -46,6 +47,12 @@ export default function StudentDetail() {
     error: payError,
     refetch: refetchPayments,
   } = useApi(() => StudentsAPI.payments(id), [id]);
+  const {
+    data: history,
+    loading: historyLoading,
+    error: historyError,
+    refetch: refetchHistory,
+  } = useApi(() => StudentsAPI.history(id), [id]);
 
   const [showPay, setShowPay] = useState(false);
   const [showRemind, setShowRemind] = useState(false);
@@ -70,6 +77,7 @@ export default function StudentDetail() {
   function afterChange() {
     refetch();
     refetchPayments();
+    refetchHistory();
   }
 
   async function togglePause() {
@@ -402,6 +410,17 @@ export default function StudentDetail() {
           </Card>
         </div>
       </div>
+
+      <Card title="History & graphs" subtitle="Payments, attendance and membership — real recorded data">
+        {historyLoading ? (
+          <div style={{ padding: 24 }}><div className="spinner" /></div>
+        ) : historyError ? (
+          <ErrorState title="History couldn’t load" error={historyError}
+            onRetry={() => refetchHistory().catch(() => {})} />
+        ) : history ? (
+          <MemberHistory history={history} money={money} />
+        ) : null}
+      </Card>
 
       {showPay && (
         <PaymentModal student={student} onClose={() => setShowPay(false)} onSaved={afterChange} />

@@ -4,6 +4,8 @@ import Subject from '../models/Subject.js';
 import Payment from '../models/Payment.js';
 import ReminderLog from '../models/ReminderLog.js';
 import Attendance from '../models/Attendance.js';
+import Notice from '../models/Notice.js';
+import AuditLog from '../models/AuditLog.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { computeFees } from '../utils/fees.js';
@@ -12,8 +14,9 @@ import { decorateStudent } from '../utils/decorate.js';
 import { getSettings } from '../services/settingsService.js';
 import { logAudit } from '../services/auditService.js';
 import { esc } from '../utils/memberSecurity.js';
-import { PLAN_MONTHS } from '../utils/subscription.js';
+import { PLAN_MONTHS, PLAN_LABELS } from '../utils/subscription.js';
 import { computeDues, groupPaymentsByStudent, duesPaymentWindow } from '../utils/dues.js';
+import { businessDateString, monthKey, addMonthsToKey, addDaysToDateString, todayString } from '../utils/dates.js';
 import { clampLimit, clampOffset, requireValidDate } from '../utils/validate.js';
 import { effectiveLimits, getPlan } from '../config/plans.js';
 
@@ -214,6 +217,166 @@ export const getStudent = asyncHandler(async (req, res) => {
   }));
 });
 
+// GET /api/students/:id/history — full member profile aggregation:
+// payments (totals, method split, last-6-month bars, timeline),
+// attendance (visits, streak, avg duration, weekly bars, heat days),
+// membership events (join + renewals), diet plan, active notices.
+// Tenant-scoped, staff auth (route). Real data only; empty arrays when
+// nothing recorded yet.
+export const getStudentHistory = asyncHandler(async (req, res) => {
+  const { reminderLeadDays } = await getSettings(req.tenantId);
+  const student = await Student.findOne({ _id: req.params.id, tenantId: req.tenantId })
+    .populate('classPlan')
+    .populate('subjects')
+    .lean();
+  if (!student) throw new ApiError(404, 'Member not found in your workspace');
+
+  const [payments, attendance, notices, audit] = await Promise.all([
+    Payment.find({ tenantId: req.tenantId, student: student._id })
+      .sort({ paidAt: -1 }).limit(1000).lean(),
+    Attendance.find({ tenantId: req.tenantId, studentId: student._id })
+      .sort({ date: -1 }).limit(1000).lean(),
+    Notice.find({ tenantId: req.tenantId, expiresAt: { $gt: new Date() } })
+      .sort({ createdAt: -1 }).limit(20).lean(),
+    AuditLog.find({
+      tenantId: req.tenantId,
+      $or: [{ entityId: String(student._id) }, { 'changes.studentId': String(student._id) }],
+    }).sort({ createdAt: -1 }).limit(100).lean(),
+  ]);
+
+  const duesPayments = payments.filter((pay) => {
+    const w = duesPaymentWindow();
+    return !w.paidAt || new Date(pay.paidAt) >= w.paidAt.$gte;
+  });
+  const dues = computeDues(student, duesPayments.length ? duesPayments : payments);
+  const decorated = decorateStudent(student, reminderLeadDays, {
+    role: req.user?.role,
+    isSuperAdmin: req.user?.isSuperAdmin,
+    dues,
+  });
+
+  // --- Payments aggregation (IST months) ---
+  const totalPaid = payments.reduce((sum, pay) => sum + (Number(pay.amount) || 0), 0);
+  const methodMap = new Map();
+  for (const pay of payments) {
+    const m = String(pay.method || 'other').toLowerCase();
+    const row = methodMap.get(m) || { method: m, total: 0, count: 0 };
+    row.total += Number(pay.amount) || 0;
+    row.count += 1;
+    methodMap.set(m, row);
+  }
+  const curKey = monthKey(new Date());
+  const monthly = [];
+  for (let i = 5; i >= 0; i -= 1) {
+    const key = addMonthsToKey(curKey, -i);
+    const rows = payments.filter((pay) => monthKey(pay.paidAt || pay.createdAt) === key);
+    monthly.push({
+      key,
+      label: new Date(`${key}-01T12:00:00Z`).toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }),
+      total: rows.reduce((sum, pay) => sum + (Number(pay.amount) || 0), 0),
+      count: rows.length,
+    });
+  }
+
+  // --- Attendance aggregation ---
+  const visits = attendance.filter((a) => a.status !== 'absent');
+  const durations = visits.map((a) => Number(a.durationMinutes) || 0).filter((d) => d > 0);
+  const visitDates = new Set(visits.map((a) => a.date));
+  let streak = 0;
+  let cursor = todayString();
+  if (!visitDates.has(cursor)) cursor = addDaysToDateString(cursor, -1);
+  while (visitDates.has(cursor)) {
+    streak += 1;
+    cursor = addDaysToDateString(cursor, -1);
+  }
+  // Visits per week, last 8 weeks (Monday-start, IST dates).
+  const weekly = [];
+  const today = todayString();
+  const dow = new Date(`${today}T12:00:00Z`).getUTCDay(); // 0 Sun
+  const thisMonday = addDaysToDateString(today, -((dow + 6) % 7));
+  for (let i = 7; i >= 0; i -= 1) {
+    const start = addDaysToDateString(thisMonday, -7 * i);
+    const end = addDaysToDateString(start, 6);
+    weekly.push({
+      weekStart: start,
+      label: new Date(`${start}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
+      count: visits.filter((a) => a.date >= start && a.date <= end).length,
+    });
+  }
+
+  // --- Membership events: join, renewal payments, audited changes ---
+  const events = [];
+  events.push({
+    type: 'joined',
+    date: student.subscriptionStart || student.createdAt,
+    label: 'Membership started',
+    detail: `${PLAN_LABELS[student.plan] || student.plan || ''} plan`.trim(),
+  });
+  for (const pay of [...payments].reverse()) {
+    if (pay.renewed) {
+      events.push({
+        type: 'renewal',
+        date: pay.paidAt || pay.createdAt,
+        label: 'Renewed / extended',
+        detail: `₹${Number(pay.amount) || 0} via ${String(pay.method || '').toUpperCase()}`,
+      });
+    }
+  }
+  for (const log of audit) {
+    if (log.action === 'member.update' && log.changes?.after) {
+      const b = log.changes.before || {};
+      const a = log.changes.after || {};
+      const bits = [];
+      if (a.plan && b.plan && a.plan !== b.plan) bits.push(`Plan ${b.plan} → ${a.plan}`);
+      if (a.subscriptionEnd && b.subscriptionEnd && a.subscriptionEnd !== b.subscriptionEnd) {
+        bits.push(`Expiry ${businessDateString(b.subscriptionEnd)} → ${businessDateString(a.subscriptionEnd)}`);
+      }
+      if (a.status && b.status && a.status !== b.status) bits.push(`Status ${b.status} → ${a.status}`);
+      if (bits.length) {
+        events.push({ type: 'change', date: log.createdAt, label: 'Membership updated', detail: bits.join(' · ') });
+      }
+    }
+  }
+  events.sort((x, y) => new Date(y.date) - new Date(x.date));
+
+  res.json({
+    student: decorated,
+    dues,
+    payments: {
+      totalPaid,
+      count: payments.length,
+      methodSplit: [...methodMap.values()].sort((a, b) => b.total - a.total),
+      monthly,
+      timeline: payments.slice(0, 100),
+    },
+    attendance: {
+      totalVisits: visits.length,
+      streak,
+      avgDurationMinutes: durations.length
+        ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
+        : 0,
+      lastVisit: visits[0] || null,
+      weekly,
+      days: visits.slice(0, 366).map((a) => ({
+        date: a.date, status: a.status, durationMinutes: Number(a.durationMinutes) || 0,
+      })),
+      recent: visits.slice(0, 30),
+    },
+    membership: {
+      joinedAt: student.createdAt || student.subscriptionStart || null,
+      subscriptionStart: student.subscriptionStart || null,
+      subscriptionEnd: student.subscriptionEnd || null,
+      plan: student.plan || null,
+      status: student.status || null,
+      events,
+    },
+    dietPlan: student.dietPlan && (student.dietPlan.title || student.dietPlan.details || student.dietPlan.caloriesTarget)
+      ? student.dietPlan
+      : null,
+    notices,
+  });
+});
+
 // POST /api/students
 export const createStudent = asyncHandler(async (req, res) => {
   // Plan member cap (tenant limit override wins over plan limit).
@@ -371,8 +534,16 @@ export const updateStudent = asyncHandler(async (req, res) => {
     entityId: existing._id,
     description: `Updated member ${updated.name}`,
     changes: {
-      before: { name: existing.name, status: existing.status, monthlyFee: existing.monthlyFee },
-      after: { name: updated.name, status: updated.status, monthlyFee: updated.monthlyFee },
+      before: {
+        name: existing.name, status: existing.status, monthlyFee: existing.monthlyFee,
+        plan: existing.plan, subscriptionStart: existing.subscriptionStart,
+        subscriptionEnd: existing.subscriptionEnd,
+      },
+      after: {
+        name: updated.name, status: updated.status, monthlyFee: updated.monthlyFee,
+        plan: updated.plan, subscriptionStart: updated.subscriptionStart,
+        subscriptionEnd: updated.subscriptionEnd,
+      },
     },
   });
 

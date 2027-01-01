@@ -7,6 +7,7 @@ export const StudentsAPI = {
   update: (id, body) => api.put(`/students/${id}`, body).then((r) => r.data),
   remove: (id) => api.delete(`/students/${id}`).then((r) => r.data),
   payments: (id) => api.get(`/students/${id}/payments`).then((r) => r.data),
+  history: (id) => api.get(`/students/${id}/history`).then((r) => r.data),
 };
 
 export const ClassesAPI = {

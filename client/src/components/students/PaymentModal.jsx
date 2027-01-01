@@ -31,9 +31,11 @@ export default function PaymentModal({ student, onClose, onSaved }) {
   const [validatingDiscount, setValidatingDiscount] = useState(false);
   const [method, setMethod] = useState('cash');
   const [forMonth, setForMonth] = useState(currentMonthKey());
-  const [paidAt, setPaidAt] = useState(toDateInput(new Date()));
+  const [paidAt, setPaidAt] = useState(istToday());
   const [note, setNote] = useState('');
-  const [renew, setRenew] = useState(false);
+  const [extendMode, setExtendMode] = useState('from_end');
+  const [renewUntil, setRenewUntil] = useState('');
+  const renew = extendMode !== 'none';
   const [renewPlan, setRenewPlan] = useState(student?.plan || 'monthly');
   const [useRestartDate, setUseRestartDate] = useState(student?.status === 'paused');
   const [restartDate, setRestartDate] = useState(toDateInput(new Date()));
@@ -65,31 +67,40 @@ export default function PaymentModal({ student, onClose, onSaved }) {
     setAmount(originalAmount);
   }
 
+  const curExpiryStr = student?.subscriptionEnd ? toDateInput(student.subscriptionEnd) : '';
   const previewEndDate = useMemo(() => {
     if (!student) return null;
     const plan = renewPlan || student.plan || 'monthly';
     const months = PLAN_MONTHS[plan] || 1;
 
+    if (extendMode === 'none') {
+      return student.subscriptionEnd ? new Date(student.subscriptionEnd) : null;
+    }
     if (useRestartDate && restartDate) {
       const r = new Date(`${restartDate}T12:00:00Z`);
       return addMonths(r, months, r.getUTCDate());
     }
-
-    const base =
-      student.subscriptionEnd && new Date(student.subscriptionEnd) > new Date()
-        ? new Date(student.subscriptionEnd)
-        : new Date();
-    // Anchor on the IST day-of-month of the subscription start.
-    const anchorDay = student.subscriptionStart
-      ? Number(toDateInput(student.subscriptionStart).slice(8, 10))
-      : undefined;
-    return addMonths(base, months, anchorDay);
-  }, [student, renewPlan, useRestartDate, restartDate]);
+    if (extendMode === 'till_date') {
+      return renewUntil ? new Date(`${renewUntil}T12:00:00Z`) : null;
+    }
+    // Mirrors server: from_end = current expiry + duration (today +
+    // duration if expired); from_today = today + duration.
+    const baseStr = extendMode === 'from_today' || !curExpiryStr || curExpiryStr < istToday()
+      ? istToday()
+      : curExpiryStr;
+    const base = new Date(`${baseStr}T12:00:00Z`);
+    return addMonths(base, months, base.getUTCDate());
+  }, [student, renewPlan, useRestartDate, restartDate, extendMode, renewUntil, curExpiryStr]);
 
   async function submit() {
     if (!paidAt || paidAt > istToday()) {
       toast.error('Payment date cannot be in the future');
       return;
+    }
+    if (extendMode === 'till_date' && !useRestartDate) {
+      const floor = curExpiryStr >= istToday() ? curExpiryStr : istToday();
+      if (!renewUntil) { toast.error('Pick the date membership should be valid till'); return; }
+      if (renewUntil <= floor) { toast.error('Renewed-till date must be after the current expiry'); return; }
     }
     if (amount === '' || Number(amount) < 0) {
       toast.error('Enter a valid amount');
@@ -105,6 +116,8 @@ export default function PaymentModal({ student, onClose, onSaved }) {
         paidAt,
         note: note.trim() || undefined,
         renew,
+        extendMode: useRestartDate ? undefined : extendMode,
+        renewUntil: !useRestartDate && extendMode === 'till_date' ? renewUntil : undefined,
         renewPlan: renew ? renewPlan : undefined,
         restartDate: renew && useRestartDate && restartDate ? restartDate : undefined,
         discountCode: appliedDiscount ? appliedDiscount.code : undefined,
@@ -229,17 +242,49 @@ export default function PaymentModal({ student, onClose, onSaved }) {
         </Field>
       </div>
 
-      <label className={`check ${renew ? 'on' : ''}`} style={{ marginTop: 4 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <Field label={`Extend ${labels.subscriptionLabel.toLowerCase()}`} style={{ marginTop: 4 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+          {[
+            ['from_end', 'From end date (recommended)'],
+            ['from_today', 'From today'],
+            ['till_date', 'Till date'],
+            ['none', 'No extend'],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`btn ${extendMode === value ? 'btn-primary' : 'btn-subtle'}`}
+              style={{ justifyContent: 'center' }}
+              onClick={() => {
+                setExtendMode(value);
+                if (value === 'till_date' && !renewUntil && previewEndDate) {
+                  setRenewUntil(toDateInput(previewEndDate));
+                }
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </Field>
+
+      {extendMode === 'till_date' && !useRestartDate && (
+        <Field label="Renewed till (membership valid till)" style={{ marginTop: 10 }}>
           <input
-            type="checkbox"
-            checked={renew}
-            onChange={(e) => setRenew(e.target.checked)}
-            style={{ accentColor: 'var(--saffron)' }}
+            type="date"
+            className="input"
+            value={renewUntil}
+            onChange={(e) => setRenewUntil(e.target.value)}
           />
-          Extend / renew {labels.subscriptionLabel.toLowerCase()} with this payment
-        </span>
-      </label>
+        </Field>
+      )}
+
+      {!renew && (
+        <div style={{ marginTop: 12, fontSize: 13, color: 'var(--muted)', padding: '8px 12px' }}>
+          Current expiry <strong>{formatDate(student?.subscriptionEnd)}</strong>
+          {' → '}New expiry <strong>{formatDate(student?.subscriptionEnd)}</strong> (unchanged)
+        </div>
+      )}
 
       {renew && (
         <>
@@ -278,7 +323,8 @@ export default function PaymentModal({ student, onClose, onSaved }) {
 
           {previewEndDate && (
             <div style={{ marginTop: 12, fontSize: 13, color: 'var(--emerald)', background: 'var(--emerald-soft)', padding: '8px 12px', borderRadius: 'var(--radius-sm)' }}>
-              New renewal date will be: <strong>{formatDate(previewEndDate)}</strong>
+              Current expiry <strong>{formatDate(student?.subscriptionEnd)}</strong>
+              {' → '}New expiry <strong>{formatDate(previewEndDate)}</strong>
             </div>
           )}
         </>

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   listStudents,
   getStudent,
+  getStudentHistory,
   createStudent,
   updateStudent,
   deleteStudent,
@@ -21,6 +22,7 @@ router.route('/:id')
   .get(getStudent)
   .put(requireRoles(['owner', 'admin', 'staff']), updateStudent)
   .delete(requireRoles(['owner', 'admin']), deleteStudent);
+router.get('/:id/history', requireRoles(['owner', 'admin', 'accountant', 'staff']), getStudentHistory);
 router.get('/:id/payments', requireRoles(['owner', 'admin', 'accountant', 'staff']), getStudentPayments);
 router.put('/:id/member-pin', requireRoles(['owner', 'admin']), staffSetMemberPin);
 
