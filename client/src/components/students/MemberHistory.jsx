@@ -1,45 +1,36 @@
 import { useMemo, useState } from 'react';
-import { formatDate } from '../../lib/format.js';
+import { formatDate, formatMonthKey, initials } from '../../lib/format.js';
+import PaymentTagPill from './PaymentTagPill.jsx';
+import './MemberHistory.css';
 
-/* Member profile history + graphs (real data from GET /students/:id/history).
-   Shared by mobile admin member sheet and desktop member detail.
-   Pure SVG/CSS, v2 indigo/teal/amber palette, honest empty states. */
+/* Premium member profile + history/graphs (real data from
+   GET /students/:id/history). Shared by mobile admin member sheet and
+   desktop member detail: gradient hero with conic avatar ring +
+   days-left ring, KPI glass cards, polished tabs, donut/monthly bars,
+   heat calendar, weekly bars, timeline with fee-month + tag pills.
+   Honest empty states; untagged legacy payments say "Untagged". */
 
 const COLORS = ['#6e7bf2', '#2dd4bf', '#f5a623', '#a78bfa', '#fb7185', '#38bdf8'];
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '—');
 const fmtMins = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? `${m % 60}m` : ''}`.trim() : `${m}m`);
-
-const card = {
-  background: 'rgba(148,163,255,.07)',
-  border: '1px solid rgba(148,163,255,.18)',
-  borderRadius: 18,
-  padding: 16,
-  marginTop: 14,
-};
-const h4 = { margin: '0 0 12px', fontSize: 15, fontWeight: 700 };
-const muted = { color: 'var(--muted, #94a3b8)', fontSize: 13 };
-const kpiGrid = { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 };
-const kpi = {
-  background: 'rgba(148,163,255,.06)', border: '1px solid rgba(148,163,255,.14)',
-  borderRadius: 14, padding: '12px 14px',
-};
+const memberIdOf = (s) => s?.barcode || (s?._id ? `#${String(s._id).slice(-6).toUpperCase()}` : '—');
 
 function Bars({ rows, valueKey = 'total', format = (v) => v }) {
   const max = Math.max(1, ...rows.map((r) => Number(r[valueKey]) || 0));
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 110, paddingTop: 18 }}>
+    <div className="mh-bars">
       {rows.map((r, i) => {
         const v = Number(r[valueKey]) || 0;
         return (
-          <div key={r.key || r.weekStart || i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}>{v ? format(v) : ''}</span>
-            <div style={{
-              width: '100%', maxWidth: 34, height: Math.max(4, (v / max) * 64),
-              borderRadius: '8px 8px 3px 3px',
+          <div className="mh-bar-col" key={r.key || r.weekStart || i}>
+            <span className="mh-bar-val">{v ? format(v) : ''}</span>
+            <div className="mh-bar" style={{
+              height: Math.max(4, (v / max) * 66),
               background: `linear-gradient(180deg, ${COLORS[i % COLORS.length]}, ${COLORS[i % COLORS.length]}55)`,
               opacity: v ? 1 : 0.25,
+              animationDelay: `${i * 60}ms`,
             }} />
-            <span style={{ ...muted, fontSize: 11, whiteSpace: 'nowrap' }}>{r.label}</span>
+            <span className="mh-bar-lab">{r.label}</span>
           </div>
         );
       })}
@@ -52,9 +43,9 @@ function Donut({ rows, total, money }) {
   const C = 2 * Math.PI * R;
   let offset = 0;
   return (
-    <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-      <svg width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="Payment method split">
-        <circle cx="48" cy="48" r={R} fill="none" stroke="rgba(148,163,255,.15)" strokeWidth="13" />
+    <div className="mh-donut">
+      <svg width="104" height="104" viewBox="0 0 96 96" role="img" aria-label="Payment method split">
+        <circle cx="48" cy="48" r={R} fill="none" stroke="rgba(148,163,255,.16)" strokeWidth="13" />
         {rows.map((r, i) => {
           const frac = total > 0 ? r.total / total : 0;
           const dash = frac * C;
@@ -73,16 +64,18 @@ function Donut({ rows, total, money }) {
         </text>
         <text x="48" y="61" textAnchor="middle" fill="currentColor" opacity=".55" fontSize="9">total paid</text>
       </svg>
-      <div style={{ flex: 1, minWidth: 160, display: 'grid', gap: 8 }}>
+      <div className="mh-split">
         {rows.map((r, i) => (
           <div key={r.method}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-              <span><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 3, background: COLORS[i % COLORS.length], marginRight: 7 }} />
-                {cap(r.method)} · {r.count}×</span>
+            <div className="mh-split-row">
+              <span>
+                <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 3, background: COLORS[i % COLORS.length], marginRight: 7 }} />
+                {cap(r.method)} · {r.count}×
+              </span>
               <b>{money(r.total)}</b>
             </div>
-            <div style={{ height: 6, borderRadius: 99, background: 'rgba(148,163,255,.14)', marginTop: 4 }}>
-              <div style={{ height: '100%', borderRadius: 99, width: `${total ? (r.total / total) * 100 : 0}%`, background: COLORS[i % COLORS.length] }} />
+            <div className="mh-track">
+              <i style={{ width: `${total ? (r.total / total) * 100 : 0}%`, background: COLORS[i % COLORS.length] }} />
             </div>
           </div>
         ))}
@@ -92,9 +85,8 @@ function Donut({ rows, total, money }) {
 }
 
 function CalendarHeat({ days }) {
-  const now = new Date();
   const ist = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' })
-    .formatToParts(now).reduce((o, p) => ({ ...o, [p.type]: p.value }), {});
+    .formatToParts(new Date()).reduce((o, p) => ({ ...o, [p.type]: p.value }), {});
   const year = Number(ist.year);
   const month = Number(ist.month);
   const today = Number(ist.day);
@@ -108,10 +100,10 @@ function CalendarHeat({ days }) {
     .toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   return (
     <div>
-      <div style={{ ...muted, marginBottom: 8 }}>{monthName} · darker dot = longer workout</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, textAlign: 'center' }}>
+      <div className="mh-muted" style={{ marginBottom: 9 }}>{monthName} · bigger dot = longer workout</div>
+      <div className="mh-cal">
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
-          <span key={i} style={{ ...muted, fontSize: 11, fontWeight: 700 }}>{d}</span>
+          <span className="dow" key={i}>{d}</span>
         ))}
         {cells.map((d, i) => {
           if (!d) return <span key={`x${i}`} />;
@@ -120,18 +112,13 @@ function CalendarHeat({ days }) {
           const intensity = visit ? Math.min(1, 0.35 + (visit.durationMinutes || 30) / 120) : 0;
           return (
             <span key={key} title={visit ? `${key} · ${fmtMins(visit.durationMinutes || 0)}` : key}
-              style={{
-                position: 'relative', padding: '7px 0', borderRadius: 10, fontSize: 12,
-                fontWeight: d === today ? 800 : 500,
-                outline: d === today ? '1.5px solid #6e7bf2' : 'none',
-                background: visit ? `rgba(45,212,191,${0.12 + intensity * 0.3})` : 'rgba(148,163,255,.05)',
-              }}>
+              className={`day${d === today ? ' today' : ''}`}
+              style={visit ? { background: `rgba(45,212,191,${0.12 + intensity * 0.3})` } : undefined}>
               {d}
               {visit && (
-                <span style={{
-                  position: 'absolute', left: '50%', bottom: 3, transform: 'translateX(-50%)',
-                  width: 5 + intensity * 4, height: 5 + intensity * 4, borderRadius: '50%',
-                  background: '#2dd4bf', opacity: 0.5 + intensity * 0.5,
+                <span className="heat" style={{
+                  width: 5 + intensity * 4, height: 5 + intensity * 4,
+                  opacity: 0.5 + intensity * 0.5,
                 }} />
               )}
             </span>
@@ -143,21 +130,22 @@ function CalendarHeat({ days }) {
 }
 
 function Timeline({ rows, empty }) {
-  if (!rows.length) return <p style={{ ...muted, margin: 0 }}>{empty}</p>;
+  if (!rows.length) return <p className="mh-muted" style={{ margin: 0 }}>{empty}</p>;
   return (
-    <div style={{ display: 'grid', gap: 0 }}>
+    <div className="mh-tl">
       {rows.map((r, i) => (
-        <div key={r.key || i} style={{ display: 'flex', gap: 12 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: COLORS[i % COLORS.length], marginTop: 4, flex: 'none' }} />
-            {i < rows.length - 1 && <span style={{ width: 2, flex: 1, background: 'rgba(148,163,255,.2)', minHeight: 18 }} />}
+        <div className="mh-tl-row" key={r.key || i}>
+          <div className="mh-tl-rail">
+            <span className="mh-tl-dot" style={{ background: r.color || COLORS[i % COLORS.length] }} />
+            {i < rows.length - 1 && <span className="mh-tl-line" />}
           </div>
-          <div style={{ paddingBottom: 14, flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 14 }}>
+          <div className="mh-tl-body">
+            <div className="mh-tl-head">
               <b>{r.title}</b>
-              {r.right && <b style={{ whiteSpace: 'nowrap' }}>{r.right}</b>}
+              {r.right && <span className="mh-tl-right">{r.right}</span>}
             </div>
-            <div style={muted}>{r.sub}</div>
+            {r.sub && <div className="mh-tl-sub">{r.sub}</div>}
+            {r.pills}
           </div>
         </div>
       ))}
@@ -165,13 +153,16 @@ function Timeline({ rows, empty }) {
   );
 }
 
-export default function MemberHistory({ history, money }) {
+export default function MemberHistory({
+  history, money, studentFallback = null, duesFallback = null,
+  actions = null, extraOverview = null,
+}) {
   const [tab, setTab] = useState('overview');
-  const student = history?.student || {};
-  const payments = history?.payments || { totalPaid: 0, count: 0, methodSplit: [], monthly: [], timeline: [] };
+  const student = { ...(studentFallback || {}), ...(history?.student || {}) };
+  const payments = history?.payments || { totalPaid: 0, count: 0, methodSplit: [], tagSplit: [], monthly: [], timeline: [] };
   const attendance = history?.attendance || { totalVisits: 0, streak: 0, avgDurationMinutes: 0, weekly: [], days: [], recent: [] };
   const membership = history?.membership || { events: [] };
-  const dues = history?.dues || {};
+  const dues = history?.dues || duesFallback || {};
 
   const ring = useMemo(() => {
     const start = student.subscriptionStart ? new Date(student.subscriptionStart).getTime() : null;
@@ -181,136 +172,206 @@ export default function MemberHistory({ history, money }) {
     return { left, frac: Math.max(0, Math.min(1, left / total)) };
   }, [student.subscriptionStart, student.subscriptionEnd, student.remainingDays]);
 
-  if (!history) return null;
+  if (!history && !studentFallback) return null;
   const R = 30;
   const C = 2 * Math.PI * R;
+  const status = cap(student.subscriptionStatus || student.status || 'active');
+  const statusTone = ring.left < 0 || /expired|inactive/i.test(status) ? 'bad'
+    : ring.left <= 7 || /expiring|paused/i.test(status) ? 'warn' : '';
+  const planLabel = student.classPlan?.name || cap(student.plan);
   const tabs = [
     ['overview', 'Overview'], ['payments', 'Payments'],
     ['attendance', 'Attendance'], ['membership', 'Membership'],
   ];
+  const kpis = [
+    ['Total paid', money(payments.totalPaid), `${payments.count} payment${payments.count === 1 ? '' : 's'}`, '#6e7bf2'],
+    ['Total visits', attendance.totalVisits,
+      attendance.lastVisit ? `Last ${formatDate(attendance.lastVisit.checkIn || attendance.lastVisit.date)}` : 'No visits yet', '#2dd4bf'],
+    ['Current streak', `${attendance.streak} day${attendance.streak === 1 ? '' : 's'}`, 'consecutive visit days', '#f5a623'],
+    ['Avg workout', attendance.avgDurationMinutes ? fmtMins(attendance.avgDurationMinutes) : '—', 'per visit', '#a78bfa'],
+  ];
 
   return (
-    <div>
-      {/* Header: days-left ring + plan/dues */}
-      <div style={{ ...card, display: 'flex', gap: 16, alignItems: 'center' }}>
-        <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label="Days left">
-          <circle cx="38" cy="38" r={R} fill="none" stroke="rgba(148,163,255,.16)" strokeWidth="8" />
-          <circle cx="38" cy="38" r={R} fill="none" stroke={ring.left < 0 ? '#fb7185' : '#6e7bf2'}
-            strokeWidth="8" strokeLinecap="round"
-            strokeDasharray={`${ring.frac * C} ${C}`} transform="rotate(-90 38 38)" />
-          <text x="38" y="38" textAnchor="middle" fill="currentColor" fontSize="17" fontWeight="800">
-            {ring.left < 0 ? Math.abs(ring.left) : ring.left}
-          </text>
-          <text x="38" y="51" textAnchor="middle" fill="currentColor" opacity=".55" fontSize="8.5">
-            {ring.left < 0 ? 'days expired' : 'days left'}
-          </text>
-        </svg>
-        <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 3, fontSize: 14 }}>
-          <b>{cap(student.plan)} plan · {cap(student.subscriptionStatus || student.status)}</b>
-          <span style={muted}>Expires {formatDate(student.subscriptionEnd)}</span>
-          <span style={muted}>
-            Dues{' '}
-            <b style={{ color: dues.amountDue > 0 ? '#f5a623' : '#2dd4bf' }}>
-              {dues.amountDue > 0 ? money(dues.amountDue) : 'Cleared'}
-            </b>
-            {dues.dueLabel ? ` · ${dues.dueLabel}` : ''}
-          </span>
+    <div className="mh">
+      {/* Premium hero */}
+      <div className="mh-hero">
+        <div className="mh-hero-top">
+          <div className="mh-avatar-ring"><div className="mh-avatar">{initials(student.name || '?')}</div></div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="mh-hero-name">{student.name || 'Member'}</div>
+            <div className="mh-hero-sub">
+              {memberIdOf(student)} · {planLabel} plan
+              {student.parentPhone ? ` · ${student.parentPhone}` : ''}
+            </div>
+            <div className="mh-chips">
+              <span className={`mh-chip ${statusTone}`}><span className="dot" />{status}</span>
+              {dues.amountDue > 0
+                ? <span className="mh-chip warn">{money(dues.amountDue)} due</span>
+                : dues.status === 'due_soon'
+                  ? <span className="mh-chip warn">Due soon</span>
+                  : <span className="mh-chip">Paid till {formatDate(student.subscriptionEnd)}</span>}
+            </div>
+          </div>
+          <div className="mh-ring">
+            <svg width="80" height="80" viewBox="0 0 76 76" role="img" aria-label="Days left">
+              <circle cx="38" cy="38" r={R} fill="none" stroke="rgba(255,255,255,.18)" strokeWidth="8" />
+              <circle cx="38" cy="38" r={R} fill="none"
+                stroke={ring.left < 0 ? '#fb7185' : ring.left <= 7 ? '#f5a623' : '#2dd4bf'}
+                strokeWidth="8" strokeLinecap="round"
+                strokeDasharray={`${ring.frac * C} ${C}`} transform="rotate(-90 38 38)" />
+              <text x="38" y="38" textAnchor="middle" fill="#fff" fontSize="17" fontWeight="800">
+                {Math.abs(ring.left)}
+              </text>
+              <text x="38" y="51" textAnchor="middle" fill="#fff" opacity=".65" fontSize="8.5">
+                {ring.left < 0 ? 'days expired' : 'days left'}
+              </text>
+            </svg>
+          </div>
         </div>
+        <div className="mh-meta">
+          <div><span>Expires</span><b>{formatDate(student.subscriptionEnd)}</b></div>
+          <div><span>{dues.amountDue > 0 ? 'Due now' : 'Next due'}</span>
+            <b>{dues.amountDue > 0
+              ? `${money(dues.amountDue)} · ${dues.dueLabel || 'fee due'}`
+              : dues.nextDue
+                ? `${money(dues.nextDue.amount)} by ${formatDate(dues.nextDue.date)}`
+                : 'Nothing pending'}</b></div>
+          <div><span>Monthly fee</span><b>{student.monthlyFee != null ? money(student.monthlyFee) : '—'}</b></div>
+          <div><span>Joined</span><b>{formatDate(membership.joinedAt || student.subscriptionStart || student.createdAt)}</b></div>
+        </div>
+        {(dues.lastFeeLabel || dues.statusLabel) && (
+          <div style={{ position: 'relative', zIndex: 1, marginTop: 12, fontSize: 13,
+            color: 'rgba(255,255,255,.82)', lineHeight: 1.55 }}>
+            {dues.statusLabel}
+            {dues.lastFeeLabel ? <> · {dues.lastFeeLabel}</> : null}
+          </div>
+        )}
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 8, marginTop: 14, overflowX: 'auto', paddingBottom: 2 }}>
+      <div className="mh-tabs" role="tablist" aria-label="Member profile sections">
         {tabs.map(([value, label]) => (
-          <button key={value} type="button" onClick={() => setTab(value)}
-            style={{
-              flex: 'none', padding: '9px 16px', borderRadius: 99, fontWeight: 700, fontSize: 13,
-              border: '1px solid rgba(148,163,255,.25)', cursor: 'pointer',
-              background: tab === value ? 'linear-gradient(135deg,#6e7bf2,#8b5cf6)' : 'rgba(148,163,255,.07)',
-              color: tab === value ? '#fff' : 'inherit',
-            }}>
+          <button key={value} type="button" role="tab" aria-selected={tab === value}
+            className={`mh-tab${tab === value ? ' on' : ''}`} onClick={() => setTab(value)}>
             {label}
           </button>
         ))}
       </div>
 
-      {tab === 'overview' && (
+      {!history && <p className="mh-muted">Loading history &amp; graphs…</p>}
+
+      {history && tab === 'overview' && (
         <>
-          <div style={{ ...kpiGrid, marginTop: 14 }}>
-            <div style={kpi}><div style={muted}>Total paid</div><b style={{ fontSize: 20 }}>{money(payments.totalPaid)}</b>
-              <div style={muted}>{payments.count} payment{payments.count === 1 ? '' : 's'}</div></div>
-            <div style={kpi}><div style={muted}>Total visits</div><b style={{ fontSize: 20 }}>{attendance.totalVisits}</b>
-              <div style={muted}>{attendance.lastVisit ? `Last ${formatDate(attendance.lastVisit.checkIn || attendance.lastVisit.date)}` : 'No visits yet'}</div></div>
-            <div style={kpi}><div style={muted}>Current streak</div><b style={{ fontSize: 20 }}>{attendance.streak} day{attendance.streak === 1 ? '' : 's'}</b>
-              <div style={muted}>consecutive visit days</div></div>
-            <div style={kpi}><div style={muted}>Avg workout</div>
-              <b style={{ fontSize: 20 }}>{attendance.avgDurationMinutes ? fmtMins(attendance.avgDurationMinutes) : '—'}</b>
-              <div style={muted}>per visit</div></div>
+          <div className="mh-kpis">
+            {kpis.map(([label, value, sub, accent]) => (
+              <div className="mh-kpi" key={label} style={{ '--kpi-accent': accent }}>
+                <span>{label}</span><b>{value}</b><em>{sub}</em>
+              </div>
+            ))}
           </div>
-          <div style={card}>
-            <h4 style={h4}>Collection — last 6 months</h4>
-            {payments.count
-              ? <Bars rows={payments.monthly} format={(v) => money(v)} />
-              : <p style={{ ...muted, margin: 0 }}>No payments recorded yet.</p>}
+          <div className="mh-grid2">
+            <div className="mh-card">
+              <h4>Collection — last 6 months</h4>
+              {payments.count
+                ? <Bars rows={payments.monthly} format={(v) => money(v)} />
+                : <p className="mh-muted" style={{ margin: 0 }}>No payments recorded yet.</p>}
+            </div>
+            <div className="mh-card">
+              <h4>Visits per week</h4>
+              {attendance.totalVisits
+                ? <Bars rows={attendance.weekly} valueKey="count" />
+                : <p className="mh-muted" style={{ margin: 0 }}>No attendance recorded yet.</p>}
+            </div>
           </div>
-          <div style={card}>
-            <h4 style={h4}>Visits per week</h4>
-            {attendance.totalVisits
-              ? <Bars rows={attendance.weekly} valueKey="count" />
-              : <p style={{ ...muted, margin: 0 }}>No attendance recorded yet.</p>}
-          </div>
+          {extraOverview}
         </>
       )}
 
-      {tab === 'payments' && (
+      {history && tab === 'payments' && (
         <>
-          <div style={card}>
-            <h4 style={h4}>Paid by method</h4>
-            {payments.count
-              ? <Donut rows={payments.methodSplit} total={payments.totalPaid} money={money} />
-              : <p style={{ ...muted, margin: 0 }}>No payments recorded yet.</p>}
+          <div className="mh-grid2">
+            <div className="mh-card">
+              <h4>Paid by method</h4>
+              {payments.count
+                ? <Donut rows={payments.methodSplit} total={payments.totalPaid} money={money} />
+                : <p className="mh-muted" style={{ margin: 0 }}>No payments recorded yet.</p>}
+            </div>
+            <div className="mh-card">
+              <h4>By fee tag</h4>
+              {payments.count && (payments.tagSplit || []).length ? (
+                <div className="mh-tagrows">
+                  {payments.tagSplit.map((t) => (
+                    <div key={t.tag}>
+                      <div className="mh-split-row">
+                        <PaymentTagPill payment={t.tag === 'untagged' ? {} : { tag: t.tag }} />
+                        <span><b>{money(t.total)}</b> <span className="mh-muted">· {t.count}×</span></span>
+                      </div>
+                      <div className="mh-track">
+                        <i style={{
+                          width: `${payments.totalPaid ? (t.total / payments.totalPaid) * 100 : 0}%`,
+                          background: COLORS[PAYMENT_TAG_INDEX(t.tag) % COLORS.length],
+                        }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="mh-muted" style={{ margin: 0 }}>No payments recorded yet.</p>}
+            </div>
           </div>
-          <div style={card}>
-            <h4 style={h4}>Monthly collection — last 6 months</h4>
+          <div className="mh-card">
+            <h4>Monthly collection — last 6 months</h4>
             {payments.count
               ? <Bars rows={payments.monthly} format={(v) => money(v)} />
-              : <p style={{ ...muted, margin: 0 }}>Nothing to chart yet.</p>}
+              : <p className="mh-muted" style={{ margin: 0 }}>Nothing to chart yet.</p>}
           </div>
-          <div style={card}>
-            <h4 style={h4}>Payment history</h4>
+          <div className="mh-card">
+            <h4>Payment history</h4>
             <Timeline empty="No payments recorded yet."
               rows={payments.timeline.map((p) => ({
                 key: p._id,
                 title: `${money(p.amount)} · ${cap(p.method)}${p.renewed ? ' · renewed' : ''}`,
                 right: formatDate(p.paidAt),
-                sub: [p.forMonth ? `For ${p.forMonth}` : '', p.discountAmount > 0 ? `Discount ${money(p.discountAmount)}` : '', p.note || '']
-                  .filter(Boolean).join(' · ') || 'Fee payment',
+                sub: [p.discountAmount > 0 ? `Discount ${money(p.discountAmount)}` : '', p.note || '']
+                  .filter(Boolean).join(' · '),
+                pills: (
+                  <div className="mh-pillrow">
+                    {p.forMonth && <span className="mh-fee-month">Fee for {formatMonthKey(p.forMonth)}</span>}
+                    <PaymentTagPill payment={p} />
+                  </div>
+                ),
               }))} />
           </div>
         </>
       )}
 
-      {tab === 'attendance' && (
+      {history && tab === 'attendance' && (
         <>
-          <div style={{ ...kpiGrid, marginTop: 14 }}>
-            <div style={kpi}><div style={muted}>Total visits</div><b style={{ fontSize: 20 }}>{attendance.totalVisits}</b></div>
-            <div style={kpi}><div style={muted}>Streak</div><b style={{ fontSize: 20 }}>{attendance.streak} day{attendance.streak === 1 ? '' : 's'}</b></div>
-            <div style={kpi}><div style={muted}>Avg duration</div>
-              <b style={{ fontSize: 20 }}>{attendance.avgDurationMinutes ? fmtMins(attendance.avgDurationMinutes) : '—'}</b></div>
-            <div style={kpi}><div style={muted}>Last visit</div>
-              <b style={{ fontSize: 15 }}>{attendance.lastVisit ? formatDate(attendance.lastVisit.checkIn || attendance.lastVisit.date) : '—'}</b></div>
+          <div className="mh-kpis">
+            {[
+              ['Total visits', attendance.totalVisits, 'all time', '#2dd4bf'],
+              ['Streak', `${attendance.streak} day${attendance.streak === 1 ? '' : 's'}`, 'consecutive days', '#f5a623'],
+              ['Avg duration', attendance.avgDurationMinutes ? fmtMins(attendance.avgDurationMinutes) : '—', 'per visit', '#a78bfa'],
+              ['Last visit', attendance.lastVisit ? formatDate(attendance.lastVisit.checkIn || attendance.lastVisit.date) : '—', 'most recent', '#6e7bf2'],
+            ].map(([label, value, sub, accent]) => (
+              <div className="mh-kpi" key={label} style={{ '--kpi-accent': accent }}>
+                <span>{label}</span><b>{value}</b><em>{sub}</em>
+              </div>
+            ))}
           </div>
-          <div style={card}>
-            <h4 style={h4}>This month</h4>
-            <CalendarHeat days={attendance.days} />
+          <div className="mh-grid2">
+            <div className="mh-card">
+              <h4>This month</h4>
+              <CalendarHeat days={attendance.days} />
+            </div>
+            <div className="mh-card">
+              <h4>Visits per week — last 8 weeks</h4>
+              {attendance.totalVisits
+                ? <Bars rows={attendance.weekly} valueKey="count" />
+                : <p className="mh-muted" style={{ margin: 0 }}>No attendance recorded yet.</p>}
+            </div>
           </div>
-          <div style={card}>
-            <h4 style={h4}>Visits per week — last 8 weeks</h4>
-            {attendance.totalVisits
-              ? <Bars rows={attendance.weekly} valueKey="count" />
-              : <p style={{ ...muted, margin: 0 }}>No attendance recorded yet.</p>}
-          </div>
-          <div style={card}>
-            <h4 style={h4}>Recent visits</h4>
+          <div className="mh-card">
+            <h4>Recent visits</h4>
             <Timeline empty="No visits recorded yet."
               rows={attendance.recent.map((a) => ({
                 key: a._id,
@@ -322,10 +383,10 @@ export default function MemberHistory({ history, money }) {
         </>
       )}
 
-      {tab === 'membership' && (
+      {history && tab === 'membership' && (
         <>
-          <div style={card}>
-            <h4 style={h4}>Membership history</h4>
+          <div className="mh-card">
+            <h4>Membership history</h4>
             <Timeline empty="No membership events yet."
               rows={membership.events.map((e, i) => ({
                 key: `${e.type}-${i}`,
@@ -333,35 +394,45 @@ export default function MemberHistory({ history, money }) {
                 right: formatDate(e.date),
                 sub: e.detail || '',
               }))} />
-            <div style={{ ...muted, marginTop: 6 }}>
+            <div className="mh-muted" style={{ marginTop: 6 }}>
               Joined {formatDate(membership.joinedAt)} · Current plan {cap(membership.plan)} ·
               valid till {formatDate(membership.subscriptionEnd)}
             </div>
           </div>
-          <div style={card}>
-            <h4 style={h4}>Diet plan</h4>
-            {history.dietPlan ? (
-              <div style={{ fontSize: 14, display: 'grid', gap: 6 }}>
-                <b>{history.dietPlan.title || 'Assigned diet plan'}</b>
-                {history.dietPlan.caloriesTarget > 0 && (
-                  <span style={muted}>{history.dietPlan.caloriesTarget} kcal target</span>
-                )}
-                {history.dietPlan.details && (
-                  <span style={{ ...muted, whiteSpace: 'pre-wrap' }}>{history.dietPlan.details}</span>
-                )}
-              </div>
-            ) : <p style={{ ...muted, margin: 0 }}>No diet plan assigned.</p>}
-          </div>
-          <div style={card}>
-            <h4 style={h4}>Active notices</h4>
-            {(history.notices || []).length ? (
-              <Timeline rows={history.notices.map((n) => ({
-                key: n._id, title: n.title, right: formatDate(n.createdAt), sub: n.message,
-              }))} />
-            ) : <p style={{ ...muted, margin: 0 }}>No active notices.</p>}
+          <div className="mh-grid2">
+            <div className="mh-card">
+              <h4>Diet plan</h4>
+              {history.dietPlan ? (
+                <div style={{ fontSize: 14, display: 'grid', gap: 6 }}>
+                  <b>{history.dietPlan.title || 'Assigned diet plan'}</b>
+                  {history.dietPlan.caloriesTarget > 0 && (
+                    <span className="mh-muted">{history.dietPlan.caloriesTarget} kcal target</span>
+                  )}
+                  {history.dietPlan.details && (
+                    <span className="mh-muted" style={{ whiteSpace: 'pre-wrap' }}>{history.dietPlan.details}</span>
+                  )}
+                </div>
+              ) : <p className="mh-muted" style={{ margin: 0 }}>No diet plan assigned.</p>}
+            </div>
+            <div className="mh-card">
+              <h4>Active notices</h4>
+              {(history.notices || []).length ? (
+                <Timeline rows={history.notices.map((n) => ({
+                  key: n._id, title: n.title, right: formatDate(n.createdAt), sub: n.message,
+                }))} />
+              ) : <p className="mh-muted" style={{ margin: 0 }}>No active notices.</p>}
+            </div>
           </div>
         </>
       )}
+
+      {actions && <div className="mh-actions"><div className="mh-actions-in">{actions}</div></div>}
     </div>
   );
+}
+
+function PAYMENT_TAG_INDEX(tag) {
+  const order = ['on_time', 'late_fee', 'extension', 'extension_without_fee', 'admission', 'other', 'untagged'];
+  const i = order.indexOf(tag);
+  return i < 0 ? 0 : i;
 }

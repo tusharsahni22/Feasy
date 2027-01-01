@@ -18,17 +18,18 @@ import { StudentsAPI, PaymentsAPI, MemberPinAPI } from '../api/endpoints.js';
 import { useSettings } from '../context/SettingsContext.jsx';
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
-import Badge, { StatusBadge } from '../components/ui/Badge.jsx';
+import Badge from '../components/ui/Badge.jsx';
 import SubscriptionBar from '../components/ui/SubscriptionBar.jsx';
 import { Loading } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import PaymentModal from '../components/students/PaymentModal.jsx';
 import MemberHistory from '../components/students/MemberHistory.jsx';
+import PaymentTagPill from '../components/students/PaymentTagPill.jsx';
 import ReminderModal from '../components/students/ReminderModal.jsx';
 import DietPlanModal from '../components/students/DietPlanModal.jsx';
 import { PLAN_LABELS, PLAN_MONTHS } from '../lib/constants.js';
-import { money as moneyFmt, formatDate, formatMonthKey, initials } from '../lib/format.js';
+import { money as moneyFmt, formatDate, formatMonthKey } from '../lib/format.js';
 import { Utensils } from 'lucide-react';
 import ErrorState from './ErrorState.jsx';
 
@@ -125,63 +126,72 @@ export default function StudentDetail() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <Link to="/students" className="link" style={{ fontSize: 13 }}>
-            <span className="hstack" style={{ gap: 5 }}>
-              <ArrowLeft size={14} /> All {labels.memberPlural.toLowerCase()}
-            </span>
-          </Link>
-          <div className="hstack" style={{ gap: 14, marginTop: 8 }}>
-            <div className="avatar" style={{ width: 52, height: 52, fontSize: 18 }}>
-              {initials(student.name)}
-            </div>
-            <div>
-              <h2 style={{ marginBottom: 4 }}>{student.name}</h2>
-              <div className="hstack wrap" style={{ gap: 8 }}>
-                <Badge tone="sky">{student.classPlan?.name || '—'}</Badge>
-                <StatusBadge status={student.subscriptionStatus} />
-                <span style={{ color: 'var(--text-faint)', fontSize: 13 }}>
-                  {money(student.monthlyFee)}/mo
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="hstack wrap">
-          {student.status === 'paused' ? (
-            <Button
-              variant="ghost"
-              icon={PlayCircle}
-              onClick={togglePause}
-              disabled={togglingStatus}
-            >
-              Resume membership
-            </Button>
-          ) : (
-            <Button
-              variant="ghost"
-              icon={PauseCircle}
-              onClick={() => setConfirmPause(true)}
-              disabled={togglingStatus}
-            >
-              Pause membership
-            </Button>
-          )}
-          <Button variant="ghost" icon={Utensils} onClick={() => setShowDiet(true)}>
-            Diet Plan
+      <div style={{ marginBottom: 14 }}>
+        <Link to="/students" className="link" style={{ fontSize: 13 }}>
+          <span className="hstack" style={{ gap: 5 }}>
+            <ArrowLeft size={14} /> All {labels.memberPlural.toLowerCase()}
+          </span>
+        </Link>
+      </div>
+
+      {historyLoading && !history ? (
+        <div style={{ padding: 24 }}><div className="spinner" /></div>
+      ) : historyError && !history ? (
+        <ErrorState title="Profile couldn’t load" error={historyError}
+          onRetry={() => refetchHistory().catch(() => {})} />
+      ) : (
+        <MemberHistory
+          history={history}
+          studentFallback={student}
+          duesFallback={{
+            amountDue: student.amountDue, dueLabel: student.dueLabel,
+            status: student.duesStatus, statusLabel: student.duesStatusLabel,
+            lastFeeLabel: student.lastFeeLabel, nextDue: student.nextDue,
+            nextDueLabel: student.nextDueLabel,
+          }}
+          money={money}
+        />
+      )}
+
+      <div className="hstack wrap" style={{
+        position: 'sticky', top: 10, zIndex: 20, margin: '16px 0',
+        padding: 10, borderRadius: 18, gap: 8,
+        background: 'rgba(20,26,48,.72)', backdropFilter: 'blur(16px) saturate(1.4)',
+        WebkitBackdropFilter: 'blur(16px) saturate(1.4)',
+        border: '1px solid rgba(148,163,255,.22)',
+        boxShadow: '0 16px 40px rgba(5,8,24,.35)',
+      }}>
+        {student.parentPhone && (
+          <a className="btn btn-ghost" href={`tel:${student.parentPhone}`}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Phone size={15} /> Call
+          </a>
+        )}
+        {student.parentPhone && (
+          <a className="btn btn-ghost" target="_blank" rel="noreferrer"
+            href={`https://wa.me/${String(student.parentPhone).replace(/\D/g, '').replace(/^0/, '91').replace(/^(\d{10})$/, '91$1')}`}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Send size={15} /> WhatsApp
+          </a>
+        )}
+        <Button variant="primary" icon={IndianRupee} onClick={() => setShowPay(true)}>
+          Collect fee
+        </Button>
+        <Button variant="ghost" icon={Pencil} onClick={() => navigate(`/students/${id}/edit`)}>
+          Edit
+        </Button>
+        {student.status === 'paused' ? (
+          <Button variant="ghost" icon={PlayCircle} onClick={togglePause} disabled={togglingStatus}>
+            Resume
           </Button>
-          <Button variant="ghost" icon={Send} onClick={() => setShowRemind(true)}>
-            Remind
+        ) : (
+          <Button variant="ghost" icon={PauseCircle} onClick={() => setConfirmPause(true)} disabled={togglingStatus}>
+            Pause
           </Button>
-          <Button variant="ghost" icon={Pencil} onClick={() => navigate(`/students/${id}/edit`)}>
-            Edit
-          </Button>
-          <Button variant="primary" icon={IndianRupee} onClick={() => setShowPay(true)}>
-            Record payment
-          </Button>
-          <Button variant="danger" icon={Trash2} title="Delete" onClick={() => setConfirmDel(true)} />
-        </div>
+        )}
+        <Button variant="ghost" icon={Utensils} onClick={() => setShowDiet(true)}>Diet</Button>
+        <Button variant="ghost" icon={Send} onClick={() => setShowRemind(true)}>Remind</Button>
+        <Button variant="danger" icon={Trash2} title="Delete" onClick={() => setConfirmDel(true)} />
       </div>
 
       <div className="grid dash-cols">
@@ -269,7 +279,8 @@ export default function StudentDetail() {
                   <thead>
                     <tr>
                       <th>Paid on</th>
-                      <th>For month</th>
+                      <th>Fee for month</th>
+                      <th>Tag</th>
                       <th className="right">Amount</th>
                       <th>Method</th>
                       <th />
@@ -284,7 +295,8 @@ export default function StudentDetail() {
                             <Badge tone="violet">renewed</Badge>
                           )}
                         </td>
-                        <td className="muted" data-label="For month">{monthLabel(p.forMonth)}</td>
+                        <td className="muted" data-label="Fee for month">{monthLabel(p.forMonth)}</td>
+                        <td data-label="Tag"><PaymentTagPill payment={p} /></td>
                         <td className="right num" data-label="Amount">
                           {money(p.amount)}
                           {p.discountAmount > 0 && (
@@ -410,17 +422,6 @@ export default function StudentDetail() {
           </Card>
         </div>
       </div>
-
-      <Card title="History & graphs" subtitle="Payments, attendance and membership — real recorded data">
-        {historyLoading ? (
-          <div style={{ padding: 24 }}><div className="spinner" /></div>
-        ) : historyError ? (
-          <ErrorState title="History couldn’t load" error={historyError}
-            onRetry={() => refetchHistory().catch(() => {})} />
-        ) : history ? (
-          <MemberHistory history={history} money={money} />
-        ) : null}
-      </Card>
 
       {showPay && (
         <PaymentModal student={student} onClose={() => setShowPay(false)} onSaved={afterChange} />

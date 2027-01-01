@@ -14,6 +14,8 @@ import { Spinner } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import PaymentModal from '../components/students/PaymentModal.jsx';
+import PaymentTagPill from '../components/students/PaymentTagPill.jsx';
+import { PAYMENT_TAGS } from '../lib/constants.js';
 import { formatDate, formatMonthKey } from '../lib/format.js';
 import ErrorState from './ErrorState.jsx';
 
@@ -62,6 +64,7 @@ export default function Payments() {
   const { money, labels } = useSettings();
   const [student, setStudent] = useState('');
   const [method, setMethod] = useState('');
+  const [tag, setTag] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [picking, setPicking] = useState(false);
@@ -72,17 +75,18 @@ export default function Payments() {
   const params = {
     ...(student && { student }),
     ...(method && { method }),
+    ...(tag && { tag }),
     ...(from && { from }),
     ...(to && { to }),
   };
   const { data: payments, loading, error, refetch } = useApi(
     () => PaymentsAPI.list(params),
-    [student, method, from, to]
+    [student, method, tag, from, to]
   );
 
   const rows = payments || [];
   const total = rows.reduce((s, p) => s + (p.amount || 0), 0);
-  const hasFilters = student || method || from || to;
+  const hasFilters = student || method || tag || from || to;
 
   async function confirmDelete() {
     if (!toDelete) return;
@@ -126,6 +130,13 @@ export default function Payments() {
           <option value="bank">Bank transfer</option>
           <option value="other">Other</option>
         </select>
+        <select className="select" aria-label="Fee tag" value={tag} onChange={(e) => setTag(e.target.value)}>
+          <option value="">Any tag</option>
+          {PAYMENT_TAGS.map((t) => (
+            <option key={t.value} value={t.value}>{t.label}</option>
+          ))}
+          <option value="untagged">Untagged</option>
+        </select>
         <div className="hstack" style={{ gap: 6 }}>
           <input type="date" className="input" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} title="From" />
           <span style={{ color: 'var(--text-faint)' }}>→</span>
@@ -138,6 +149,7 @@ export default function Payments() {
             onClick={() => {
               setStudent('');
               setMethod('');
+              setTag('');
               setFrom('');
               setTo('');
             }}
@@ -170,7 +182,8 @@ export default function Payments() {
                 <tr>
                   <th>Paid on</th>
                   <th>{labels.memberSingular}</th>
-                  <th>For month</th>
+                  <th>Fee for month</th>
+                  <th>Tag</th>
                   <th>Method</th>
                   <th className="right">Amount</th>
                   <th />
@@ -192,7 +205,8 @@ export default function Payments() {
                         <span className="tag-pill">{p.student.classPlan.name}</span>
                       )}
                     </td>
-                    <td className="muted" data-label="For month">{monthLabel(p.forMonth)}</td>
+                    <td className="muted" data-label="Fee for month">{monthLabel(p.forMonth)}</td>
+                    <td data-label="Tag"><PaymentTagPill payment={p} /></td>
                     <td data-label="Method">
                       <Badge tone="neutral">{p.method}</Badge>
                     </td>

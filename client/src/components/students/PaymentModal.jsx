@@ -5,9 +5,9 @@ import Modal from '../ui/Modal.jsx';
 import Button from '../ui/Button.jsx';
 import Field from '../ui/Field.jsx';
 import { PaymentsAPI, DiscountsAPI } from '../../api/endpoints.js';
-import { PAYMENT_METHODS, PLAN_OPTIONS, PLAN_MONTHS } from '../../lib/constants.js';
+import { PAYMENT_METHODS, PAYMENT_TAGS, PLAN_OPTIONS, PLAN_MONTHS } from '../../lib/constants.js';
 import { useSettings } from '../../context/SettingsContext.jsx';
-import { toDateInput, formatDate, istMonthKey, istToday } from '../../lib/format.js';
+import { toDateInput, formatDate, istMonthKey, istToday, feeMonthOptions } from '../../lib/format.js';
 
 /* UTC month-add so the renewal preview matches the IST date on any device. */
 function addMonths(date, n, anchorDay) {
@@ -31,6 +31,8 @@ export default function PaymentModal({ student, onClose, onSaved }) {
   const [validatingDiscount, setValidatingDiscount] = useState(false);
   const [method, setMethod] = useState('cash');
   const [forMonth, setForMonth] = useState(currentMonthKey());
+  const [tag, setTag] = useState('on_time');
+  const [customTag, setCustomTag] = useState('');
   const [paidAt, setPaidAt] = useState(istToday());
   const [note, setNote] = useState('');
   const [extendMode, setExtendMode] = useState('from_end');
@@ -102,6 +104,10 @@ export default function PaymentModal({ student, onClose, onSaved }) {
       if (!renewUntil) { toast.error('Pick the date membership should be valid till'); return; }
       if (renewUntil <= floor) { toast.error('Renewed-till date must be after the current expiry'); return; }
     }
+    if (tag === 'other' && customTag.trim().length > 40) {
+      toast.error('Custom tag must be 40 characters or less');
+      return;
+    }
     if (amount === '' || Number(amount) < 0) {
       toast.error('Enter a valid amount');
       return;
@@ -113,6 +119,8 @@ export default function PaymentModal({ student, onClose, onSaved }) {
         amount: Number(amount),
         method,
         forMonth,
+        tag,
+        customTag: tag === 'other' ? customTag.trim() || undefined : undefined,
         paidAt,
         note: note.trim() || undefined,
         renew,
@@ -215,13 +223,12 @@ export default function PaymentModal({ student, onClose, onSaved }) {
             ))}
           </select>
         </Field>
-        <Field label="For month">
-          <input
-            type="month"
-            className="input"
-            value={forMonth}
-            onChange={(e) => setForMonth(e.target.value)}
-          />
+        <Field label="Fee for month">
+          <select className="select" value={forMonth} onChange={(e) => setForMonth(e.target.value)}>
+            {feeMonthOptions().map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
         </Field>
         <Field label="Paid on">
           <input
@@ -241,6 +248,24 @@ export default function PaymentModal({ student, onClose, onSaved }) {
           />
         </Field>
       </div>
+
+      <Field label="Fee tag" style={{ marginTop: 4 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {PAYMENT_TAGS.map((t) => (
+            <button key={t.value} type="button" aria-pressed={tag === t.value}
+              className={`btn btn-sm ${tag === t.value ? 'btn-primary' : 'btn-subtle'}`}
+              style={tag === t.value ? undefined : { borderColor: `${t.color}66`, color: t.color }}
+              onClick={() => setTag(t.value)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {tag === 'other' && (
+          <input className="input" style={{ marginTop: 10 }} maxLength={40}
+            placeholder="Custom tag (e.g. PT session, Locker fee)"
+            value={customTag} onChange={(e) => setCustomTag(e.target.value)} />
+        )}
+      </Field>
 
       <Field label={`Extend ${labels.subscriptionLabel.toLowerCase()}`} style={{ marginTop: 4 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>

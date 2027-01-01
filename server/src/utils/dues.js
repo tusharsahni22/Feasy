@@ -1,4 +1,4 @@
-import { monthKey, addMonthsToKey, businessDateString } from './dates.js';
+import { monthKey, addMonthsToKey, businessDateString, addDaysToDateString } from './dates.js';
 import { planToMonths, PLAN_LABELS, addMonths, remainingDays } from './subscription.js';
 
 /**
@@ -44,70 +44,171 @@ function monthLabel(key) {
 const forMonthOf = (p) =>
   /^\d{4}-\d{2}$/.test(p.forMonth || '') ? p.forMonth : monthKey(p.paidAt || p.createdAt || new Date());
 
+const TAG_LABELS = {
+  on_time: 'On time', late_fee: 'Late fee', extension: 'Extension',
+  extension_without_fee: 'Extension without fee', admission: 'Admission', other: 'Other',
+};
+
+function dateLabel(dateStr) {
+  if (!dateStr) return '';
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  });
+}
+
+/** Most recent payment, described honestly: which fee month it cleared,
+ *  when it was actually paid, and its tag. Never inferred from expiry. */
+function lastFeeOf(payments) {
+  const rows = [...payments].filter((p) => Number(p.amount) > 0)
+    .sort((a, b) => new Date(b.paidAt || b.createdAt || 0) - new Date(a.paidAt || a.createdAt || 0));
+  const p = rows[0];
+  if (!p) return null;
+  const fm = forMonthOf(p);
+  return {
+    amount: Number(p.amount) || 0,
+    forMonth: fm,
+    forMonthLabel: monthLabel(fm),
+    paidAt: p.paidAt || p.createdAt || null,
+    paidAtLabel: dateLabel(businessDateString(p.paidAt || p.createdAt || new Date())),
+    method: p.method || '',
+    tag: p.tag || '',
+    customTag: p.customTag || '',
+    tagLabel: p.tag === 'other' && p.customTag ? p.customTag : (TAG_LABELS[p.tag] || 'Untagged'),
+  };
+}
+
 export function computeDues(student, payments = [], now = new Date()) {
   const months = planToMonths(student.plan);
   const monthlyFee = Number(student.monthlyFee) || 0;
   const periodFee = monthlyFee * months;
   const currentMonth = monthKey(now);
+  const today = businessDateString(now);
   const planLabel = PLAN_LABELS[student.plan] || 'Monthly';
   const sumWhere = (fn) =>
     payments.reduce((sum, p) => (fn(forMonthOf(p)) ? sum + (Number(p.amount) || 0) : sum), 0);
-  const paidThisMonth = sumWhere((fm) => fm === currentMonth);
+  // Collection in the current calendar month is by paidAt (when money
+  // arrived), never by the fee month it cleared.
+  const paidThisMonth = payments.reduce((sum, p) =>
+    (monthKey(p.paidAt || p.createdAt || now) === currentMonth ? sum + (Number(p.amount) || 0) : sum), 0);
+  const lastFee = lastFeeOf(payments);
+  const lastFeeLabel = lastFee
+    ? `Last fee: ${lastFee.forMonthLabel} · cleared ${lastFee.paidAtLabel} · ${lastFee.tagLabel}`
+    : 'No fee recorded yet';
+  const endStr = student.subscriptionEnd ? businessDateString(student.subscriptionEnd) : null;
   const base = {
     amountDue: 0,
     dueLabel: 'No dues',
+    status: 'paid',
+    statusLabel: endStr ? `Paid till ${dateLabel(endStr)}` : 'No dues',
+    lastFee,
+    lastFeeLabel,
+    nextDue: null,
+    nextDueLabel: '',
     paidThisMonth,
-    paidForPeriod: paidThisMonth,
+    paidForPeriod: 0,
     periodFee,
     monthlyFee,
     planMonths: months,
     forMonth: currentMonth,
     expired: false,
     coveredThrough: student.subscriptionEnd || null,
+    paidTill: student.subscriptionEnd || null,
+  };
+  const finish = (patch) => {
+    const out = { ...base, ...patch };
+    out.nextDueLabel = out.nextDue
+      ? `Next due ₹${out.nextDue.amount} by ${dateLabel(out.nextDue.date)}`
+      : '';
+    out.message = [out.statusLabel, out.lastFeeLabel, out.nextDueLabel]
+      .filter(Boolean).join(' · ');
+    return out;
   };
 
   if (student.status === 'paused' || student.status === 'inactive') {
-    return { ...base, dueLabel: student.status === 'paused' ? 'Membership paused' : 'Membership inactive' };
+    const label = student.status === 'paused' ? 'Membership paused' : 'Membership inactive';
+    return finish({ status: student.status, statusLabel: label, dueLabel: label });
   }
-  if (student.subscriptionStart && businessDateString(student.subscriptionStart) > businessDateString(now)) {
-    return { ...base, dueLabel: 'Membership not started yet' };
+  if (student.subscriptionStart && businessDateString(student.subscriptionStart) > today) {
+    return finish({ status: 'not_started', statusLabel: 'Membership not started yet', dueLabel: 'Membership not started yet' });
   }
 
   const daysLeft = remainingDays(student.subscriptionEnd, now);
   const expired = daysLeft !== null && daysLeft < 0;
+  // Current cycle is anchored to the expiry date: coverage
+  // (end - planMonths, end]. Its fee month is the month that cycle
+  // started in — e.g. expiry 15 Jan 2027 on a monthly plan is the
+  // Dec 2026 fee cycle; the Jan 2027 fee falls due on 15 Jan.
+  const cycleStartDate = endStr
+    ? businessDateString(addMonths(student.subscriptionEnd, -months))
+    : `${currentMonth}-01`;
+  const cycleFeeMonth = addDaysToDateString(cycleStartDate, 1).slice(0, 7);
+  const nextFeeMonth = endStr
+    ? addDaysToDateString(endStr, 1).slice(0, 7)
+    : addMonthsToKey(currentMonth, 1);
 
   if (expired) {
-    const endMonth = monthKey(student.subscriptionEnd);
-    const advancePaid = sumWhere((fm) => fm > endMonth);
-    return {
-      ...base,
+    const advancePaid = sumWhere((fm) => fm >= nextFeeMonth);
+    const amountDue = Math.max(0, periodFee - advancePaid);
+    return finish({
       expired: true,
+      status: amountDue > 0 ? 'overdue' : 'paid',
+      statusLabel: amountDue > 0
+        ? `Overdue · expired ${dateLabel(endStr)}`
+        : `Paid till ${dateLabel(endStr)}`,
       paidForPeriod: advancePaid,
-      amountDue: Math.max(0, periodFee - advancePaid),
-      dueLabel: `Renewal fee (${planLabel} plan)`,
-    };
+      amountDue,
+      forMonth: nextFeeMonth,
+      dueLabel: `Renewal fee for ${monthLabel(nextFeeMonth)} (${planLabel} plan)`,
+      nextDue: amountDue > 0
+        ? { amount: amountDue, date: endStr, forMonth: nextFeeMonth, forMonthLabel: monthLabel(nextFeeMonth) }
+        : null,
+    });
   }
 
   if (months === 1) {
-    // Excess paid last month (e.g. two months paid at once) carries forward.
-    const prevMonth = addMonthsToKey(currentMonth, -1);
-    const paidPrevMonth = sumWhere((fm) => fm === prevMonth);
-    const carryForward = Math.min(monthlyFee, Math.max(0, paidPrevMonth - monthlyFee));
-    const paidForPeriod = paidThisMonth + carryForward;
-    return {
-      ...base,
-      paidForPeriod,
-      carryForward,
-      amountDue: Math.max(0, monthlyFee - paidForPeriod),
-      dueLabel: `Fee for ${monthLabel(currentMonth)}`,
-    };
+    const paidForCycle = sumWhere((fm) => fm === cycleFeeMonth);
+    // Advance for the next cycle (incl. overpayment of this cycle).
+    const advancePaid = sumWhere((fm) => fm > cycleFeeMonth)
+      + Math.max(0, paidForCycle - periodFee);
+    const amountDue = Math.max(0, periodFee - paidForCycle);
+    const nextAmount = Math.max(0, periodFee - advancePaid);
+    if (amountDue > 0) {
+      const overdue = today > cycleStartDate;
+      return finish({
+        status: overdue ? 'overdue' : 'due',
+        statusLabel: overdue
+          ? `Overdue · fee for ${monthLabel(cycleFeeMonth)} since ${dateLabel(cycleStartDate)}`
+          : `Due · fee for ${monthLabel(cycleFeeMonth)}`,
+        paidForPeriod: paidForCycle,
+        carryForward: advancePaid,
+        amountDue,
+        forMonth: cycleFeeMonth,
+        dueLabel: `Fee for ${monthLabel(cycleFeeMonth)}`,
+        nextDue: { amount: amountDue, date: cycleStartDate, forMonth: cycleFeeMonth, forMonthLabel: monthLabel(cycleFeeMonth) },
+      });
+    }
+    const dueSoon = daysLeft !== null && daysLeft <= 7 && nextAmount > 0;
+    return finish({
+      status: dueSoon ? 'due_soon' : 'paid',
+      statusLabel: dueSoon
+        ? `Due soon · paid till ${dateLabel(endStr)}`
+        : `Paid till ${dateLabel(endStr)}`,
+      paidForPeriod: paidForCycle,
+      carryForward: advancePaid,
+      amountDue: 0,
+      forMonth: cycleFeeMonth,
+      dueLabel: dueSoon
+        ? `Next fee for ${monthLabel(nextFeeMonth)} due by ${dateLabel(endStr)}`
+        : `Paid till ${dateLabel(endStr)}`,
+      nextDue: nextAmount > 0 && endStr
+        ? { amount: nextAmount, date: endStr, forMonth: nextFeeMonth, forMonthLabel: monthLabel(nextFeeMonth) }
+        : null,
+    });
   }
 
-  // Multi-month: current cycle is the plan-length window ending at
-  // subscriptionEnd (subscriptionStart is the original joining date and
-  // is not moved by renewals, so deriving from the end is the only
-  // reliable anchor). If the member joined mid-cycle (start after the
-  // derived cycle start), the cycle starts at joining.
+  // Multi-month: instalments against the elapsed part of the cycle.
   const end = student.subscriptionEnd ? new Date(student.subscriptionEnd) : now;
   let cycleStart = addMonths(end, -months);
   if (student.subscriptionStart && new Date(student.subscriptionStart) > cycleStart) {
@@ -116,8 +217,6 @@ export function computeDues(student, payments = [], now = new Date()) {
   const startMonth = monthKey(cycleStart);
   const endMonth = monthKey(end);
   const paidForPeriod = sumWhere((fm) => fm >= startMonth && fm <= endMonth);
-
-  // Months of this cycle that have started (1..months).
   let elapsedMonths = months;
   if (now < end) {
     elapsedMonths = 1;
@@ -126,15 +225,31 @@ export function computeDues(student, payments = [], now = new Date()) {
     }
   }
   const elapsedFee = monthlyFee * elapsedMonths;
-  return {
-    ...base,
+  const amountDue = Math.max(0, elapsedFee - paidForPeriod);
+  const advancePaid = sumWhere((fm) => fm > endMonth)
+    + Math.max(0, paidForPeriod - periodFee);
+  const nextAmount = Math.max(0, periodFee - advancePaid);
+  const dueSoon = amountDue === 0 && daysLeft !== null && daysLeft <= 7 && nextAmount > 0;
+  return finish({
+    status: amountDue > 0 ? 'overdue' : dueSoon ? 'due_soon' : 'paid',
+    statusLabel: amountDue > 0
+      ? `Overdue · ${planLabel} fee (${monthLabel(startMonth)} – ${monthLabel(endMonth)})`
+      : dueSoon ? `Due soon · paid till ${dateLabel(endStr)}` : `Paid till ${dateLabel(endStr)}`,
     paidForPeriod,
     elapsedMonths,
     cycleStartMonth: startMonth,
     cycleEndMonth: endMonth,
-    amountDue: Math.max(0, elapsedFee - paidForPeriod),
-    dueLabel: `${planLabel} fee (${monthLabel(startMonth)} – ${monthLabel(endMonth)})`,
-  };
+    amountDue,
+    forMonth: cycleFeeMonth,
+    dueLabel: amountDue > 0
+      ? `${planLabel} fee (${monthLabel(startMonth)} – ${monthLabel(endMonth)})`
+      : `Paid till ${dateLabel(endStr)}`,
+    nextDue: amountDue > 0
+      ? { amount: amountDue, date: cycleStartDate, forMonth: cycleFeeMonth, forMonthLabel: monthLabel(cycleFeeMonth) }
+      : nextAmount > 0 && endStr
+        ? { amount: nextAmount, date: endStr, forMonth: nextFeeMonth, forMonthLabel: monthLabel(nextFeeMonth) }
+        : null,
+  });
 }
 
 /**

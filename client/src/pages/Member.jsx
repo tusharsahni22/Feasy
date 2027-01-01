@@ -1203,7 +1203,11 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
         <button type="button" className="due-main" onClick={() => go('payments')} aria-label="Open payments">
           <span className="lab due-lab" style={{ color: summary.amountDue > 0 ? 'var(--coral)' : 'var(--emerald)' }}><Ic name={summary.amountDue > 0 ? 'rupee' : 'check'} />AMOUNT DUE</span>
           <span className="big">{summary.amountDue == null ? '—' : money(showAmounts, summary.amountDue)}</span>
-          <span className="sub">{summary.amountDue == null ? 'Could not load — reopen the app' : summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
+          <span className="sub">{summary.amountDue == null ? 'Could not load — reopen the app'
+            : summary.amountDue > 0 ? `${summary.dueLabel || 'Fee due'} · pay at reception`
+              : [summary.duesStatusLabel, summary.lastFeeLabel,
+                  showAmounts ? summary.nextDueLabel : (summary.nextDue?.date ? `Next due by ${fmtDate(summary.nextDue.date)}` : '')]
+                  .filter(Boolean).join(' · ') || 'All clear — nothing pending'}</span>
         </button>
         <div className="due-side">
           <EyeToggle show={showAmounts} onToggle={toggleAmounts} />
@@ -1784,10 +1788,13 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
             <Ic name={due > 0 ? 'alert' : 'check'} />
           </span>
           <span className="grow">
-            <span className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>Amount due{due > 0 ? ' · monthly fee' : ''}<EyeToggle show={showAmounts} onToggle={toggleAmounts} /></span>
+            <span className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>Amount due{due > 0 ? ` · ${summary.dueLabel || 'monthly fee'}` : ''}<EyeToggle show={showAmounts} onToggle={toggleAmounts} /></span>
             <span className="amount" style={{ fontSize: 29 }}>{money(showAmounts, due)}</span>
-            <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
-              {due > 0 ? 'Pay at reception or UPI' : 'Nothing pending. Thank you!'}
+            <span className="small muted" style={{ display: 'block', marginTop: 2, lineHeight: 1.55 }}>
+              {due > 0 ? 'Pay at reception or UPI'
+                : [summary.duesStatusLabel, summary.lastFeeLabel,
+                    showAmounts ? summary.nextDueLabel : (summary.nextDue?.date ? `Next due by ${fmtDate(summary.nextDue.date)}` : '')]
+                    .filter(Boolean).join(' · ') || 'Nothing pending. Thank you!'}
             </span>
           </span>
         </div>
@@ -1851,9 +1858,10 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
             <span className="grow">
               <b style={{ fontSize: 15 }}>{money(showAmounts, p.amount)} {p.note && <span className="muted small" style={{ fontWeight: 500 }}>· {p.note}</span>}</b>
               <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
-                {fmtDate(p.paidAt)} · {planLabel(p.method)}{p.forMonth ? ` · covers ${p.forMonth}` : ''}
+                {fmtDate(p.paidAt)} · {planLabel(p.method)}{p.forMonthLabel ? ` · fee for ${p.forMonthLabel}` : p.forMonth ? ` · fee for ${p.forMonth}` : ''}
               </span>
-              {p.discountAmount > 0 && <span className="pill green" style={{ marginTop: 7 }}>{money(showAmounts, p.discountAmount)} discount applied</span>}
+              <span className="pill sky" style={{ marginTop: 7 }}>{p.tag === 'other' && p.customTag ? p.customTag : ({ on_time: 'On time', late_fee: 'Late fee', extension: 'Extension', extension_without_fee: 'Extension without fee', admission: 'Admission', other: 'Other' }[p.tag] || 'Untagged')}</span>
+              {p.discountAmount > 0 && <span className="pill green" style={{ marginTop: 7, marginLeft: 6 }}>{money(showAmounts, p.discountAmount)} discount applied</span>}
             </span>
             <button
               type="button" className="receipt-btn"
@@ -1867,7 +1875,8 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
                     {p.discountAmount > 0 ? <> · Discount {money(showAmounts, p.discountAmount)}</> : null}
                     {!showAmounts ? <><br />Amounts are hidden — close this, tap the eye to show them, then open the receipt again.</> : null}<br />
                     Paid: {fmtDate(p.paidAt)} · {planLabel(p.method)}
-                    {p.forMonth ? <><br />Covers: {p.forMonth}</> : null}
+                    {p.forMonth ? <><br />Fee for: {p.forMonthLabel || p.forMonth}</> : null}
+                    <br />Tag: {p.tag === 'other' && p.customTag ? p.customTag : ({ on_time: 'On time', late_fee: 'Late fee', extension: 'Extension', extension_without_fee: 'Extension without fee', admission: 'Admission', other: 'Other' }[p.tag] || 'Untagged')}
                     {p.note ? <><br />Note: {p.note}</> : null}
                     {p.receiptNo || p._id ? <><br />Ref: {p.receiptNo || p._id}</> : null}
                   </span>

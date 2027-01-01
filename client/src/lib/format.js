@@ -121,3 +121,18 @@ export function initials(name = '') {
     .map((w) => w[0]?.toUpperCase() || '')
     .join('');
 }
+
+/** Fee-month choices: past 6 months + current + next 3, IST based.
+ *  Returns [{ value: 'YYYY-MM', label: 'Jan 2027' }, …] oldest first. */
+export function feeMonthOptions() {
+  const [y, m] = istMonthKey().split('-').map(Number);
+  const out = [];
+  for (let i = -6; i <= 3; i += 1) {
+    const total = y * 12 + (m - 1) + i;
+    const yy = Math.floor(total / 12);
+    const mm = (total % 12) + 1;
+    const value = `${yy}-${String(mm).padStart(2, '0')}`;
+    out.push({ value, label: formatMonthKey(value) });
+  }
+  return out;
+}

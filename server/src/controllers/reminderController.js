@@ -68,7 +68,7 @@ export const sendReminders = asyncHandler(async (req, res) => {
   const [students, payments] = await Promise.all([
     Student.find({ _id: { $in: uniqueIds }, tenantId: req.tenantId }).populate('classPlan').lean(),
     Payment.find({ tenantId: req.tenantId, ...duesPaymentWindow() })
-      .select('student amount forMonth paidAt createdAt')
+      .select('student amount forMonth paidAt createdAt tag customTag method')
       .lean(),
   ]);
   const paymentsByStudent = groupPaymentsByStudent(payments);

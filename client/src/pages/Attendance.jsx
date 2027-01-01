@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   ScanLine,
@@ -367,7 +368,9 @@ export default function Attendance() {
                       size={20}
                       color={lastScanResult.action === 'checked_in' ? 'var(--emerald)' : 'var(--sky)'}
                     />
-                    <strong style={{ fontSize: 16 }}>{lastScanResult.student?.name}</strong>
+                    {lastScanResult.student?._id
+                        ? <Link to={`/students/${lastScanResult.student._id}`} className="link"><strong style={{ fontSize: 16 }}>{lastScanResult.student.name}</strong></Link>
+                        : <strong style={{ fontSize: 16 }}>{lastScanResult.student?.name}</strong>}
                   </div>
                   <Badge tone={lastScanResult.action === 'checked_in' ? 'emerald' : 'sky'}>
                     {lastScanResult.action === 'checked_in' ? 'CHECKED IN' : 'CHECKED OUT'}
@@ -498,7 +501,9 @@ export default function Attendance() {
                       }}
                     >
                       <div>
-                        <strong>{log.studentId?.name || 'Member'}</strong>
+                        {log.studentId?._id
+                          ? <Link to={`/students/${log.studentId._id}`} className="link"><strong>{log.studentId.name}</strong></Link>
+                          : <strong>{log.studentId?.name || 'Member'}</strong>}
                         <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                           In: {formatTime(log.checkIn)}
                           {log.studentId?.shiftTiming ? ` · ${log.studentId.shiftTiming}` : ''}
@@ -566,7 +571,7 @@ export default function Attendance() {
                   return (
                     <tr key={student._id}>
                       <td className="cell-main">
-                        <strong>{student.name}</strong>
+                        <Link to={`/students/${student._id}`} className="link"><strong>{student.name}</strong></Link>
                         <div style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-dim)' }}>
                           {student.barcode || student._id.slice(-6)}
                         </div>
@@ -679,7 +684,9 @@ export default function Attendance() {
                   {attendanceLogs.map((log) => (
                     <tr key={log._id}>
                       <td className="cell-main">
-                        <strong>{log.studentId?.name || 'Member'}</strong>
+                        {log.studentId?._id
+                          ? <Link to={`/students/${log.studentId._id}`} className="link"><strong>{log.studentId.name}</strong></Link>
+                          : <strong>{log.studentId?.name || 'Member'}</strong>}
                         <div style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-dim)' }}>
                           {log.studentId?.barcode || '—'}
                         </div>

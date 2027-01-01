@@ -23,6 +23,17 @@ const paymentSchema = new mongoose.Schema(
     },
     // The month this deposit is meant to cover, as "YYYY-MM".
     forMonth: { type: String },
+    // What kind of fee this was, for understanding at a glance.
+    // '' = recorded before tags existed (shown honestly as untagged).
+    tag: {
+      type: String,
+      enum: ['on_time', 'late_fee', 'extension', 'extension_without_fee', 'admission', 'other', ''],
+      default: '',
+      index: true,
+    },
+    // Free-text tag, only when tag === 'other' (max 40 chars, validated
+    // in the controller).
+    customTag: { type: String, trim: true, maxlength: 40, default: '' },
     note: { type: String, trim: true },
     paidAt: { type: Date, default: () => new Date(), index: true },
     // True when this payment also renewed/extended the subscription.
