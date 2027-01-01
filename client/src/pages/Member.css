@@ -1072,3 +1072,7 @@ html:has(.mapp){scrollbar-color:var(--v2-border-strong,rgba(148,163,255,.24)) tr
   .mapp .v3-ring-anim{stroke-dashoffset:var(--off)}
   .mapp .id-holo{transform:none;opacity:.5}
 }
+
+/* Login: no outer box — ambient fills viewport, centred 430px content only */
+.mapp.mapp-login{width:100%;max-width:none;margin:0;border:0!important;box-shadow:none!important}
+.mapp.mapp-login .screens{width:min(430px,100%);margin:0 auto;align-self:center}

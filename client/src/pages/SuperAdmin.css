@@ -411,3 +411,7 @@
 @media(min-width:1024px){
   .sapp .sa-loginwrap{height:100dvh;min-height:100dvh;overflow:hidden;width:min(420px,100%);padding:24px}
 }
+
+/* Login audit: no outer box — full-viewport ambient, centred card only */
+.sapp .sa-frame.sa-login-frame{border:0;box-shadow:none;background:transparent}
+.sapp .sa-loginwrap{border:0;box-shadow:none;background:transparent}
