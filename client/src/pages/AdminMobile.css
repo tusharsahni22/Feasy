@@ -420,8 +420,15 @@
 /* Sheet: scroll containment, close button, sticky grab+close row */
 .aapp .sheetwrap{overscroll-behavior:contain}
 .aapp .sheet{overscroll-behavior:contain;position:relative}
-.aapp .sheet-close{position:absolute;top:10px;right:14px;width:44px;height:44px;border-radius:14px;
-  background:#11182b;border:1px solid var(--line);color:var(--muted);display:grid;place-items:center;z-index:2}
+/* Header row above sheet content: grab handle centred, close button in
+   its own cell — never overlaps the hero/first card below. */
+.aapp .sheet-head{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;
+  min-height:44px;margin:-4px 0 10px}
+.aapp .sheet-head .grab{margin:0 auto}
+.aapp .sheet-close{position:static;width:44px;height:44px;border-radius:14px;cursor:pointer;
+  background:var(--v2-surface-solid,#11182b);border:1px solid var(--line);
+  color:var(--text);display:grid;place-items:center;z-index:2;
+  box-shadow:0 8px 20px rgba(5,8,24,.35)}
 .aapp .sheet-close:disabled{opacity:.45;cursor:not-allowed}
 .aapp .sheet h3{padding-right:52px}
 .aapp .confirmsheet h3{padding-right:52px}
