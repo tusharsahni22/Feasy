@@ -298,7 +298,7 @@ function registerMemberSW() {
   fav.type = 'image/svg+xml'; fav.href = '/icons/member-m1.svg';
   let touch = document.querySelector('link[rel="apple-touch-icon"]');
   if (!touch) { touch = document.createElement('link'); touch.rel = 'apple-touch-icon'; document.head.appendChild(touch); }
-  touch.href = '/icons/member-m1.svg';
+  touch.href = '/icons/member-m1-180.png';
   if (swRegistered || !('serviceWorker' in navigator)) return;
   swRegistered = true;
   // Scope '/member' keeps the SW off landing/staff/admin pages while

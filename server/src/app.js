@@ -8,6 +8,7 @@ import routes from './routes/index.js';
 import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { env } from './config/env.js';
+import { iconPngHandler } from './utils/iconPng.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -97,6 +98,9 @@ export function createApp() {
   if (env.nodeEnv !== 'test') app.use(morgan('dev'));
 
   // Standard crawler & search engine files (avoids returning SPA index.html)
+  // Dynamic PNG app icons (iOS apple-touch-icon ignores SVG).
+  app.get('/icons/*.png', iconPngHandler);
+
   app.get('/robots.txt', (req, res) => {
     res.type('text/plain');
     res.send('User-agent: *\nDisallow: /api/\nDisallow: /workspaces\nDisallow: /audit-logs\n');
