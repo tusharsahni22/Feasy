@@ -205,7 +205,8 @@ function statusOf(s) {
 }
 function pillClass(label) {
   if (label === 'Active' || label === 'Live' || label === 'Cleared' || label === 'Done' || label === 'Joined' || label === 'Current' || label === 'Converted') return 'p-green';
-  if (label === 'Expired' || label === 'Inactive') return 'p-coral';
+  if (label === 'Expired' || label === 'Inactive' || String(label).includes('overdue')) return 'p-coral';
+  if (label === 'Due today') return 'p-amber';
   if (label === 'Dues' || label === 'Expiring' || label === 'New' || label === 'Due' || label === 'Trial' || label === 'Owner') return 'p-amber';
   if (label === 'Simulated') return 'p-coral';
   if (label === 'Paused' || label === 'Called' || label === 'Contacted' || label === 'Scheduled' || label === 'In gym' || label === 'Admin') return 'p-sky';
@@ -300,6 +301,20 @@ const dueInLabel = (dateStr) => {
   if (d === 0) return 'Due today';
   if (d === 1) return 'Due tomorrow';
   return `Due in ${d} days`;
+};
+/* Days a due amount has been owed: server duesOverdueDays (IST today
+   minus due/since date) when present, else derived from nextDue.date.
+   Due date itself = 0 ("Due today"), next day = 1. */
+const overdueDaysOf = (s) => {
+  if (s?.duesOverdueDays != null) return Math.max(0, s.duesOverdueDays);
+  const d = s?.nextDue?.daysUntil ?? daysUntilStr(s?.nextDue?.date);
+  return d == null ? null : Math.max(0, -d);
+};
+const overdueLabelOf = (s) => {
+  if (s?.duesOverdueLabel) return s.duesOverdueLabel;
+  const d = overdueDaysOf(s);
+  if (d == null) return '';
+  return d === 0 ? 'Due today' : `${plural(d, 'day', 'days')} overdue`;
 };
 const errMsg = (e, fallback) => e?.message || fallback;
 
@@ -720,10 +735,14 @@ export default function AdminMobile() {
       : Math.max(0, (s?.monthlyFee || 0) - (paidThisMonth.get(String(s?._id)) || 0))),
     [paidThisMonth]
   );
+  /* Most overdue first, then largest amount, then name. */
+  const byMostOverdue = useCallback((a, b) => (overdueDaysOf(b) ?? -1) - (overdueDaysOf(a) ?? -1)
+    || dueFor(b) - dueFor(a)
+    || String(a.name || '').localeCompare(String(b.name || '')), [dueFor]);
   const duesList = useMemo(
     () => students.filter((s) => s.status === 'active' && dueFor(s) > 0)
-      .sort((a, b) => dueFor(b) - dueFor(a)),
-    [students, dueFor]
+      .sort(byMostOverdue),
+    [students, dueFor, byMostOverdue]
   );
   /* Upcoming dues: next cycle due within 30 days, nothing owed yet.
      Due-soon (<=7 days) is the urgent subset; neither counts in
@@ -809,7 +828,7 @@ export default function AdminMobile() {
     return statusOf(s) === 'Active' || statusOf(s) === 'Expiring';
   }).sort((a, b) => (memberChip === 'Upcoming dues'
     ? String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || ''))
-    : memberChip === 'Dues' ? dueFor(b) - dueFor(a) : 0));
+    : memberChip === 'Dues' ? byMostOverdue(a, b) : 0));
 
   /* ---------- record fee sheet (busy-locked, idempotent) ---------- */
   const [collect, setCollect] = useState({
@@ -873,8 +892,8 @@ export default function AdminMobile() {
         || memberIdOf(st).toLowerCase().includes(q)
         || (st.barcode || '').toLowerCase().includes(q)
         || phoneMatches(st.parentPhone, q))
-      .sort((a, b) => dueFor(b) - dueFor(a) || a.name.localeCompare(b.name));
-  }, [students, collect.q, collectServerResults, dueFor]);
+      .sort(byMostOverdue);
+  }, [students, collect.q, collectServerResults, byMostOverdue]);
   const collectResults = collectAllResults.slice(0, 50);
   async function recordPayment() {
     if (collectBusyRef.current) return; // double-tap / double-submit guard
@@ -1417,7 +1436,9 @@ export default function AdminMobile() {
             ? <span>Next due {money(s.nextDue.amount || s.monthlyFee || 0)} · {fmtD(`${s.nextDue.date}T12:00:00Z`)} · {dueInLabel(s.nextDue.date)}</span>
             : s.lastFeeLabel ? <span>{s.lastFeeLabel}</span> : null}
       </span>
-      {extra || <Pill>{dueFor(s) > 0 && statusOf(s) === 'Active' ? 'Dues' : s.duesStatus === 'extended_without_fee' ? 'Extended · ₹0' : (s.duesStatus === 'due_soon' || s.duesDueSoon) ? 'Due soon' : statusOf(s)}</Pill>}
+      {dueFor(s) > 0 && overdueLabelOf(s)
+        ? <Pill>{overdueLabelOf(s)}</Pill>
+        : extra || <Pill>{dueFor(s) > 0 && statusOf(s) === 'Active' ? 'Dues' : s.duesStatus === 'extended_without_fee' ? 'Extended · ₹0' : (s.duesStatus === 'due_soon' || s.duesDueSoon) ? 'Due soon' : statusOf(s)}</Pill>}
     </button>
   );
   const payRow = (p, i) => {
@@ -1599,6 +1620,11 @@ export default function AdminMobile() {
               onClick={(e) => { setMemberChip(c); pillIntoView(e); }}>{c}</button>
           ))}
         </div>
+        {memberChip === 'Dues' && memberRows.length > 0 && (
+          <p className="small muted" style={{ margin: '0 2px 12px' }}>
+            {plural(memberRows.length, 'member', 'members')} · {money(memberRows.reduce((sum, x) => sum + dueFor(x), 0))} pending · most overdue first
+          </p>
+        )}
         {core.error && !core.loading ? coreErrorCard()
           : memberSearchError ? (
             <div className="card errorcard" role="alert"><div className="empty">{memberSearchError}</div></div>
@@ -1670,6 +1696,11 @@ export default function AdminMobile() {
         </div>
         <div className="sec"><h3>Dues to collect</h3>
           {canRemind && <button type="button" onClick={() => openSub('reminders')}>Remind all</button>}</div>
+        {!core.loading && duesList.length > 0 && (
+          <p className="small muted" style={{ margin: '-6px 2px 12px' }}>
+            {plural(duesList.length, 'member', 'members')} · {money(duesList.reduce((sum, x) => sum + dueFor(x), 0))} pending · most overdue first
+          </p>
+        )}
         {core.loading ? loadingCard() : duesList.length ? (
           <div className="card">
             {duesList.slice(0, showAllDues ? 50 : 4).map((s, i) => (
@@ -1679,6 +1710,9 @@ export default function AdminMobile() {
                   <span className={`ini ${accentFor(i)}`}>{initials(s.name)}</span>
                   <span className="grow"><b>{s.name}</b>
                     <span>{s.duesStatusLabel || `${memberIdOf(s)} · expires ${fmtD(s.subscriptionEnd)}`}</span>
+                    {overdueLabelOf(s) && (
+                      <span style={{ display: 'flex', marginTop: 6 }}><Pill>{overdueLabelOf(s)}</Pill></span>
+                    )}
                     {s.lastFeeLabel && <span>{s.lastFeeLabel}</span>}</span>
                 </button>
                 <span style={{ textAlign: 'right' }}>
@@ -2955,6 +2989,7 @@ export default function AdminMobile() {
               amountDue: due, dueLabel: s.dueLabel, status: s.duesStatus,
               statusLabel: s.duesStatusLabel, lastFee: s.lastFee, lastFeeLabel: s.lastFeeLabel,
               nextDue: s.nextDue, nextDueLabel: s.nextDueLabel,
+              overdueDays: s.duesOverdueDays, overdueLabel: s.duesOverdueLabel || overdueLabelOf(s),
             }}
             money={money}
             extraOverview={(

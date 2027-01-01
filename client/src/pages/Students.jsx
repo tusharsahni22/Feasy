@@ -67,6 +67,19 @@ export default function Students() {
       - Date.parse(`${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })}T00:00:00Z`);
     return Number.isFinite(ms) ? Math.round(ms / 864e5) : null;
   };
+  /* Days owed: server duesOverdueDays (IST today - due/since date),
+     else derived from nextDue.date. Due date itself = 0 ("Due today"). */
+  const overdueDays = (s) => {
+    if (s.duesOverdueDays != null) return Math.max(0, s.duesOverdueDays);
+    const d = s.nextDue?.daysUntil ?? daysUntil(s.nextDue?.date);
+    return d == null ? null : Math.max(0, -d);
+  };
+  const overdueLabel = (s) => {
+    if (s.duesOverdueLabel) return s.duesOverdueLabel;
+    const d = overdueDays(s);
+    if (d == null) return '';
+    return d === 0 ? 'Due today' : `${d} ${d === 1 ? 'day' : 'days'} overdue`;
+  };
   const rows = allRows.filter((s) => {
     if (dueFilter === 'pending') return (s.amountDue || 0) > 0;
     if (dueFilter === 'upcoming') {
@@ -77,7 +90,11 @@ export default function Students() {
     return true;
   }).sort((a, b) => (dueFilter === 'upcoming'
     ? String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || ''))
-    : dueFilter === 'pending' ? (b.amountDue || 0) - (a.amountDue || 0) : 0));
+    : dueFilter === 'pending'
+      ? (overdueDays(b) ?? -1) - (overdueDays(a) ?? -1)
+        || (b.amountDue || 0) - (a.amountDue || 0)
+        || String(a.name || '').localeCompare(String(b.name || ''))
+      : 0));
 
   return (
     <>
@@ -130,6 +147,12 @@ export default function Students() {
           <option value="recent">Sort: Recently added</option>
         </select>
       </div>
+      {dueFilter === 'pending' && rows.length > 0 && (
+        <div style={{ color: 'var(--text-faint)', fontSize: 13, margin: '0 0 12px' }}>
+          {rows.length} {rows.length === 1 ? labels.memberSingular.toLowerCase() : labels.memberPlural.toLowerCase()}
+          {' · '}{money(rows.reduce((sum, s) => sum + (s.amountDue || 0), 0))} pending · most overdue first
+        </div>
+      )}
 
       <Card bodyClass="tight">
         {loading ? (
@@ -181,7 +204,13 @@ export default function Students() {
                     <td className="right num" data-label={`${labels.feeLabel} / mo`}>{money(s.monthlyFee)}</td>
                     <td data-label="Next due">
                       {(s.amountDue || 0) > 0
-                        ? <><b>{money(s.amountDue)} due</b><div className="muted">{s.duesStatusLabel || ''}</div></>
+                        ? <><b>{money(s.amountDue)} due</b>
+                            {overdueLabel(s) && (
+                              <div style={{ marginTop: 4 }}>
+                                <span className={`badge ${overdueDays(s) === 0 ? 'expiring' : 'expired'}`}>{overdueLabel(s)}</span>
+                              </div>
+                            )}
+                            <div className="muted">{s.duesStatusLabel || ''}</div></>
                         : s.nextDue?.date
                           ? <>{money(s.nextDue.amount || s.monthlyFee || 0)} by {formatDate(`${s.nextDue.date}T12:00:00Z`)}
                               <div className="muted">{(() => { const d = s.nextDue.daysUntil ?? daysUntil(s.nextDue.date);

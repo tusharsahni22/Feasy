@@ -140,6 +140,8 @@ export function computeDues(student, payments = [], now = new Date()) {
     planMonths: months,
     forMonth: currentMonth,
     expired: false,
+    overdueDays: null,
+    overdueLabel: '',
     extendedWithoutFee: false,
     waivedMonths: [...waivedMonths],
     dueSoon: false,
@@ -151,6 +153,16 @@ export function computeDues(student, payments = [], now = new Date()) {
     if (out.nextDue?.date) {
       const ms = Date.parse(`${out.nextDue.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`);
       out.nextDue = { ...out.nextDue, daysUntil: Math.round(ms / 864e5) };
+    }
+    /* Money already due: how long it has been owed, in IST calendar
+       days from the due/since date (nextDue.date) to today. Due date
+       itself = "Due today" (0), the day after = "1 day overdue".
+       e.g. since 15 Dec 2026 on 1 Jan 2027 = 17 days overdue. */
+    if (out.amountDue > 0 && out.nextDue?.date) {
+      out.overdueDays = Math.max(0, -(out.nextDue.daysUntil ?? 0));
+      out.overdueLabel = out.overdueDays === 0
+        ? 'Due today'
+        : `${out.overdueDays} ${out.overdueDays === 1 ? 'day' : 'days'} overdue`;
     }
     out.nextDueLabel = out.nextDue
       ? `Next due ₹${out.nextDue.amount} by ${dateLabel(out.nextDue.date)}`

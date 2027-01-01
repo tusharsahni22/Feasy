@@ -151,6 +151,7 @@ export default function StudentDetail() {
             status: student.duesStatus, statusLabel: student.duesStatusLabel,
             lastFee: student.lastFee, lastFeeLabel: student.lastFeeLabel, nextDue: student.nextDue,
             nextDueLabel: student.nextDueLabel,
+            overdueDays: student.duesOverdueDays, overdueLabel: student.duesOverdueLabel,
           }}
           money={money}
         />
