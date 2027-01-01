@@ -684,22 +684,22 @@ html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
 }
 .mapp,.mapp[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#07080a;--surface:rgba(255,255,255,.045);--surface-2:rgba(255,255,255,.075);--surface-3:rgba(255,255,255,.09);
-  --border:rgba(255,255,255,.09);--border-soft:rgba(255,255,255,.09);
+  --bg:#0a0d1c;--surface:rgba(148,163,255,.07);--surface-2:rgba(148,163,255,.11);--surface-3:rgba(148,163,255,.14);
+  --border:rgba(148,163,255,.14);--border-soft:rgba(148,163,255,.14);
   --text:#f4f5f7;--dim:#9ba1ab;--faint:#8b919c;
   --saffron:#f0a13c;--saffron-strong:#f5b45c;--saffron-600:#d9821e;
   --emerald:#3fb97f;--coral:#f26d6d;--violet:#a78bfa;--sky:#38bdf8;
-  --v2-surface-solid:#14161a;--v2-border-strong:rgba(255,255,255,.16);
-  --v2-glass:rgba(16,17,21,.72);--v2-glass-nav:rgba(22,23,28,.78);
+  --v2-surface-solid:#161b33;--v2-border-strong:rgba(148,163,255,.24);
+  --v2-glass:rgba(17,21,40,.78);--v2-glass-nav:rgba(20,25,48,.84);
   --v2-input:rgba(255,255,255,.05);--v2-shadow:0 24px 64px rgba(0,0,0,.55);
   --v2-hero:linear-gradient(140deg,#23265e 0%,#1a1c3f 42%,#101623 100%);
   --v2-id:linear-gradient(140deg,#1a1c3f 0%,#3b41a8 55%,#7c3aed 115%);
   --v2-track:rgba(255,255,255,.09);
   background:
-    radial-gradient(560px 380px at 12% -6%,rgba(94,106,210,.34),transparent 62%),
-    radial-gradient(520px 420px at 96% 12%,rgba(45,212,191,.14),transparent 60%),
-    radial-gradient(620px 520px at 50% 108%,rgba(240,161,60,.14),transparent 62%),
-    #07080a;
+    radial-gradient(560px 380px at 12% -6%,rgba(94,106,210,.44),transparent 62%),
+    radial-gradient(520px 420px at 96% 12%,rgba(45,212,191,.20),transparent 60%),
+    radial-gradient(620px 520px at 50% 108%,rgba(240,161,60,.16),transparent 62%),
+    linear-gradient(180deg,#0d1124 0%,#0a0d1c 55%,#0b0f22 100%);
   color:var(--text);
 }
 .mapp[data-theme="light"]{
@@ -852,7 +852,7 @@ html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
 .mapp .door-status{border-radius:24px;padding:16px;margin-top:16px;font-size:15px}
 .mapp .door-status .pulse{background:var(--v2-green)}
 .mapp .viewfinder{margin-top:16px;border-radius:32px;aspect-ratio:1/1.08;border:1px solid var(--v2-border-strong);box-shadow:var(--v2-shadow);
-  background:radial-gradient(420px 320px at 70% 20%,rgba(110,123,242,.5),transparent 65%),radial-gradient(360px 300px at 20% 90%,rgba(45,212,191,.35),transparent 65%),linear-gradient(160deg,#14161f,#07080a)}
+  background:radial-gradient(420px 320px at 70% 20%,rgba(110,123,242,.5),transparent 65%),radial-gradient(360px 300px at 20% 90%,rgba(45,212,191,.35),transparent 65%),linear-gradient(160deg,#171c38,#0a0d1c)}
 .mapp .viewfinder .grid-bg{background-image:linear-gradient(rgba(255,255,255,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.5) 1px,transparent 1px);opacity:.10}
 .mapp .corner{width:40px;height:40px;border:4px solid #fff}
 .mapp .corner.tl{top:24px;left:24px;border-radius:24px 0 0 0}.mapp .corner.tr{top:24px;right:24px;border-radius:0 24px 0 0}
@@ -942,3 +942,45 @@ html:has(.mapp)::-webkit-scrollbar-track{background:#0e1220}
 .mapp .toast svg.ic{color:var(--emerald)} .mapp .toast-error svg.ic{color:var(--coral)} .mapp .toast-info svg.ic{color:var(--saffron)}
 html:has(.mapp){scrollbar-color:var(--v2-border-strong,#33406a) transparent}
 @media print{.mapp .sheet{background:#fff;color:#111}}
+
+/* ===== UI optimization (screenshot fixes): optimal cards, lifted bg ===== */
+.mapp .screen{padding-bottom:calc(152px + env(safe-area-inset-bottom,0px))}
+/* Hero dates: 3 balanced columns, shift time smaller on second line */
+.mapp .member-card .dates{display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:16px}
+.mapp .member-card .dates>div{min-width:0}
+.mapp .member-card .dates .val{white-space:normal;line-height:1.35}
+.mapp .member-card .shift-time{display:block;font-size:13px;font-weight:600;color:rgba(255,255,255,.72);margin-top:2px;white-space:nowrap}
+@media(max-width:360px){.mapp .member-card .dates{gap:8px}.mapp .member-card .shift-time{white-space:normal}}
+/* Today + Streak: equal 2-col, equal height, aligned content */
+.mapp .stat-pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;align-items:stretch}
+.mapp .stat-pair .stat-card{display:flex;flex-direction:column;gap:8px;height:100%;text-align:left;padding:16px}
+.mapp .stat-pair .stat-card .lab{display:flex;align-items:center;gap:8px}
+.mapp .stat-pair .stat-card .big{line-height:1.2}
+.mapp .stat-pair .stat-card .sub{margin-top:auto;line-height:1.4}
+/* Amount Due: full-width horizontal card */
+.mapp .due-card{display:flex;align-items:center;gap:16px;margin-top:16px;padding:16px 24px}
+.mapp .due-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:none;border:0;color:inherit;cursor:pointer;padding:0}
+.mapp .due-main .lab{display:flex;align-items:center;gap:8px}
+.mapp .due-main .big{font-size:20px;font-weight:800;letter-spacing:-.02em;line-height:1.2}
+.mapp .due-main .sub{font-size:13px;color:var(--dim)}
+.mapp .due-side{flex:none;display:flex;flex-direction:column;align-items:center;gap:8px}
+.mapp .due-hint{font-size:13px;color:var(--dim);white-space:nowrap}
+.mapp .stat-single{grid-template-columns:1fr;margin-top:16px}
+.mapp .stat-single .stat-card{display:flex;flex-direction:column;gap:8px;text-align:left;padding:16px 24px}
+/* Quick actions: equal labelled tiles, clear of bottom nav */
+.mapp .quick-grid{gap:16px}
+.mapp .quick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px 8px;min-height:96px;
+  background:var(--surface);border:1px solid var(--border);border-radius:24px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.mapp .quick .tile{width:48px;height:48px;border-radius:16px;background:var(--surface-2)}
+.mapp .quick-lab{font-size:13px;font-weight:700;color:var(--text);white-space:nowrap;line-height:1.2}
+.mapp .quick:active{transform:scale(.97)}
+/* Digital ID: balanced, deduped, compact barcode */
+.mapp .digital-id{padding:24px}
+.mapp .digital-id .id-gym{color:rgba(255,255,255,.72);font-weight:700;letter-spacing:.08em;font-size:13px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+.mapp .digital-id .id-name{font-size:20px;font-weight:700;margin-top:8px;line-height:1.25}
+.mapp .digital-id .id-mid{color:rgba(255,255,255,.78);margin-top:4px;letter-spacing:.06em}
+.mapp .digital-id-side{flex:none;text-align:right;margin-left:16px}
+.mapp .digital-id-side .val{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.mapp .barcode-real,.mapp .profile-screen .barcode-real{margin-top:16px;padding:12px 16px;border-radius:16px}
+.mapp .barcode-real svg{max-height:72px;margin:0 auto}
