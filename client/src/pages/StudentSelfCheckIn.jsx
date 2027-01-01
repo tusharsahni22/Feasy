@@ -271,7 +271,7 @@ export default function StudentSelfCheckIn() {
     return (
       <div className="desk-wrap" style={{ background: '#0a0d1c', minHeight: '100dvh' }}>
         <DeskStyles />
-        <div className="mapp"><div className="screens">
+        <div className="mapp mapp-login"><div className="screens">
           <section className="screen desk-screen active" style={deskScreenStyle}>
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true"><ScanIcon /></div>
@@ -526,7 +526,7 @@ export default function StudentSelfCheckIn() {
   return (
     <div className="desk-wrap" style={{ background: '#0a0d1c', minHeight: '100dvh' }}>
       <DeskStyles />
-      <div className="mapp">
+      <div className="mapp mapp-login">
         <div className="screens">
           <section className="screen desk-screen active" aria-label="Desk check-in" style={deskScreenStyle}>
             <div className="login-hero">

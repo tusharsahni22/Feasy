@@ -662,7 +662,7 @@ export function MemberLogin() {
   if (slugNotFound) {
     return (
       <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
-        <div className="mapp" data-theme={theme}><div className="screens">
+        <div className="mapp mapp-login" data-theme={theme}><div className="screens">
           <section className="screen no-nav active" aria-label="Gym not found">
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
@@ -677,7 +677,7 @@ export function MemberLogin() {
   if (checking) {
     return (
       <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
-        <div className="mapp" data-theme={theme}><div className="screens">
+        <div className="mapp mapp-login" data-theme={theme}><div className="screens">
           <section className="screen no-nav active">
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
@@ -693,7 +693,7 @@ export function MemberLogin() {
 
   return (
     <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
-      <div className="mapp" data-theme={theme}>
+      <div className="mapp mapp-login" data-theme={theme}>
         <div className="screens">
           <section className="screen no-nav active" aria-label="Login">
             <div className="login-hero">
@@ -1000,7 +1000,7 @@ export function MemberHome() {
   if (!member) {
     return (
       <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
-        <div className="mapp" data-theme={theme}><div className="screens">
+        <div className="mapp mapp-login" data-theme={theme}><div className="screens">
           <section className="screen no-nav active">
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
