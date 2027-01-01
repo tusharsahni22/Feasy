@@ -251,7 +251,7 @@ export default function MemberHistory({
             <div className="mh-chips">
               <span className={`mh-chip ${statusTone}`}><span className="dot" />{status}</span>
               {dues.amountDue > 0
-                ? <span className="mh-chip warn">{money(dues.amountDue)} due</span>
+                ? <span className="mh-chip warn">{money(dues.amountDue)} due{dues.overdueLabel ? ` · ${dues.overdueLabel}` : ''}</span>
                 : dues.status === 'extended_without_fee'
                   ? <span className="mh-chip">Extended without fee</span>
                   : (dues.status === 'due_soon' || dues.dueSoon)

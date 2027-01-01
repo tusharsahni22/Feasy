@@ -252,7 +252,8 @@ export const getExpiring = asyncHandler(async (req, res) => {
 });
 
 // GET /api/dashboard/dues?limit=
-// Members with money due under the billing-coverage model, largest first.
+// Members with money due under the billing-coverage model, most
+// overdue first (then largest amount, then name).
 // This is the authoritative dues list (client must not recompute from a
 // truncated payments page).
 export const getDues = asyncHandler(async (req, res) => {
@@ -286,10 +287,14 @@ export const getDues = asyncHandler(async (req, res) => {
         expired: d.expired,
         extendedWithoutFee: Boolean(d.extendedWithoutFee),
         duesDueSoon: Boolean(d.dueSoon),
+        duesOverdueDays: d.overdueDays ?? null,
+        duesOverdueLabel: d.overdueLabel || '',
       };
     });
   const dues = all.filter((s) => s.amountDue > 0)
-    .sort((a, b) => b.amountDue - a.amountDue);
+    .sort((a, b) => (b.duesOverdueDays ?? -1) - (a.duesOverdueDays ?? -1)
+      || b.amountDue - a.amountDue
+      || String(a.name).localeCompare(String(b.name)));
   // Due soon = current cycle paid, next cycle falls due within 7 days.
   // Surfaced for collection, but NOT counted in totalDue (not yet due).
   const dueSoon = all.filter((s) => s.amountDue === 0
