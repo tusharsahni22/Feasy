@@ -110,7 +110,7 @@ html[data-admin-theme="light"] {
 
   --text: #101828;
   --text-dim: #52607a;
-  --text-faint: #7a8699;
+  --text-faint: #5b6b82;
 
   --indigo-strong: #4353c9;
   --indigo-soft: rgba(109, 124, 255, 0.14);
@@ -186,13 +186,13 @@ button {
 .shell {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .sidebar {
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100dvh;
   border-right: 1px solid var(--border-soft);
   background: linear-gradient(180deg, var(--card), transparent 70%);
   backdrop-filter: blur(6px);
@@ -887,7 +887,7 @@ table.tbl {
 @media (max-width: 1400px) {
   /* At 1280px the content column is ~950px and half-width cards ~460px;
      a table's comfortable floor must not force card-level scrolling. */
-  table.tbl { min-width: min(var(--tbl-min, 640px), 100%); }
+  table.tbl { min-width: var(--tbl-min, 640px); } /* scroll in card, never squeeze/wrap */
   .tbl th { padding: 11px 10px; }
   .tbl td { padding: 11px 10px; }
 }
@@ -905,7 +905,7 @@ table.tbl {
   .tbl td { padding: 11px 12px; }
   /* When the card is only a hair narrower than the table's comfortable floor,
      let the cells squeeze instead of showing a scrollbar. */
-  table.tbl { min-width: min(var(--tbl-min, 640px), 100%); }
+  table.tbl { min-width: var(--tbl-min, 640px); } /* scroll in card, never squeeze/wrap */
 }
 
 /* Lower-priority columns step out while the table is still a table. Below
@@ -1678,3 +1678,13 @@ table.tbl.members-tbl {
 @media (max-width: 860px) {
   table.tbl.members-tbl { min-width: 0; table-layout: auto; }
 }
+
+/* hardening: touch targets + sidebar brand truncation */
+.x-btn{min-width:44px;min-height:44px}
+.sidebar .brand>*{min-width:0}
+
+@media (max-width:1023px){.sidebar:not(.open){visibility:hidden;transition:transform .25s,visibility 0s .25s}.sidebar.open{visibility:visible}}
+
+.tbl td.cell-nowrap,.tbl th.cell-nowrap{white-space:nowrap}
+.tbl td.cell-ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.tbl .person .who,.tbl .cell-main{white-space:nowrap}

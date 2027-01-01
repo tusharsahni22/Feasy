@@ -12,16 +12,17 @@ function userView(u) {
   return {
     id: u._id, _id: u._id, name: u.name, email: u.email, phone: u.phone,
     role: u.role, status: u.status, createdAt: u.createdAt, updatedAt: u.updatedAt,
+    gateId: u.gateId || '', gateEnabled: Boolean(u.gateEnabled), gatePinSet: Boolean(u.gatePinHash),
   };
 }
 
 // GET /api/users (List staff/team members of this workspace)
 export const listTeamMembers = asyncHandler(async (req, res) => {
   const users = await User.find({ tenantId: req.tenantId })
-    .select('-passwordHash')
+    .select('-passwordHash -gatePinHash')
     .sort({ createdAt: 1 })
     .lean();
-  res.json(users);
+  res.json(users.map((u) => ({ ...u, gatePinSet: Boolean(u.gatePinHash), gatePinHash: undefined })));
 });
 
 // POST /api/users (Add/invite a staff/admin member to current workspace)
@@ -39,8 +40,8 @@ export const addTeamMember = asyncHandler(async (req, res) => {
   if (typeof email !== 'string' || !EMAIL_RE.test(email.trim())) {
     throw new ApiError(400, 'A valid email address is required');
   }
-  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
-    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 8 and 128 characters');
   }
   if (role !== undefined && !TEAM_ROLES.includes(role)) {
     throw new ApiError(400, `role must be one of: ${TEAM_ROLES.join(', ')}`);
@@ -134,8 +135,8 @@ export const updateTeamMember = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Phone must be text of 20 characters or less');
   }
   if (password !== undefined &&
-      (typeof password !== 'string' || password.length < 6 || password.length > 128)) {
-    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+      (typeof password !== 'string' || password.length < 8 || password.length > 128)) {
+    throw new ApiError(400, 'Password must be between 8 and 128 characters');
   }
   if (status === 'inactive' && String(target._id) === String(req.user._id)) {
     throw new ApiError(400, 'You cannot deactivate your own account');
@@ -249,8 +250,8 @@ export const activateTeamMember = asyncHandler(async (req, res) => {
 export const resetTeamMemberPassword = asyncHandler(async (req, res) => {
   const target = await loadTeamTarget(req);
   const { password } = req.body || {};
-  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
-    throw new ApiError(400, 'Password must be between 6 and 128 characters');
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    throw new ApiError(400, 'Password must be between 8 and 128 characters');
   }
   target.passwordHash = await bcrypt.hash(password, await bcrypt.genSalt(10));
   target.tokenVersion = (target.tokenVersion || 0) + 1;

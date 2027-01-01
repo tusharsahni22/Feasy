@@ -42,7 +42,7 @@ export const getSummary = asyncHandler(async (req, res) => {
   const leadDays = settings.reminderLeadDays;
   const now = new Date();
 
-  const students = await Student.find({ tenantId }).lean();
+  const students = await Student.find({ tenantId }).select('status monthlyFee plan subscriptionStart subscriptionEnd fees').lean();
   const active = students.filter((s) => s.status === 'active');
 
   const expectedMonthly = active.reduce((sum, s) => sum + (s.monthlyFee || 0), 0);
@@ -123,7 +123,12 @@ export const getSummary = asyncHandler(async (req, res) => {
       collectedThisYear: year.total,
       // Pending for the part of the year already elapsed (was: full-year
       // expectation minus collections, counting future months as pending).
+      // Elapsed-year expectation minus collections (NOT dues pending).
       pendingYearly: Math.max(0, expectedMonthly * istParts(now).month - year.total),
+      projectedAnnual: expectedAnnual,
+      collectedYTD: year.total,
+      duesPending: pendingThisMonth,
+      duesPendingMembers: studentsDue,
       pendingAnnualFullYear: Math.max(0, expectedAnnual - year.total),
       collectedAllTime: allTime.total,
       paymentsThisMonth: month.count,

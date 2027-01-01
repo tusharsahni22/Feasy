@@ -45,6 +45,10 @@ const paymentSchema = new mongoose.Schema(
     // instead of recording (and renewing) twice.
     idempotencyKey: { type: String, trim: true, default: '' },
     discountAmount: { type: Number, default: 0 },
+    discountCodeId: { type: mongoose.Schema.Types.ObjectId, ref: 'DiscountCode', default: null },
+    idempotencyHash: { type: String, default: '' },
+    previousSubscriptionEnd: { type: Date, default: null },
+    newSubscriptionEnd: { type: Date, default: null },
     originalAmount: { type: Number, default: 0 },
   },
   { timestamps: true }
@@ -59,4 +63,8 @@ paymentSchema.index(
   }
 );
 
+paymentSchema.index({ tenantId: 1, paidAt: -1 });
+paymentSchema.index({ tenantId: 1, forMonth: 1 });
+paymentSchema.index({ tenantId: 1, student: 1, paidAt: -1 });
 export default mongoose.model('Payment', paymentSchema);
+

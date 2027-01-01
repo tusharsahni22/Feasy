@@ -18,7 +18,7 @@ import { PLAN_MONTHS, PLAN_LABELS } from '../utils/subscription.js';
 import { computeDues, groupPaymentsByStudent, duesPaymentWindow } from '../utils/dues.js';
 import { businessDateString, monthKey, addMonthsToKey, addDaysToDateString, todayString } from '../utils/dates.js';
 import { clampLimit, clampOffset, requireValidDate } from '../utils/validate.js';
-import { effectiveLimits, getPlan } from '../config/plans.js';
+import { effectiveLimits, getPlan, hasFeature } from '../config/plans.js';
 
 const STUDENT_STATUSES = ['active', 'inactive', 'paused'];
 const GENDERS = ['male', 'female', 'other'];
@@ -148,6 +148,8 @@ export const listStudents = asyncHandler(async (req, res) => {
   const limit = clampLimit(req.query.limit, 2000, 2000);
   const offset = clampOffset(req.query.offset);
 
+  if (q !== undefined && typeof q !== 'string') throw new ApiError(400, 'Invalid search');
+  if (classPlan !== undefined && typeof classPlan !== 'string') throw new ApiError(400, 'Invalid class filter');
   const filter = { tenantId: req.tenantId };
   if (classPlan) filter.classPlan = classPlan;
   if (status) filter.status = status;
@@ -236,12 +238,12 @@ export const getStudentHistory = asyncHandler(async (req, res) => {
       .sort({ paidAt: -1 }).limit(1000).lean(),
     Attendance.find({ tenantId: req.tenantId, studentId: student._id })
       .sort({ date: -1 }).limit(1000).lean(),
-    Notice.find({ tenantId: req.tenantId, expiresAt: { $gt: new Date() } })
-      .sort({ createdAt: -1 }).limit(20).lean(),
-    AuditLog.find({
-      tenantId: req.tenantId,
-      $or: [{ entityId: String(student._id) }, { 'changes.studentId': String(student._id) }],
-    }).sort({ createdAt: -1 }).limit(100).lean(),
+    (req.user?.isSuperAdmin || hasFeature(req.tenant, 'notices'))
+      ? Notice.find({ tenantId: req.tenantId, expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 }).limit(20).lean()
+      : Promise.resolve([]),
+    (req.user?.isSuperAdmin || hasFeature(req.tenant, 'audit'))
+      ? AuditLog.find({ tenantId: req.tenantId, $or: [{ entityId: String(student._id) }, { 'changes.studentId': String(student._id) }] }).sort({ createdAt: -1 }).limit(100).lean()
+      : Promise.resolve([]),
   ]);
 
   const duesPayments = payments.filter((pay) => {
@@ -256,7 +258,8 @@ export const getStudentHistory = asyncHandler(async (req, res) => {
   });
 
   // --- Payments aggregation (IST months) ---
-  const totalPaid = payments.reduce((sum, pay) => sum + (Number(pay.amount) || 0), 0);
+  const [paidAgg] = await Payment.aggregate([{ $match: { tenantId: req.tenantId, student: student._id } }, { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }]);
+  const totalPaid = paidAgg?.total || 0;
   const methodMap = new Map();
   for (const pay of payments) {
     if (!pay.method) continue; // extension without fee: no money moved
@@ -392,7 +395,7 @@ export const getStudentHistory = asyncHandler(async (req, res) => {
       status: student.status || null,
       events,
     },
-    dietPlan: student.dietPlan && (student.dietPlan.title || student.dietPlan.details || student.dietPlan.caloriesTarget)
+    dietPlan: (req.user?.isSuperAdmin || hasFeature(req.tenant, 'diet')) && student.dietPlan && (student.dietPlan.title || student.dietPlan.details || student.dietPlan.caloriesTarget)
       ? student.dietPlan
       : null,
     notices,
@@ -510,6 +513,7 @@ export const updateStudent = asyncHandler(async (req, res) => {
     req.tenantId
   );
 
+  if (typeof req.body.barcode === 'string' && req.body.barcode.trim().length > 64) throw new ApiError(400, 'Member ID must be 64 characters or less');
   const nextBarcode =
     req.body.barcode !== undefined
       ? typeof req.body.barcode === 'string'
@@ -530,23 +534,20 @@ export const updateStudent = asyncHandler(async (req, res) => {
     ...(req.body.bloodGroup !== undefined && { bloodGroup: req.body.bloodGroup }),
     ...(req.body.shiftTiming !== undefined && { shiftTiming: req.body.shiftTiming }),
     ...(req.body.barcode !== undefined && { barcode: nextBarcode }),
-    subjects: subjectIds,
-    baseFee: fees.baseFee,
-    subjectsFee: fees.subjectsFee,
-    monthlyFee: fees.monthlyFee,
-    plan,
-    subscriptionStart: start,
-    subscriptionEnd: end,
+    ...(['classPlan', 'subjects', 'plan', 'subscriptionStart', 'subscriptionEnd'].some((k) => req.body[k] !== undefined)
+      ? { subjects: subjectIds, baseFee: fees.baseFee, subjectsFee: fees.subjectsFee, monthlyFee: fees.monthlyFee, plan, subscriptionStart: start, subscriptionEnd: end }
+      : {}),
   };
 
   const updated = await Student.findOneAndUpdate(
-    { _id: req.params.id, tenantId: req.tenantId },
-    fields,
+    { _id: req.params.id, tenantId: req.tenantId, __v: existing.__v },
+    { $set: fields, $inc: { __v: 1 } },
     { new: true, runValidators: true }
   )
     .populate('classPlan')
     .populate('subjects')
     .lean();
+  if (!updated) throw new ApiError(409, 'Member was updated concurrently — please retry');
 
   await logAudit({
     tenantId: req.tenantId,

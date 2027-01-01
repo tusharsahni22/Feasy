@@ -38,7 +38,7 @@ export const requireMember = asyncHandler(async (req, res, next) => {
   if (!h || !h.startsWith('Bearer ')) throw new ApiError(401, 'Member login required');
   let decoded;
   try {
-    decoded = jwt.verify(h.split(' ')[1], env.memberJwtSecret);
+    decoded = jwt.verify(h.split(' ')[1], env.memberJwtSecret, { algorithms: ['HS256'] });
   } catch {
     throw new ApiError(401, 'Session expired. Please login again.');
   }

@@ -89,7 +89,6 @@ export default function Discounts() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Promotions &amp; Growth</div>
-          <h2>Discount Codes &amp; Coupons</h2>
           <p>Create percentage or flat discount vouchers applicable during member fee collection.</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={() => setShowAdd(true)}>

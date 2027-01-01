@@ -63,6 +63,11 @@ export const UsersAPI = {
   create: (data) => api.post('/users', data).then((r) => r.data),
   update: (id, data) => api.put(`/users/${id}`, data).then((r) => r.data),
   remove: (id) => api.delete(`/users/${id}`).then((r) => r.data),
+  myGatePass: () => api.get('/users/me/gate-pass').then((r) => r.data),
+  setMyGatePin: (pin) => api.post('/users/me/gate-pin', { pin }).then((r) => r.data),
+  myGateUnlock: () => api.post('/users/me/gate-unlock').then((r) => r.data),
+  setGatePin: (id, pin) => api.post(`/users/${id}/gate-pin`, { pin }).then((r) => r.data),
+  toggleGate: (id, enabled) => api.post(`/users/${id}/gate-toggle`, { enabled }).then((r) => r.data),
 };
 
 export const AuditLogsAPI = {

@@ -115,5 +115,6 @@ tenantSchema.pre('validate', function syncStatus(next) {
   next();
 });
 
+tenantSchema.index({ 'domains.host': 1 }, { unique: true, sparse: true, name: 'domain_host_unique' });
 export default mongoose.model('Tenant', tenantSchema);
 

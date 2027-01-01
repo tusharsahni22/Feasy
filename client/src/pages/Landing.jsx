@@ -501,7 +501,7 @@ export default function Landing() {
       const now = istNow();
       const mobileNorm = normalizeIndianMobile(mobile.value);
       const nameValue = name.value.trim();
-      const letterCount = (nameValue.match(/[A-Za-zÀ-ÖØ-öø-ÿऀ-ॿ]/g) || []).length;
+      const letterCount = (nameValue.match(/\p{L}/gu) || []).length;
 
       const checks = [];
       const mark = (input, ok, errorText) => {

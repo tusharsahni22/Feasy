@@ -14,6 +14,7 @@ import {
   createAdmin,
   updateAdmin,
   resetAdminPassword,
+  setAdminGatePin,
   addDomain,
   removeDomain,
   verifyDomain,
@@ -38,6 +39,7 @@ router.get('/workspaces/:id/admins', listAdmins);
 router.post('/workspaces/:id/admins', createAdmin);
 router.patch('/workspaces/:id/admins/:userId', updateAdmin);
 router.post('/workspaces/:id/admins/:userId/reset-password', resetAdminPassword);
+router.post('/workspaces/:id/admins/:userId/gate-pin', setAdminGatePin);
 router.post('/workspaces/:id/domains', addDomain);
 router.delete('/workspaces/:id/domains/:host', removeDomain);
 router.post('/workspaces/:id/domains/:host/verify', verifyDomain);

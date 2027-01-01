@@ -5,11 +5,13 @@ import { Toaster } from 'react-hot-toast';
 import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { SettingsProvider } from './context/SettingsContext.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import './index.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
+      <ErrorBoundary>
       <AuthProvider>
         <SettingsProvider>
           <App />
@@ -29,6 +31,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           />
         </SettingsProvider>
       </AuthProvider>
+      </ErrorBoundary>
     </BrowserRouter>
   </React.StrictMode>
 );

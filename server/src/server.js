@@ -7,8 +7,8 @@ async function start() {
   try {
     await connectDB();
     const app = createApp();
-    autoCheckoutSweep().catch(() => {});
-    setInterval(() => autoCheckoutSweep().catch(() => {}), 5 * 60 * 1000).unref?.();
+    autoCheckoutSweep().catch((e) => console.error('[auto-checkout]', e.message));
+    setInterval(() => autoCheckoutSweep().catch((e) => console.error('[auto-checkout]', e.message)), 5 * 60 * 1000).unref?.();
     app.listen(env.port, () => {
       console.log(`\n  Feasy API ready → http://localhost:${env.port}`);
       console.log(`  Health check       → http://localhost:${env.port}/api/health\n`);

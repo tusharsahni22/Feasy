@@ -112,7 +112,6 @@ export default function Payments() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Ledger</div>
-          <h2>Payments</h2>
           <p>Members who paid, newest first. ₹0 extensions without fee are tagged and never counted as collected.</p>
         </div>
         <Button variant="primary" icon={IndianRupee} onClick={() => setPicking(true)}>

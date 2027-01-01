@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { Loading } from '../components/ui/Loader.jsx';
 import ErrorState from './ErrorState.jsx';
 import { FEATURE_META, waNumber } from '../lib/featureGate.js';
+import PlanCompareTable, { differentiators, vsCurrent } from '../components/PlanCompare.jsx';
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const fmtD = (d) => (d
@@ -41,13 +42,6 @@ export default function MyPlan() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">Billing</div>
-          <h2>My Plan</h2>
-          <p>Your Feasy subscription, features and payment history.</p>
-        </div>
-      </div>
 
       <div className="grid dash-cols" style={{ marginBottom: 18, alignItems: 'start' }}>
         <div className="card"><div className="card-body">
@@ -131,7 +125,13 @@ export default function MyPlan() {
                   {pl.limits?.maxMembers == null ? 'Unlimited members' : `${pl.limits.maxMembers.toLocaleString('en-IN')} members`}
                   {' · '}
                   {pl.limits?.maxStaff == null ? 'unlimited staff' : `${pl.limits.maxStaff} staff`}
-                  <br />{(pl.features || []).length} features included
+                </div>
+                <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.7 }}>
+                  <b>{idx === 0 ? 'Includes' : `Everything in ${all[idx - 1].name}, plus`}:</b>
+                  {differentiators(all, idx).map((f) => <div key={f}>✓ {f}</div>)}
+                  {vsCurrent(all, idx, p.plan).length > 0 && (
+                    <div style={{ color: '#34d399', marginTop: 6 }}>vs your plan: {vsCurrent(all, idx, p.plan).join(' · ')}</div>
+                  )}
                 </div>
                 {isCur ? (
                   <span className="badge active" style={{ marginTop: 12 }}>Current plan</span>
@@ -148,6 +148,7 @@ export default function MyPlan() {
             );
           })}
         </div>
+        <PlanCompareTable plans={p.availablePlans || []} currentId={p.plan} />
       </div></div>
 
       <div className="card"><div className="card-body">

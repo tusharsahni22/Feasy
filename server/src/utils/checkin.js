@@ -43,10 +43,12 @@ async function closeStaleOpenRecords(tenantId, studentId, today) {
     if (!p) continue;
     const endOfDay = new Date(istToDate(p.year, p.month, p.day + 1).getTime() - 1000);
     const checkIn = rec.checkIn ? new Date(rec.checkIn) : endOfDay;
-    rec.checkOut = endOfDay > checkIn ? endOfDay : checkIn;
-    rec.durationMinutes = Math.max(0, Math.floor((rec.checkOut - checkIn) / 60000));
-    rec.notes = [rec.notes, 'Auto-closed: no check-out recorded'].filter(Boolean).join(' · ');
-    await rec.save();
+    const out = endOfDay > checkIn ? endOfDay : checkIn;
+    await Attendance.updateOne(
+      { _id: rec._id, checkIn: rec.checkIn, $or: [{ checkOut: null }, { checkOut: { $exists: false } }] },
+      { $set: { checkOut: out, notes: [rec.notes, 'Auto-closed: no check-out recorded'].filter(Boolean).join(' · ') },
+        $inc: { durationMinutes: Math.max(0, Math.floor((out - checkIn) / 60000)) } }
+    );
   }
 }
 
@@ -60,7 +62,7 @@ async function closeStaleOpenRecords(tenantId, studentId, today) {
  * - Already checked out today -> re-open the same row for a second visit
  *   (duration accumulates across visits).
  */
-export async function toggleCheckIn({ tenantId, studentId, method = 'qr' }) {
+export async function toggleCheckIn({ tenantId, studentId, method = 'qr', gateStudent = null }) {
   const today = todayString();
   const now = new Date();
   await closeStaleOpenRecords(tenantId, studentId, today);
@@ -70,6 +72,7 @@ export async function toggleCheckIn({ tenantId, studentId, method = 'qr' }) {
     const existing = await Attendance.findOne({ tenantId, studentId, date: today });
 
     if (!existing) {
+      if (gateStudent) assertCanCheckIn(gateStudent);
       try {
         const created = await Attendance.create({
           tenantId,
@@ -88,6 +91,7 @@ export async function toggleCheckIn({ tenantId, studentId, method = 'qr' }) {
     }
 
     if (existing.status === 'absent') {
+      if (gateStudent) assertCanCheckIn(gateStudent);
       const updated = await Attendance.findOneAndUpdate(
         { _id: existing._id, status: 'absent' },
         { $set: { status: 'present', checkIn: now, method, durationMinutes: 0 }, $unset: { checkOut: '' } },
@@ -106,7 +110,7 @@ export async function toggleCheckIn({ tenantId, studentId, method = 'qr' }) {
       const addedMinutes = Math.floor(elapsedSec / 60);
       const updated = await Attendance.findOneAndUpdate(
         {
-          _id: existing._id,
+          _id: existing._id, checkIn: existing.checkIn,
           $or: [{ checkOut: null }, { checkOut: { $exists: false } }],
         },
         {
@@ -122,8 +126,9 @@ export async function toggleCheckIn({ tenantId, studentId, method = 'qr' }) {
     }
 
     // Already checked out today: re-open for another visit.
+    if (gateStudent) assertCanCheckIn(gateStudent);
     const updated = await Attendance.findOneAndUpdate(
-      { _id: existing._id, checkOut: { $ne: null } },
+      { _id: existing._id, checkIn: existing.checkIn, checkOut: existing.checkOut },
       { $set: { status: 'present', checkIn: now, method }, $unset: { checkOut: '' } },
       { new: true }
     );

@@ -56,7 +56,6 @@ const attendanceSchema = new mongoose.Schema(
 // One attendance row per student per (IST) day; second visits re-open the
 // same row. Verified no duplicates in dev DB before adding the unique index.
 attendanceSchema.index({ tenantId: 1, date: 1 });
-attendanceSchema.index({ tenantId: 1, studentId: 1, date: 1 });
 attendanceSchema.index(
   { tenantId: 1, studentId: 1, date: 1 },
   { name: 'tenant_student_date_unique', unique: true }

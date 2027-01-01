@@ -50,7 +50,6 @@ export default function AuditLogs() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Security &amp; Accountability</div>
-          <h2>Activity &amp; Audit Logs</h2>
           <p>
             Real-time chronological record of who created, updated, or deleted records in this workspace.
           </p>

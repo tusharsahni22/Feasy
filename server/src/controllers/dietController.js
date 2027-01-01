@@ -66,6 +66,7 @@ export const bulkUploadDiet = asyncHandler(async (req, res) => {
   const { plans } = req.body; // array of items
   const tenantId = req.tenantId;
 
+  if (Array.isArray(plans) && plans.length > 500) throw new ApiError(400, 'Too many diet plans (max 500 per upload)');
   if (!Array.isArray(plans) || plans.length === 0) {
     throw new ApiError(400, 'Expected non-empty "plans" array');
   }
@@ -81,6 +82,7 @@ export const bulkUploadDiet = asyncHandler(async (req, res) => {
     try {
       const query = { tenantId };
       if (item.studentId) {
+        if (typeof item.studentId !== 'string') throw new Error('Invalid studentId');
         query._id = item.studentId;
       } else if (item.barcode) {
         query.barcode = String(item.barcode).trim();
@@ -105,10 +107,12 @@ export const bulkUploadDiet = asyncHandler(async (req, res) => {
         throw new Error(`Member not found for ${item.studentId || item.barcode || item.phone || item.name}`);
       }
 
+      const cal = Number(item.caloriesTarget) || 0;
+      if (!Number.isFinite(cal) || cal < 0 || cal > 20000) throw new Error('caloriesTarget out of range');
       student.dietPlan = {
-        title: item.title || 'Personalized Diet Plan',
-        caloriesTarget: Number(item.caloriesTarget) || 0,
-        details: item.details || '',
+        title: String(item.title || 'Personalized Diet Plan').slice(0, 120),
+        caloriesTarget: cal,
+        details: String(item.details || '').slice(0, 5000),
         pdfUrl: cleanPdfUrl(item.pdfUrl),
         updatedAt: new Date(),
       };
