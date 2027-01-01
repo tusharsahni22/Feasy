@@ -720,7 +720,11 @@
 .aapp .sheet h3{font-size:20px;font-weight:700}
 .aapp .sheet .sub{font-size:13px;color:var(--muted)}
 .aapp .sheet-close{background:var(--card);border-color:var(--line);color:var(--muted)}
-/* Member profile sheet: sticky tabs + action bar opaque in both themes */
+/* Member profile sheet (refreshed prototype): 16px sides, Member header
+   in flow, segmented tabs + solid action bar opaque in both themes */
+.aapp .sheet-member{padding-left:16px;padding-right:16px}
+.aapp .mh-topbar h3{padding-right:0}
+.aapp .mh-tab,.aapp .mh-close{min-height:40px}
 .aapp .mh-tabs{background:var(--v2-surface-solid)}
 .aapp .mh-actions{background:var(--v2-surface-solid);border-top-color:var(--line)}
 .aapp .grab{background:var(--v2-track)}

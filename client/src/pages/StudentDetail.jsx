@@ -39,7 +39,7 @@ const monthLabel = formatMonthKey;
 export default function StudentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { money, labels } = useSettings();
+  const { money, labels, settings } = useSettings();
 
   const { data: student, loading, error, refetch } = useApi(() => StudentsAPI.get(id), [id]);
   const {
@@ -141,12 +141,15 @@ export default function StudentDetail() {
           onRetry={() => refetchHistory().catch(() => {})} />
       ) : (
         <MemberHistory
+          title="Member"
+          subtitle={settings?.instituteName || ''}
+          onClose={() => navigate('/students')}
           history={history}
           studentFallback={student}
           duesFallback={{
             amountDue: student.amountDue, dueLabel: student.dueLabel,
             status: student.duesStatus, statusLabel: student.duesStatusLabel,
-            lastFeeLabel: student.lastFeeLabel, nextDue: student.nextDue,
+            lastFee: student.lastFee, lastFeeLabel: student.lastFeeLabel, nextDue: student.nextDue,
             nextDueLabel: student.nextDueLabel,
           }}
           money={money}
