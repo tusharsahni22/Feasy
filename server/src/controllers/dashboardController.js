@@ -30,7 +30,7 @@ async function sumPayments(tenantId, match) {
   }
   const [agg] = await Payment.aggregate([
     { $match: query },
-    { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+    { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: { $cond: [{ $gt: ['$amount', 0] }, 1, 0] } } } },
   ]);
   return { total: agg?.total || 0, count: agg?.count || 0 };
 }
@@ -237,8 +237,14 @@ export const getExpiring = asyncHandler(async (req, res) => {
     .populate('subjects')
     .lean();
 
+  const duesPayments = await Payment.find({ tenantId, ...duesPaymentWindow() })
+    .select('student amount forMonth paidAt createdAt tag customTag method').lean();
+  const paymentsByStudent = groupPaymentsByStudent(duesPayments);
   let decorated = students
-    .map((s) => decorateStudent(s, leadDays, { role: req.user?.role, isSuperAdmin: req.user?.isSuperAdmin }))
+    .map((s) => decorateStudent(s, leadDays, {
+      role: req.user?.role, isSuperAdmin: req.user?.isSuperAdmin,
+      dues: computeDues(s, paymentsByStudent.get(String(s._id)) || []),
+    }))
     .filter((s) => s.remainingDays !== null && s.remainingDays >= 0 && s.remainingDays <= within)
     .sort((a, b) => a.remainingDays - b.remainingDays);
 
@@ -280,8 +286,6 @@ export const getDues = asyncHandler(async (req, res) => {
         expired: d.expired,
         extendedWithoutFee: Boolean(d.extendedWithoutFee),
         duesDueSoon: Boolean(d.dueSoon),
-        extendedWithoutFee: Boolean(d.extendedWithoutFee),
-        duesDueSoon: Boolean(d.dueSoon),
       };
     });
   const dues = all.filter((s) => s.amountDue > 0)
@@ -291,11 +295,19 @@ export const getDues = asyncHandler(async (req, res) => {
   const dueSoon = all.filter((s) => s.amountDue === 0
     && (s.duesStatus === 'due_soon' || s.duesDueSoon))
     .sort((a, b) => String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || '')));
+  // Upcoming = next cycle falls due within 30 days, nothing owed yet.
+  // Due-soon (<=7 days) is the urgent subset; neither is in totalDue.
+  const upcoming = all.filter((s) => s.amountDue === 0 && s.nextDue?.date
+    && s.nextDue.daysUntil >= 0 && s.nextDue.daysUntil <= 30)
+    .sort((a, b) => a.nextDue.daysUntil - b.nextDue.daysUntil
+      || String(a.name).localeCompare(String(b.name)));
   res.json({
     dues: dues.slice(0, limit),
     dueSoon: dueSoon.slice(0, limit),
+    upcoming: upcoming.slice(0, limit),
     totalDue: dues.reduce((sum, s) => sum + s.amountDue, 0),
     membersDue: dues.length,
     membersDueSoon: dueSoon.length,
+    membersUpcoming: upcoming.length,
   });
 });

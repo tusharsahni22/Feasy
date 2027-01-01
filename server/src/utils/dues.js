@@ -148,6 +148,10 @@ export function computeDues(student, payments = [], now = new Date()) {
   };
   const finish = (patch) => {
     const out = { ...base, ...patch };
+    if (out.nextDue?.date) {
+      const ms = Date.parse(`${out.nextDue.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`);
+      out.nextDue = { ...out.nextDue, daysUntil: Math.round(ms / 864e5) };
+    }
     out.nextDueLabel = out.nextDue
       ? `Next due ₹${out.nextDue.amount} by ${dateLabel(out.nextDue.date)}`
       : '';
@@ -245,7 +249,7 @@ export function computeDues(student, payments = [], now = new Date()) {
       statusLabel: waivedCycle
         ? `Extended without fee till ${dateLabel(endStr)}`
         : dueSoon
-          ? `Due soon · paid till ${dateLabel(endStr)}`
+          ? `Due in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} · paid till ${dateLabel(endStr)}`
           : `Paid till ${dateLabel(endStr)}`,
       paidForPeriod: paidForCycle,
       carryForward: advancePaid,
@@ -298,7 +302,7 @@ export function computeDues(student, payments = [], now = new Date()) {
       ? `Overdue · ${planLabel} fee (${monthLabel(startMonth)} – ${monthLabel(endMonth)})`
       : waivedCycle
         ? `Extended without fee till ${dateLabel(endStr)}`
-        : dueSoon ? `Due soon · paid till ${dateLabel(endStr)}` : `Paid till ${dateLabel(endStr)}`,
+        : dueSoon ? `Due in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} · paid till ${dateLabel(endStr)}` : `Paid till ${dateLabel(endStr)}`,
     paidForPeriod,
     elapsedMonths,
     cycleStartMonth: startMonth,
