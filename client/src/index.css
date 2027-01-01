@@ -1629,7 +1629,7 @@ html[data-admin-theme="light"] .select {
 }
 
 /* Members table: fixed columns, values under headers, compact rows */
-.members-tbl { table-layout: fixed; min-width: 1080px; width: 100%; }
+.members-tbl { table-layout: fixed; min-width: 942px; width: 100%; }
 .members-tbl td { padding: 12px 14px; overflow-wrap: anywhere; }
 .members-tbl th { padding: 12px 14px; }
 .members-tbl .person { min-width: 0; }
@@ -1666,10 +1666,10 @@ html[data-admin-theme="light"] .select {
   .row-actions { flex-wrap: nowrap; }
 }
 /* Members: fixed layout with real column widths (colgroup in Students.jsx
-   sums to 1286px); specificity must beat the generic table.tbl floor. */
+   sums to 942px); specificity must beat the generic table.tbl floor. */
 table.tbl.members-tbl {
   table-layout: fixed;
-  min-width: 1286px;
+  min-width: 942px;
   width: 100%;
 }
 .members-tbl th, .members-tbl td { padding: 12px 14px; vertical-align: middle; }

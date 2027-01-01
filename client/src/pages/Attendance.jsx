@@ -298,7 +298,7 @@ export default function Attendance() {
                       padding: '12px 14px',
                       fontFamily: 'monospace',
                     }}
-                    placeholder={`Enter ${labels.memberSingular.toLowerCase()} phone, ID or barcode (e.g. 9876543210 / MBR-123456)`}
+                    placeholder={`Enter ${labels.memberSingular.toLowerCase()} phone, ID or barcode`}
                     value={scanCode}
                     onChange={(e) => setScanCode(e.target.value)}
                     autoFocus
@@ -510,7 +510,6 @@ export default function Attendance() {
                           : <strong>{log.studentId?.name || 'Member'}</strong>}
                         <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                           In: {formatTime(log.checkIn)}
-                          {log.studentId?.shiftTiming ? ` · ${log.studentId.shiftTiming}` : ''}
                         </div>
                       </div>
                       <Button
@@ -535,7 +534,7 @@ export default function Attendance() {
       {activeTab === 'roster' && (
         <Card
           title={`All ${labels.memberPlural} Daily Roster (${selectedDate})`}
-          subtitle={`Check in any ${labels.memberSingular.toLowerCase()} directly, review in/out time stamps and total time spent`}
+          subtitle="In/out times for the selected day"
           actions={
             <Button variant="ghost" size="sm" icon={CheckSquare} onClick={markAllPresent}>
               Mark All Present
@@ -543,13 +542,10 @@ export default function Attendance() {
           }
         >
           <div className="table-scroll">
-            <table className="tbl" style={{ '--tbl-min': '1080px' }}>
+            <table className="tbl" style={{ '--tbl-min': '760px' }}>
               <thead>
                 <tr>
                   <th className="cell-nowrap">{labels.memberSingular}</th>
-                  <th className="hide-lg cell-nowrap">Contact</th>
-                  <th className="hide-lg cell-nowrap">Shift Timing</th>
-                  <th>Days Left</th>
                   <th>Check-In Time</th>
                   <th>Check-Out Time</th>
                   <th className="hide-lg">Duration</th>
@@ -565,31 +561,11 @@ export default function Attendance() {
                   const isPresent = Boolean(log);
                   const isInside = log && !log.checkOut;
 
-                  // Compute membership days remaining
-                  const now = new Date();
-                  const subEnd = student.subscriptionEnd ? new Date(student.subscriptionEnd) : null;
-                  const isExpired = subEnd ? subEnd < now : false;
-                  const diffDays = subEnd ? Math.ceil((subEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : 0;
-                  const daysLeft = isExpired ? 0 : Math.max(0, diffDays);
 
                   return (
                     <tr key={student._id}>
                       <td className="cell-main">
                         <Link to={`/students/${student._id}`} className="link"><strong>{student.name}</strong></Link>
-                        <div style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-dim)' }}>
-                          {student.barcode || student._id.slice(-6)}
-                        </div>
-                      </td>
-                      <td className="hide-lg cell-nowrap" data-label="Contact">{student.parentPhone}</td>
-                      <td className="hide-lg cell-ellipsis" data-label="Shift">{student.shiftTiming || 'General'}</td>
-                      <td data-label="Days Left">
-                        {isExpired ? (
-                          <Badge tone="danger">Expired</Badge>
-                        ) : daysLeft <= 7 ? (
-                          <Badge tone="warn">{daysLeft}d left</Badge>
-                        ) : (
-                          <span style={{ fontWeight: 600, color: '#34d399' }}>{daysLeft}d</span>
-                        )}
                       </td>
                       <td data-label="Check-In">
                         {log?.checkIn ? (
@@ -671,16 +647,13 @@ export default function Attendance() {
             </div>
           ) : (
             <div className="table-scroll">
-              <table className="tbl" style={{ '--tbl-min': '980px' }}>
+              <table className="tbl" style={{ '--tbl-min': '680px' }}>
                 <thead>
                   <tr>
                     <th className="cell-nowrap">{labels.memberSingular}</th>
-                    <th className="hide-lg cell-nowrap">Contact</th>
-                    <th className="hide-lg cell-nowrap">Shift</th>
                     <th>Check In Time</th>
                     <th>Check Out Time</th>
                     <th className="hide-lg">Duration</th>
-                    <th className="hide-lg">Method</th>
                     <th className="right">Action</th>
                   </tr>
                 </thead>
@@ -691,12 +664,7 @@ export default function Attendance() {
                         {log.studentId?._id
                           ? <Link to={`/students/${log.studentId._id}`} className="link"><strong>{log.studentId.name}</strong></Link>
                           : <strong>{log.studentId?.name || 'Member'}</strong>}
-                        <div style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--text-dim)' }}>
-                          {log.studentId?.barcode || '—'}
-                        </div>
                       </td>
-                      <td className="hide-lg cell-nowrap" data-label="Contact">{log.studentId?.parentPhone || '—'}</td>
-                      <td className="hide-lg cell-ellipsis" data-label="Shift">{log.studentId?.shiftTiming || 'General'}</td>
                       <td data-label="Check-In" style={{ color: '#34d399', fontWeight: 600 }}>
                         {formatTime(log.checkIn)}
                       </td>
@@ -711,9 +679,6 @@ export default function Attendance() {
                       </td>
                       <td className="hide-lg" data-label="Duration">
                         {log.durationMinutes ? `${Math.floor(log.durationMinutes / 60)}h ${log.durationMinutes % 60}m` : '—'}
-                      </td>
-                      <td className="hide-lg" data-label="Method">
-                        <Badge tone="neutral">{log.method}</Badge>
                       </td>
                       <td className="right cell-actions">
                         {!log.checkOut && (

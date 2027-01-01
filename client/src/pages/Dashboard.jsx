@@ -20,12 +20,11 @@ import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import { Loading } from '../components/ui/Loader.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
-import SubscriptionBar from '../components/ui/SubscriptionBar.jsx';
 import CollectionTrend from '../components/charts/CollectionTrend.jsx';
 import StudentsByClass from '../components/charts/StudentsByClass.jsx';
 import SubscriptionDonut from '../components/charts/SubscriptionDonut.jsx';
 import AttendanceBarChart from '../components/charts/AttendanceBarChart.jsx';
-import { initials } from '../lib/format.js';
+import { initials, formatDate } from '../lib/format.js';
 import ErrorState from './ErrorState.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { lockedFeature } from '../lib/featureGate.js';
@@ -49,17 +48,12 @@ function ExpiringRow({ s, money }) {
         <div className="avatar">{initials(s.name)}</div>
         <div className="who" style={{ minWidth: 0 }}>
           <span className="nm">{s.name}</span>
-          <span className="sub">{isOverdue
-            ? `${s.duesStatusLabel || 'Dues pending'}${expiry ? ` · expired ${String(expiry).slice(0, 10)}` : ''}`
-            : s.nextDue?.date
-              ? `Next due by ${s.nextDue.date}${s.lastFeeLabel ? ` · ${s.lastFeeLabel}` : ''}`
-              : s.classPlan?.name || '—'}</span>
+          <span className="sub">{expiry ? `${isOverdue ? 'Expired' : 'Expires'} ${formatDate(`${String(expiry).slice(0, 10)}T12:00:00Z`)}` : '—'}</span>
         </div>
       </Link>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifySelf: 'end', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
         {amount > 0 && <b className="num">{money ? money(amount) : `₹${amount}`}</b>}
         {pill && <span className={`badge ${isOverdue ? 'expired' : 'expiring'}`}>{pill}</span>}
-        {!isOverdue && <SubscriptionBar days={s.remainingDays} showLabel={false} />}
         <Link to={`/payments?record=1&student=${s._id}`} style={{ color: 'var(--indigo-strong)', fontWeight: 700, fontSize: 13 }}>Collect</Link>
       </div>
     </div>
@@ -244,7 +238,7 @@ export default function Dashboard() {
       <div style={{ marginTop: 18 }}>
         <Card
           title="Upcoming dues"
-          subtitle="Due in the next 30 days, soonest first — due soon in the last 7 days, pending only after the due date passes unpaid"
+          subtitle="Next 30 days · soonest first"
           actions={
             <Link to="/reminders?within=30">
               <Button variant="subtle" size="sm" iconRight={ArrowRight}>

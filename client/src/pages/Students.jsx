@@ -177,14 +177,11 @@ export default function Students() {
         ) : (
           <div className="table-scroll">
             <table className="tbl members-tbl">
-              <colgroup><col style={{ width: 220 }} /><col style={{ width: 150 }} /><col style={{ width: 84 }} /><col style={{ width: 190 }} /><col style={{ width: 220 }} /><col style={{ width: 140 }} /><col style={{ width: 150 }} /><col style={{ width: 132 }} /></colgroup>
+              <colgroup><col style={{ width: 260 }} /><col style={{ width: 220 }} /><col style={{ width: 180 }} /><col style={{ width: 150 }} /><col style={{ width: 132 }} /></colgroup>
               <thead>
                 <tr>
                   <th>{labels.memberSingular}</th>
-                  <th>Tier</th>
-                  <th className="right">Fee/mo</th>
                   <th>Next due</th>
-                  <th className="hide-md">Last fee</th>
                   <th>Membership</th>
                   <th className="hide-md">Status</th>
                   <th className="right">Actions</th>
@@ -198,12 +195,9 @@ export default function Students() {
                         <div className="avatar">{initials(s.name)}</div>
                         <div className="who">
                           <span className="nm">{s.name}</span>
-                          <span className="sub">{s.barcode || s.parentPhone || ''}</span>
                         </div>
                       </Link>
                     </td>
-                    <td className="muted" data-label={labels.categorySingular}>{s.classPlan?.name || '—'}</td>
-                    <td className="right num" data-label={`${labels.feeLabel} / mo`}>{money(s.monthlyFee)}</td>
                     <td data-label="Next due">
                       {(s.amountDue || 0) > 0
                         ? <><b>{money(s.amountDue)} due</b>
@@ -212,14 +206,11 @@ export default function Students() {
                                 <span className={`badge ${overdueDays(s) === 0 ? 'expiring' : 'expired'}`}>{overdueLabel(s)}</span>
                               </div>
                             )}
-                            <div className="muted">{s.duesStatusLabel || ''}</div></>
+</>
                         : s.nextDue?.date
-                          ? <>{money(s.nextDue.amount || s.monthlyFee || 0)} by {formatDate(`${s.nextDue.date}T12:00:00Z`)}
-                              <div className="muted">{(() => { const d = s.nextDue.daysUntil ?? daysUntil(s.nextDue.date);
-                                return d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : `Due in ${d} days`; })()}</div></>
+                          ? <>{money(s.nextDue.amount || s.monthlyFee || 0)} by {formatDate(`${s.nextDue.date}T12:00:00Z`)}</>
                           : <span className="muted">—</span>}
                     </td>
-                    <td className="muted hide-md" data-label="Last fee">{s.lastFeeLabel || 'No fee recorded yet'}</td>
                     <td className="cell-runway" data-label={labels.subscriptionLabel}>
                       <SubscriptionBar days={s.remainingDays} />
                     </td>
