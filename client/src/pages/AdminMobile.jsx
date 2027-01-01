@@ -700,7 +700,7 @@ export default function AdminMobile() {
   );
   const dueSoonList = useMemo(
     () => students.filter((s) => s.status === 'active' && dueFor(s) === 0
-      && s.duesStatus === 'due_soon')
+      && (s.duesStatus === 'due_soon' || s.duesDueSoon))
       .sort((a, b) => String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || ''))),
     [students, dueFor]
   );
@@ -756,7 +756,7 @@ export default function AdminMobile() {
   }, [memberQ]);
   const memberRows = (memberResults ?? students).filter((s) => {
     if (memberChip === 'All') return true;
-    if (memberChip === 'Dues') return dueFor(s) > 0 || s.duesStatus === 'due_soon';
+    if (memberChip === 'Dues') return dueFor(s) > 0 || s.duesStatus === 'due_soon' || s.duesDueSoon;
     if (memberChip === 'Expired') return statusOf(s) === 'Expired';
     return statusOf(s) === 'Active' || statusOf(s) === 'Expiring';
   });
@@ -823,8 +823,12 @@ export default function AdminMobile() {
   async function recordPayment() {
     if (collectBusyRef.current) return; // double-tap / double-submit guard
     if (!collectSel) { toastErr('Search and select a member first'); return; }
-    const amount = Number(String(collect.amount).replace(/[^\d.]/g, ''));
-    if (!amount || amount <= 0) { toastErr('Enter the fee amount'); return; }
+    const freeExtension = collect.tag === 'extension_without_fee';
+    const amount = freeExtension
+      ? 0
+      : Number(String(collect.amount).replace(/[^\d.]/g, ''));
+    if (!freeExtension && (!amount || amount <= 0)) { toastErr('Enter the fee amount'); return; }
+    if (freeExtension && !(collect.forMonth || curMonth)) { toastErr('Pick the fee month being waived'); return; }
     if ((collect.paidDate || todayStr()) > todayStr()) { toastErr('Payment date cannot be in the future'); return; }
     if (collect.tag === 'other' && collect.customTag.trim().length > 40) { toastErr('Custom tag must be 40 characters or less'); return; }
     if (collect.extendMode === 'till_date') {
@@ -839,7 +843,8 @@ export default function AdminMobile() {
       /* Same idempotency key is reused on retry of this exact attempt;
          editing student/amount/method mints a fresh key (see sheet). */
       await api.post('/payments', {
-        student: collectSel._id, amount, method: collect.method,
+        student: collectSel._id, amount,
+        method: freeExtension ? '' : collect.method,
         forMonth: collect.forMonth || curMonth, paidAt: collect.paidDate || todayStr(),
         tag: collect.tag || 'on_time',
         ...(collect.tag === 'other' && collect.customTag.trim() ? { customTag: collect.customTag.trim() } : {}),
@@ -847,12 +852,14 @@ export default function AdminMobile() {
         renew: collect.extendMode !== 'none',
         ...(collect.extendMode === 'till_date' && collect.renewUntil
           ? { renewUntil: collect.renewUntil } : {}),
-        originalAmount: collectSel.monthlyFee || amount,
+        originalAmount: freeExtension ? 0 : (collectSel.monthlyFee || amount),
         idempotencyKey: collect.idemKey,
       }, { headers: { 'Idempotency-Key': collect.idemKey } });
       collectBusyRef.current = false;
       forceCloseSheet();
-      toast(`Fee recorded for ${collectSel.name} — ${money(amount)} via ${cap(collect.method)}`);
+      toast(freeExtension
+        ? `Extension without fee recorded for ${collectSel.name} — ₹0, dues waived for ${formatMonthKey(collect.forMonth || curMonth)}`
+        : `Fee recorded for ${collectSel.name} — ${money(amount)} via ${cap(collect.method)}`);
       refreshCore();
     } catch (e) {
       toastErr(errMsg(e, 'Could not record payment'));
@@ -1349,7 +1356,7 @@ export default function AdminMobile() {
         <b>{s.name}</b>
         <span>{memberIdOf(s)} · {planNameOf(s)} · expires {fmtD(s.subscriptionEnd)}</span>
       </span>
-      {extra || <Pill>{dueFor(s) > 0 && statusOf(s) === 'Active' ? 'Dues' : s.duesStatus === 'due_soon' ? 'Due soon' : statusOf(s)}</Pill>}
+      {extra || <Pill>{dueFor(s) > 0 && statusOf(s) === 'Active' ? 'Dues' : s.duesStatus === 'extended_without_fee' ? 'Extended · ₹0' : (s.duesStatus === 'due_soon' || s.duesDueSoon) ? 'Due soon' : statusOf(s)}</Pill>}
     </button>
   );
   const payRow = (p, i) => {
@@ -1359,10 +1366,10 @@ export default function AdminMobile() {
         <span className={`ini ${accentFor(i)}`}>{initials(p.student?.name || '?')}</span>
         <span className="grow">
           <b>{p.student?.name || 'Deleted member'}</b>
-          <span>{cap(p.method)} · {relDay(p.paidAt)}{p.forMonth ? ` · fee for ${formatMonthKey(p.forMonth)}` : ''}</span>
+          <span>{p.method ? `${cap(p.method)} · ` : ''}{relDay(p.paidAt)}{p.forMonth ? ` · fee for ${formatMonthKey(p.forMonth)}` : ''}</span>
           <span style={{ display: 'flex', marginTop: 6 }}><PaymentTagPill payment={p} /></span>
         </span>
-        <span className="amt" style={{ color: 'var(--green)' }}>+{money(p.amount)}</span>
+        <span className="amt" style={{ color: 'var(--green)' }}>{p.amount > 0 ? `+${money(p.amount)}` : money(0)}</span>
       </>
     );
     return sid && p.student?.name ? (
@@ -2949,20 +2956,24 @@ export default function AdminMobile() {
             <div className="selectedcard">
               <span className="ini a-amber">{initials(collectSel.name)}</span>
               <span className="grow"><b>{collectSel.name}</b>
-                <span>{memberIdOf(collectSel)} · {planNameOf(collectSel)} plan · {dueFor(collectSel) > 0 ? `${money(dueFor(collectSel))} due` : collectSel.duesStatus === 'due_soon' ? (collectSel.nextDueLabel || 'due soon') : `paid till ${fmtD(collectSel.subscriptionEnd)}`}</span></span>
+                <span>{memberIdOf(collectSel)} · {planNameOf(collectSel)} plan · {dueFor(collectSel) > 0 ? `${money(dueFor(collectSel))} due` : collectSel.duesStatus === 'extended_without_fee' ? (collectSel.duesStatusLabel || `extended without fee till ${fmtD(collectSel.subscriptionEnd)}`) : (collectSel.duesStatus === 'due_soon' || collectSel.duesDueSoon) ? (collectSel.nextDueLabel || 'due soon') : `paid till ${fmtD(collectSel.subscriptionEnd)}`}</span></span>
               <button type="button" className="changebtn" disabled={collect.busy}
                 onClick={() => setCollect((c) => ({ ...c, selId: '', selStudent: null, amount: '', idemKey: newIdempotencyKey() }))}>Change</button>
             </div>
           )}
           <div className="field"><label htmlFor="collect-amt">Amount ({curSym})</label>
-            <input id="collect-amt" className="input" inputMode="numeric" disabled={collect.busy}
-              placeholder="Select a member first" value={collect.amount}
+            <input id="collect-amt" className="input" inputMode="numeric"
+              disabled={collect.busy || collect.tag === 'extension_without_fee'}
+              placeholder="Select a member first"
+              value={collect.tag === 'extension_without_fee' ? '0' : collect.amount}
               onChange={(e) => setCollect((c) => ({ ...c, amount: e.target.value, idemKey: newIdempotencyKey() }))} />
             {collectSel && (
               <span className="small muted" style={{ display: 'block', marginTop: 7 }}>
-                {dueFor(collectSel) > 0
-                  ? `Amount auto-filled from ${collectSel.name.split(' ')[0]}’s dues — edit if part-paying.`
-                  : 'No dues pending — enter the renewal amount.'}
+                {collect.tag === 'extension_without_fee'
+                  ? 'Extension without fee — amount is ₹0 and that fee month is waived, so the member will not show in dues pending.'
+                  : dueFor(collectSel) > 0
+                    ? `Amount auto-filled from ${collectSel.name.split(' ')[0]}’s dues — edit if part-paying.`
+                    : 'No dues pending — enter the renewal amount.'}
               </span>
             )}
           </div>
@@ -2987,7 +2998,14 @@ export default function AdminMobile() {
               <button key={t.value} type="button" disabled={collect.busy} aria-pressed={collect.tag === t.value}
                 className={`chip${collect.tag === t.value ? ' on' : ''}`}
                 style={collect.tag === t.value ? undefined : { borderColor: `${t.color}66`, color: t.color }}
-                onClick={() => setCollect((c) => ({ ...c, tag: t.value, idemKey: newIdempotencyKey() }))}>
+                onClick={() => setCollect((c) => ({
+                  ...c, tag: t.value, idemKey: newIdempotencyKey(),
+                  amount: t.value === 'extension_without_fee'
+                    ? '0'
+                    : (c.tag === 'extension_without_fee' && (!c.amount || Number(c.amount) === 0)
+                      ? (dueFor(collectSel) || collectSel?.monthlyFee || '')
+                      : c.amount),
+                }))}>
                 {t.label}
               </button>
             ))}
@@ -3030,18 +3048,30 @@ export default function AdminMobile() {
               {' → '}New expiry <b>{fmtDateStr(collectNewExpiry)}</b>
             </span>
           )}
-          <span className="small muted" style={{ fontWeight: 600 }}>Payment method</span>
-          <div className="methods">
-            {[['upi', 'UPI'], ['cash', 'Cash'], ['card', 'Card']].map(([value, label]) => (
-              <button key={value} type="button" disabled={collect.busy}
-                className={`method${collect.method === value ? ' on' : ''}`}
-                onClick={() => setCollect((c) => ({ ...c, method: value, idemKey: newIdempotencyKey() }))}>{label}</button>
-            ))}
-          </div>
+          {collect.tag === 'extension_without_fee' ? (
+            <p className="small muted" style={{ margin: '0 2px 12px' }}>
+              No payment method needed — no money is collected. Pick the fee month
+              being waived above and how far membership extends.
+            </p>
+          ) : (
+            <>
+              <span className="small muted" style={{ fontWeight: 600 }}>Payment method</span>
+              <div className="methods">
+                {[['upi', 'UPI'], ['cash', 'Cash'], ['card', 'Card']].map(([value, label]) => (
+                  <button key={value} type="button" disabled={collect.busy}
+                    className={`method${collect.method === value ? ' on' : ''}`}
+                    onClick={() => setCollect((c) => ({ ...c, method: value, idemKey: newIdempotencyKey() }))}>{label}</button>
+                ))}
+              </div>
+            </>
+          )}
           {collect.busy && <p className="small muted" style={{ margin: '0 2px 10px' }}>Recording — please wait, don’t close this sheet.</p>}
           <button type="button" className="btn" disabled={!collectSel || collect.busy} onClick={recordPayment}>
             {collect.busy ? 'Recording…'
-              : collectSel ? `Record payment for ${collectSel.name.split(' ')[0]}`
+              : collectSel
+                ? (collect.tag === 'extension_without_fee'
+                  ? `Record extension without fee for ${collectSel.name.split(' ')[0]}`
+                  : `Record payment for ${collectSel.name.split(' ')[0]}`)
                 : 'Select a member to record fee'}
           </button>
         </>

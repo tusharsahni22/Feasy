@@ -347,6 +347,8 @@ export const memberMe = asyncHandler(async (req, res) => {
       paidThisMonth: dues.paidThisMonth,
       periodFee: dues.periodFee,
       dueForMonth: dues.forMonth,
+      extendedWithoutFee: Boolean(dues.extendedWithoutFee),
+      extendedWithoutFee: Boolean(dues.extendedWithoutFee),
     },
   });
 });
