@@ -1638,3 +1638,43 @@ html[data-admin-theme="light"] .select {
 .tbl td.cell-runway { min-width: 120px; }
 .expiry-row .person .sub { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 860px) { .members-tbl { min-width: 0; table-layout: auto; } }
+
+/* ── Desktop alignment audit (2027-01-02 screenshots) ─────────────────────
+   1) Person rows: the topbar's `.who { align-items:center }` leaked into
+      `.person .who`, centring the name over its sub-line. Names sit left,
+      next to the avatar, sub underneath — in every list row. */
+.person { justify-content: flex-start; text-align: left; }
+.person .who {
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  gap: 1px;
+}
+.person .who .nm, .person .who .sub { text-align: left; align-self: flex-start; }
+.expiry-row { grid-template-columns: minmax(0, 1fr) auto; }
+.expiry-row .person { justify-self: start; }
+
+/* 2) Tables never squeeze below their floor: the card scrolls sideways
+      instead (the old min(…,100%) floor crushed fixed-layout columns until
+      headers/status/actions overlapped at 1024–1400px). */
+@media (min-width: 861px) {
+  .table-scroll { overflow-x: auto; max-width: 100%; }
+  table.tbl { min-width: var(--tbl-min, 640px); }
+  .tbl th, .tbl td { overflow-wrap: anywhere; }
+  .tbl th { white-space: nowrap; }
+  .tbl td.cell-actions, .tbl th.cell-actions { white-space: nowrap; }
+  .row-actions { flex-wrap: nowrap; }
+}
+/* Members: fixed layout with real column widths (colgroup in Students.jsx
+   sums to 1286px); specificity must beat the generic table.tbl floor. */
+table.tbl.members-tbl {
+  table-layout: fixed;
+  min-width: 1286px;
+  width: 100%;
+}
+.members-tbl th, .members-tbl td { padding: 12px 14px; vertical-align: middle; }
+.members-tbl .badge { white-space: nowrap; }
+.members-tbl td.cell-actions { overflow: visible; }
+@media (max-width: 860px) {
+  table.tbl.members-tbl { min-width: 0; table-layout: auto; }
+}
