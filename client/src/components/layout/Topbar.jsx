@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Search, Plus, Bell, LogOut } from 'lucide-react';
+import { Menu, Search, Plus, Bell, LogOut, QrCode } from 'lucide-react';
 import api from '../../api/client.js';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -34,6 +34,7 @@ function titleFor(path, labels, orgName) {
   if (path === '/team') return ['Team', 'Staff logins for this workspace'];
   if (path === '/audit-logs') return ['Audit Logs', 'Who changed what'];
   if (path === '/workspaces') return ['Workspaces', 'Platform administration and isolated instances'];
+  if (path === '/gate-pass') return ['My Gate Pass', 'Staff ID, PIN & door entry'];
   if (path === '/my-plan') return ['My Plan', 'Current plan, usage, available plans and plan-wise features'];
   if (path === '/settings') return ['Settings', 'Workspace, branding, hours and appearance'];
   return [orgName || 'Workspace', ''];
@@ -121,6 +122,9 @@ export default function Topbar({ onMenu }) {
       >
         <Plus size={17} /> Record fee
       </button>
+      <Link to="/gate-pass" className="icon-btn" aria-label="My Gate Pass" title="My Gate Pass">
+        <QrCode size={20} />
+      </Link>
       <Link
         to="/enquiries"
         className="icon-btn"

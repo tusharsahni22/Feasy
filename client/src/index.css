@@ -1688,3 +1688,29 @@ table.tbl.members-tbl {
 .tbl td.cell-nowrap,.tbl th.cell-nowrap{white-space:nowrap}
 .tbl td.cell-ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
 .tbl .person .who,.tbl .cell-main{white-space:nowrap}
+
+/* Mobile desktop-shell fix 2027-01-02: Team/topbar/tables 360-430px */
+@media (max-width:620px){
+  .topbar{padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 0;gap:8px;flex-wrap:nowrap;align-items:center}
+  .hamburger{width:40px;height:40px;flex:none}
+  .topbar-title-box{flex:1 1 auto;min-width:0}
+  .topbar h1{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar-sub{display:none}
+  .topbar-search{display:none}
+  .topbar-record{padding:0 12px;height:40px;min-height:40px;font-size:13px;white-space:nowrap}
+  .icon-btn{width:40px;height:40px;border-radius:12px}
+  .who{gap:6px}.who-text,.topbar-avatar{display:none}
+  .content{padding:16px 14px calc(env(safe-area-inset-bottom,0px) + 32px)}
+  .tbl td{align-items:flex-start}
+  .tbl td::before{flex:0 0 88px;padding-top:2px}
+  .tbl td>div,.tbl td>span{min-width:0;overflow-wrap:normal;word-break:normal}
+  .tbl .cell-main{white-space:normal}
+  .tbl td.gate-cell{display:grid;grid-template-columns:88px minmax(0,1fr);column-gap:14px;row-gap:2px}
+  .tbl td.gate-cell::before{grid-row:1/span 3}
+  .tbl td.gate-cell>*{grid-column:2;min-width:0}
+  .gate-id{white-space:nowrap;font-weight:700}
+  .gate-actions{display:flex;gap:8px;margin-top:8px}
+  .gate-actions .btn{flex:1 1 0;min-width:0;padding:0 8px;font-size:13px;white-space:nowrap}
+}
+
+@media (max-width:480px){.topbar-record{display:none}}

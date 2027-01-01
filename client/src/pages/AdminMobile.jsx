@@ -1512,6 +1512,9 @@ export default function AdminMobile() {
       <div className="head">
         <div className="avatar">{initials(user?.name || 'A')}</div>
         <div className="grow"><h2>{greeting}, {firstName}</h2><div className="gym">{gymName} · {roleLabel}</div></div>
+        <button type="button" className="iconbtn" onClick={() => openSub('gatepass')} aria-label="My Gate Pass" title="My Gate Pass">
+          <Ic n="qr" />
+        </button>
         {canEnquiries && (
           <button type="button" className="iconbtn" onClick={() => openSub('enquiries')} aria-label={newEnquiries ? `Notifications, ${newEnquiries} new enquiries` : 'Notifications'}>
             <Ic n="bell" />
