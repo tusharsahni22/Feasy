@@ -2,8 +2,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import './Member.css';
 
-/* Desk check-in (/checkin/:slug) — styled with the member PWA design
-   system (.mapp in Member.css: same bg, fonts, cards, saffron buttons).
+/* Desk check-in (/checkin/:slug) — styled with the member PWA v2 design
+   system (.mapp in Member.css, no data-theme = v2 navy glass dark:
+   same bg, fonts, glass cards and buttons).
    - Staff display: when a staff session exists on this device (or staff
      log in below), shows the rotating desk QR as a real scannable QR
      image. Members scan it in the member app -> Scan. The token rotates
@@ -59,7 +60,7 @@ const AlertIcon = () => (
 
 // C2/M6/print: desk screen scrolls normally (it must not reuse the
 // member-login `no-nav` viewport lock), widens on desktop, matches the
-// member background (#0e1220, no seam) and prints the QR/result.
+// member v2 background (#0a0d1c, no seam) and prints the QR/result.
 const deskScreenStyle = {
   height: 'auto', minHeight: '100dvh', overflow: 'visible',
   paddingBottom: 'calc(28px + env(safe-area-inset-bottom, 0px))',
@@ -176,7 +177,7 @@ export default function StudentSelfCheckIn() {
         const QRCode = (await import('qrcode')).default;
         const url = await QRCode.toDataURL(desk.payload, {
           width: 840, margin: 2, errorCorrectionLevel: 'M',
-          color: { dark: '#141a2c', light: '#f4f6fc' },
+          color: { dark: '#0a0d1c', light: '#ffffff' },
         });
         if (!cancelled) { setQrDataUrl(url); setQrError(''); }
       } catch {
@@ -268,7 +269,7 @@ export default function StudentSelfCheckIn() {
 
   if (loadingTenant) {
     return (
-      <div className="desk-wrap" style={{ background: '#0e1220', minHeight: '100dvh' }}>
+      <div className="desk-wrap" style={{ background: '#0a0d1c', minHeight: '100dvh' }}>
         <DeskStyles />
         <div className="mapp"><div className="screens">
           <section className="screen desk-screen active" style={deskScreenStyle}>
@@ -299,7 +300,7 @@ export default function StudentSelfCheckIn() {
       <div
         style={{
           width: 'min(82vw, 420px)', aspectRatio: '1 / 1', margin: '18px auto 6px',
-          borderRadius: 18, background: '#f4f6fc', padding: 10, boxSizing: 'border-box',
+          borderRadius: 18, background: '#ffffff', padding: 10, boxSizing: 'border-box',
           display: 'grid', placeItems: 'center',
         }}
       >
@@ -496,7 +497,7 @@ export default function StudentSelfCheckIn() {
               className="denied-note"
               style={isExpired ? { marginTop: 16, textAlign: 'left' } : {
                 marginTop: 16, textAlign: 'left',
-                background: 'rgba(52,211,154,.08)', borderColor: 'rgba(52,211,154,.28)',
+                background: 'rgba(63,185,127,.08)', borderColor: 'rgba(63,185,127,.28)',
               }}
             >
               {isExpired
@@ -523,7 +524,7 @@ export default function StudentSelfCheckIn() {
   );
 
   return (
-    <div className="desk-wrap" style={{ background: '#0e1220', minHeight: '100dvh' }}>
+    <div className="desk-wrap" style={{ background: '#0a0d1c', minHeight: '100dvh' }}>
       <DeskStyles />
       <div className="mapp">
         <div className="screens">

@@ -69,7 +69,7 @@ export default function Payments() {
   const [to, setTo] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const [picking, setPicking] = useState(false);
-  useEffect(() => { if (searchParams.get('record') === '1') { setPicking(true); const n = new URLSearchParams(searchParams); n.delete('record'); setSearchParams(n, { replace: true }); } }, [searchParams, setSearchParams]);
+  useEffect(() => { if (searchParams.get('record') === '1') { const sid = searchParams.get('student'); const stu = sid && (students || []).find((x) => x._id === sid); if (stu) setPayFor(stu); else if (!sid) setPicking(true); else return; const n = new URLSearchParams(searchParams); n.delete('record'); n.delete('student'); setSearchParams(n, { replace: true }); } }, [searchParams, setSearchParams, students]);
   const [payFor, setPayFor] = useState(null);
   const [toDelete, setToDelete] = useState(null);
 

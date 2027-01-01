@@ -13,7 +13,7 @@ function CountTip({ active, payload, label }) {
   return (
     <div
       style={{
-        background: 'var(--bg-elevated)',
+        background: 'var(--solid)',
         color: 'var(--text)',
         border: '1px solid var(--border)',
         borderRadius: 10,

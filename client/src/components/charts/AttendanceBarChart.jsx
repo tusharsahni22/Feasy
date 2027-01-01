@@ -13,13 +13,13 @@ function AttendanceTip({ active, payload, label }) {
   return (
     <div
       style={{
-        background: 'var(--bg-elevated)',
+        background: 'var(--solid)',
         color: 'var(--text)',
         border: '1px solid var(--border)',
-        borderRadius: 10,
+        borderRadius: 14,
         padding: '8px 12px',
         fontSize: 13,
-        boxShadow: '0 12px 28px -14px rgba(0,0,0,0.25)',
+        boxShadow: 'var(--shadow)',
       }}
     >
       <div style={{ color: 'var(--text-dim)', marginBottom: 2 }}>{label}</div>
@@ -35,7 +35,7 @@ export default function AttendanceBarChart({ data = [] }) {
     <div style={{ width: '100%', height: 262 }}>
       <ResponsiveContainer>
         <BarChart data={data} margin={{ top: 12, right: 10, left: -16, bottom: 0 }}>
-          <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+          <CartesianGrid stroke="var(--border-soft)" strokeDasharray="3 3" vertical={false} />
           <XAxis
             dataKey="day"
             stroke="var(--text-faint)"
@@ -51,11 +51,11 @@ export default function AttendanceBarChart({ data = [] }) {
             fontSize={12}
             allowDecimals={false}
           />
-          <Tooltip content={<AttendanceTip />} />
+          <Tooltip content={<AttendanceTip />} cursor={{ fill: 'rgba(109,124,255,0.08)' }} />
           <Bar
             dataKey="count"
             fill="#2dd4bf"
-            radius={[6, 6, 0, 0]}
+            radius={[8, 8, 0, 0]} activeBar={{ fill: '#38bdf8' }}
             maxBarSize={40}
           />
         </BarChart>

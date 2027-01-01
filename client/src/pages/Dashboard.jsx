@@ -31,36 +31,38 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { lockedFeature } from '../lib/featureGate.js';
 import { LockedPage } from '../components/layout/FeatureGate.jsx';
 
-function ExpiringRow({ s }) {
+function ExpiringRow({ s, money }) {
   const overdueDays = s.duesOverdueDays != null
     ? Math.max(0, s.duesOverdueDays)
     : s.nextDue?.daysUntil != null ? Math.max(0, -s.nextDue.daysUntil) : null;
-  const overdueLabel = (s.amountDue || 0) > 0
-    ? s.duesOverdueLabel
-      || (overdueDays == null ? ''
-        : overdueDays === 0 ? 'Due today'
-          : `${overdueDays} ${overdueDays === 1 ? 'day' : 'days'} overdue`)
-    : '';
+  const amount = (s.amountDue || 0) > 0 ? s.amountDue : (s.nextDue?.amount || s.monthlyFee || 0);
+  const isOverdue = (s.amountDue || 0) > 0 && overdueDays != null && overdueDays > 0;
+  const dueIn = s.nextDue?.daysUntil ?? s.remainingDays;
+  const pill = isOverdue
+    ? `${overdueDays} ${overdueDays === 1 ? 'day' : 'days'} overdue`
+    : dueIn === 0 ? 'Due today' : dueIn === 1 ? 'Due tomorrow'
+      : dueIn != null && dueIn > 0 ? `Due in ${dueIn} days` : '';
+  const expiry = s.subscriptionEnd || s.nextDue?.date;
   return (
-    <Link to={`/students/${s._id}`} className="expiry-row" style={{ color: 'inherit' }}>
-      <div className="person">
+    <div className="expiry-row">
+      <Link to={`/students/${s._id}`} className="person" style={{ color: 'inherit', minWidth: 0 }}>
         <div className="avatar">{initials(s.name)}</div>
-        <div className="who">
+        <div className="who" style={{ minWidth: 0 }}>
           <span className="nm">{s.name}</span>
-          <span className="sub">{(s.amountDue || 0) > 0
-            ? `${s.duesStatusLabel || 'Dues pending'}`
+          <span className="sub">{isOverdue
+            ? `${s.duesStatusLabel || 'Dues pending'}${expiry ? ` · expired ${String(expiry).slice(0, 10)}` : ''}`
             : s.nextDue?.date
               ? `Next due by ${s.nextDue.date}${s.lastFeeLabel ? ` · ${s.lastFeeLabel}` : ''}`
               : s.classPlan?.name || '—'}</span>
         </div>
+      </Link>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifySelf: 'end', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {amount > 0 && <b className="num">{money ? money(amount) : `₹${amount}`}</b>}
+        {pill && <span className={`badge ${isOverdue ? 'expired' : 'expiring'}`}>{pill}</span>}
+        {!isOverdue && <SubscriptionBar days={s.remainingDays} showLabel={false} />}
+        <Link to={`/payments?record=1&student=${s._id}`} style={{ color: 'var(--indigo-strong)', fontWeight: 700, fontSize: 13 }}>Collect</Link>
       </div>
-      <div style={{ justifySelf: 'end', display: 'grid', gap: 6, justifyItems: 'end' }}>
-        {overdueLabel && (
-          <span className={`badge ${overdueDays === 0 ? 'expiring' : 'expired'}`}>{overdueLabel}</span>
-        )}
-        <SubscriptionBar days={s.remainingDays} />
-      </div>
-    </Link>
+    </div>
   );
 }
 
@@ -255,7 +257,7 @@ export default function Dashboard() {
           {expiring?.length ? (
             <div style={{ padding: '0 12px' }}>
               {expiring.map((s) => (
-                <ExpiringRow key={s._id} s={s} />
+                <ExpiringRow key={s._id} s={s} money={money} />
               ))}
             </div>
           ) : (
