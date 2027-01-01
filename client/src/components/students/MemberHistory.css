@@ -16,7 +16,10 @@
 .mh-hero::after{content:"";position:absolute;width:280px;height:280px;border-radius:50%;
   right:-110px;top:-140px;pointer-events:none;
   background:radial-gradient(circle,rgba(110,123,242,.55),transparent 65%)}
-.mh-hero-top{position:relative;z-index:1;display:flex;gap:16px;align-items:center}
+.mh-hero-top{position:relative;z-index:1;display:flex;gap:16px;align-items:flex-start}
+.mh-hero-main{flex:1;min-width:0}
+.mh-lastfee{position:relative;z-index:1;margin-top:12px;font-size:13px;
+  color:rgba(255,255,255,.82);line-height:1.5}
 .mh-avatar-ring{flex:none;width:72px;height:72px;border-radius:50%;padding:3px;
   background:conic-gradient(from 210deg,#6e7bf2,#2dd4bf,#f5a623,#a78bfa,#6e7bf2)}
 .mh-avatar{width:100%;height:100%;border-radius:50%;display:grid;place-items:center;
@@ -96,13 +99,19 @@
 .mh-fee-month{display:inline-flex;padding:3px 9px;border-radius:999px;font-size:11.5px;
   font-weight:700;background:rgba(56,189,248,.14);color:#38bdf8;
   border:1px solid rgba(56,189,248,.4);white-space:nowrap}
-.mh-actions{position:sticky;bottom:0;z-index:6;margin-top:18px;padding:12px 0
-  calc(4px + env(safe-area-inset-bottom,0px));
-  background:linear-gradient(180deg,transparent,rgba(10,13,28,.16) 32%)}
+/* Solid sticky action bar (mobile sheet): full-bleed to sheet edges,
+   flush with sheet bottom (sheet padding-bottom is 26px + safe-area),
+   opaque so cards never show through while scrolling. */
+.mh-actions{position:sticky;bottom:calc(-26px - env(safe-area-inset-bottom,0px));z-index:6;
+  margin:16px -20px 0;padding:12px 20px calc(12px + env(safe-area-inset-bottom,0px));
+  background:#161b33;border-top:1px solid var(--mh-line);
+  box-shadow:0 -16px 36px rgba(5,8,24,.45)}
 .mh-actions-in{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.mh-actions-in>*{min-height:50px;border-radius:16px;display:grid;place-items:center;
-  font-size:13.5px;font-weight:800;text-align:center;padding:6px 4px;cursor:pointer;
+.mh-actions-in>*{min-height:52px;border-radius:16px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;white-space:nowrap;
+  font-size:12.5px;font-weight:800;text-align:center;padding:6px 2px;cursor:pointer;
   text-decoration:none;border:1px solid var(--mh-line);background:var(--mh-card);color:inherit}
+.mh-actions-in svg{flex:none}
 .mh-actions-in>.primary{background:linear-gradient(135deg,#6e7bf2,#8b5cf6);color:#fff;
   border-color:transparent;box-shadow:0 12px 28px rgba(110,123,242,.38)}
 .mh-actions-in>*:disabled{opacity:.45;cursor:default}
@@ -112,6 +121,43 @@
   .mh-grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   .mh-grid2>.mh-card{margin-top:14px}
   .mh-hero-name{font-size:28px}
+  .mh-ring svg{width:80px;height:80px}
+}
+/* Mobile sheet (390px): compact hero, 4-equal tabs, equal KPIs, 8pt gaps.
+   Font scale 13/15/20. Desktop above is unchanged. */
+@media(max-width:759px){
+  .mh{padding-bottom:4px}
+  .mh-hero{padding:16px;border-radius:20px}
+  .mh-hero-top{gap:12px}
+  .mh-avatar-ring{width:56px;height:56px}
+  .mh-avatar{font-size:18px}
+  .mh-hero-name{font-size:20px;line-height:1.2;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .mh-hero-sub{font-size:13px;margin-top:2px;line-height:1.4}
+  .mh-hero-sub span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mh-chips{gap:8px;margin-top:8px}
+  .mh-chip{padding:3px 10px;font-size:12px}
+  .mh-ring svg{width:64px;height:64px;display:block}
+  .mh-meta{grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+  .mh-meta>div{padding:8px;border-radius:12px}
+  .mh-meta span{font-size:10.5px;letter-spacing:.04em;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .mh-meta b{font-size:13px;line-height:1.35;margin-top:2px}
+  .mh-lastfee{margin-top:10px;display:-webkit-box;-webkit-line-clamp:2;
+    -webkit-box-orient:vertical;overflow:hidden}
+  .mh-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+    overflow:visible;padding:12px 0 4px}
+  .mh-tab{min-width:0;min-height:40px;padding:0 2px;font-size:13px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mh-kpis{gap:8px;margin-top:12px;grid-auto-rows:1fr}
+  .mh-kpi{padding:12px;border-radius:16px;display:flex;flex-direction:column}
+  .mh-kpi span{font-size:12px}
+  .mh-kpi b{font-size:20px;margin:4px 0 2px}
+  .mh-kpi em{font-size:13px;margin-top:auto}
+  .mh-card{padding:14px;margin-top:12px;border-radius:16px}
+  .mh-card h4{font-size:15px;margin-bottom:10px}
+  .mh-donut{gap:12px}
+  .mh-split{min-width:150px}
 }
 @media(prefers-reduced-motion:reduce){
   .mh-bar{animation:none}.mh-track i{transition:none}
