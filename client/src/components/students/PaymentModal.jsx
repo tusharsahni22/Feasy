@@ -38,6 +38,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
   const [extendMode, setExtendMode] = useState('from_end');
   const [renewUntil, setRenewUntil] = useState('');
   const renew = extendMode !== 'none';
+  const freeExtension = tag === 'extension_without_fee';
   const [renewPlan, setRenewPlan] = useState(student?.plan || 'monthly');
   const [useRestartDate, setUseRestartDate] = useState(student?.status === 'paused');
   const [restartDate, setRestartDate] = useState(toDateInput(new Date()));
@@ -108,16 +109,20 @@ export default function PaymentModal({ student, onClose, onSaved }) {
       toast.error('Custom tag must be 40 characters or less');
       return;
     }
-    if (amount === '' || Number(amount) < 0) {
-      toast.error('Enter a valid amount');
+    if (!freeExtension && (amount === '' || Number(amount) <= 0)) {
+      toast.error('Enter an amount greater than 0');
+      return;
+    }
+    if (freeExtension && !forMonth) {
+      toast.error('Pick the fee month being waived');
       return;
     }
     setSaving(true);
     try {
       await PaymentsAPI.create({
         student: student._id,
-        amount: Number(amount),
-        method,
+        amount: freeExtension ? 0 : Number(amount),
+        method: freeExtension ? '' : method,
         forMonth,
         tag,
         customTag: tag === 'other' ? customTag.trim() || undefined : undefined,
@@ -128,11 +133,13 @@ export default function PaymentModal({ student, onClose, onSaved }) {
         renewUntil: !useRestartDate && extendMode === 'till_date' ? renewUntil : undefined,
         renewPlan: renew ? renewPlan : undefined,
         restartDate: renew && useRestartDate && restartDate ? restartDate : undefined,
-        discountCode: appliedDiscount ? appliedDiscount.code : undefined,
-        discountAmount: appliedDiscount ? appliedDiscount.discountAmount : 0,
-        originalAmount: Number(originalAmount),
+        discountCode: !freeExtension && appliedDiscount ? appliedDiscount.code : undefined,
+        discountAmount: !freeExtension && appliedDiscount ? appliedDiscount.discountAmount : 0,
+        originalAmount: freeExtension ? 0 : Number(originalAmount),
       });
-      toast.success(renew ? 'Payment recorded & subscription renewed' : 'Payment recorded');
+      toast.success(freeExtension
+        ? 'Extension without fee recorded — ₹0, dues waived for that fee month'
+        : renew ? 'Payment recorded & subscription renewed' : 'Payment recorded');
       onSaved?.();
       onClose?.();
     } catch (e) {
@@ -152,7 +159,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
             Cancel
           </Button>
           <Button variant="primary" icon={IndianRupee} onClick={submit} disabled={saving}>
-            {saving ? 'Saving…' : `Save payment (${money(amount)})`}
+            {saving ? 'Saving…' : freeExtension ? 'Save extension without fee (₹0)' : `Save payment (${money(amount)})`}
           </Button>
         </>
       }
@@ -162,7 +169,8 @@ export default function PaymentModal({ student, onClose, onSaved }) {
           <input
             type="number"
             className="input"
-            value={originalAmount}
+            value={freeExtension ? 0 : originalAmount}
+            disabled={freeExtension}
             min={0}
             onChange={(e) => {
               setOriginalAmount(e.target.value);
@@ -179,7 +187,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
               style={{ textTransform: 'uppercase' }}
               placeholder="e.g. FESTIVE20"
               value={discountCode}
-              disabled={Boolean(appliedDiscount)}
+              disabled={freeExtension || Boolean(appliedDiscount)}
               onChange={(e) => setDiscountCode(e.target.value.toUpperCase())}
             />
             {appliedDiscount ? (
@@ -209,13 +217,16 @@ export default function PaymentModal({ student, onClose, onSaved }) {
             type="number"
             className="input"
             style={{ fontWeight: 'bold', color: 'var(--saffron)' }}
-            value={amount}
+            value={freeExtension ? 0 : amount}
+            disabled={freeExtension}
             min={0}
             onChange={(e) => setAmount(e.target.value)}
           />
         </Field>
-        <Field label="Method">
-          <select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>
+        <Field label="Method" hint={freeExtension ? 'No payment method — no money collected' : undefined}>
+          <select className="select" value={freeExtension ? '' : method} disabled={freeExtension}
+            onChange={(e) => setMethod(e.target.value)}>
+            {freeExtension && <option value="">None</option>}
             {PAYMENT_METHODS.map((m) => (
               <option key={m.value} value={m.value}>
                 {m.label}
@@ -255,11 +266,26 @@ export default function PaymentModal({ student, onClose, onSaved }) {
             <button key={t.value} type="button" aria-pressed={tag === t.value}
               className={`btn btn-sm ${tag === t.value ? 'btn-primary' : 'btn-subtle'}`}
               style={tag === t.value ? undefined : { borderColor: `${t.color}66`, color: t.color }}
-              onClick={() => setTag(t.value)}>
+              onClick={() => {
+                setTag(t.value);
+                if (t.value === 'extension_without_fee') {
+                  setAmount(0); setOriginalAmount(0);
+                  setAppliedDiscount(null); setDiscountCode('');
+                } else if (tag === 'extension_without_fee' && Number(amount) === 0) {
+                  setAmount(student?.monthlyFee ?? 0);
+                  setOriginalAmount(student?.monthlyFee ?? 0);
+                }
+              }}>
               {t.label}
             </button>
           ))}
         </div>
+        {freeExtension && (
+          <div style={{ marginTop: 10, fontSize: 13, color: 'var(--muted)' }}>
+            Amount is ₹0. The fee month selected above is waived in full, so this
+            member will not appear in dues pending for that cycle.
+          </div>
+        )}
         {tag === 'other' && (
           <input className="input" style={{ marginTop: 10 }} maxLength={40}
             placeholder="Custom tag (e.g. PT session, Locker fee)"

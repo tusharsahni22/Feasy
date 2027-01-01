@@ -1858,7 +1858,7 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
             <span className="grow">
               <b style={{ fontSize: 15 }}>{money(showAmounts, p.amount)} {p.note && <span className="muted small" style={{ fontWeight: 500 }}>· {p.note}</span>}</b>
               <span className="small muted" style={{ display: 'block', marginTop: 2 }}>
-                {fmtDate(p.paidAt)} · {planLabel(p.method)}{p.forMonthLabel ? ` · fee for ${p.forMonthLabel}` : p.forMonth ? ` · fee for ${p.forMonth}` : ''}
+                {fmtDate(p.paidAt)}{p.method ? ` · ${planLabel(p.method)}` : ' · no fee charged'}{p.forMonthLabel ? ` · fee for ${p.forMonthLabel}` : p.forMonth ? ` · fee for ${p.forMonth}` : ''}
               </span>
               <span className="pill sky" style={{ marginTop: 7 }}>{p.tag === 'other' && p.customTag ? p.customTag : ({ on_time: 'On time', late_fee: 'Late fee', extension: 'Extension', extension_without_fee: 'Extension without fee', admission: 'Admission', other: 'Other' }[p.tag] || 'Untagged')}</span>
               {p.discountAmount > 0 && <span className="pill green" style={{ marginTop: 7, marginLeft: 6 }}>{money(showAmounts, p.discountAmount)} discount applied</span>}
@@ -1874,7 +1874,9 @@ function PaymentsTab({ member, summary, payments, setSheet, showAmounts, toggleA
                     Amount: <b>{money(showAmounts, p.amount)}</b>
                     {p.discountAmount > 0 ? <> · Discount {money(showAmounts, p.discountAmount)}</> : null}
                     {!showAmounts ? <><br />Amounts are hidden — close this, tap the eye to show them, then open the receipt again.</> : null}<br />
-                    Paid: {fmtDate(p.paidAt)} · {planLabel(p.method)}
+                    {p.tag === 'extension_without_fee' && !(p.amount > 0)
+                      ? <>Granted: {fmtDate(p.paidAt)} · Extension without fee</>
+                      : <>Paid: {fmtDate(p.paidAt)} · {planLabel(p.method)}</>}
                     {p.forMonth ? <><br />Fee for: {p.forMonthLabel || p.forMonth}</> : null}
                     <br />Tag: {p.tag === 'other' && p.customTag ? p.customTag : ({ on_time: 'On time', late_fee: 'Late fee', extension: 'Extension', extension_without_fee: 'Extension without fee', admission: 'Admission', other: 'Other' }[p.tag] || 'Untagged')}
                     {p.note ? <><br />Note: {p.note}</> : null}

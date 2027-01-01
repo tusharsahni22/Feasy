@@ -278,13 +278,18 @@ export const getDues = asyncHandler(async (req, res) => {
         nextDueLabel: d.nextDueLabel,
         periodFee: d.periodFee,
         expired: d.expired,
+        extendedWithoutFee: Boolean(d.extendedWithoutFee),
+        duesDueSoon: Boolean(d.dueSoon),
+        extendedWithoutFee: Boolean(d.extendedWithoutFee),
+        duesDueSoon: Boolean(d.dueSoon),
       };
     });
   const dues = all.filter((s) => s.amountDue > 0)
     .sort((a, b) => b.amountDue - a.amountDue);
   // Due soon = current cycle paid, next cycle falls due within 7 days.
   // Surfaced for collection, but NOT counted in totalDue (not yet due).
-  const dueSoon = all.filter((s) => s.amountDue === 0 && s.duesStatus === 'due_soon')
+  const dueSoon = all.filter((s) => s.amountDue === 0
+    && (s.duesStatus === 'due_soon' || s.duesDueSoon))
     .sort((a, b) => String(a.nextDue?.date || '').localeCompare(String(b.nextDue?.date || '')));
   res.json({
     dues: dues.slice(0, limit),

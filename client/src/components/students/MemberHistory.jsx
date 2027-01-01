@@ -207,9 +207,11 @@ export default function MemberHistory({
               <span className={`mh-chip ${statusTone}`}><span className="dot" />{status}</span>
               {dues.amountDue > 0
                 ? <span className="mh-chip warn">{money(dues.amountDue)} due</span>
-                : dues.status === 'due_soon'
-                  ? <span className="mh-chip warn">Due soon</span>
-                  : null}
+                : dues.status === 'extended_without_fee'
+                  ? <span className="mh-chip">Extended without fee</span>
+                  : (dues.status === 'due_soon' || dues.dueSoon)
+                    ? <span className="mh-chip warn">Due soon</span>
+                    : null}
             </div>
           </div>
           <div className="mh-ring">
@@ -325,7 +327,9 @@ export default function MemberHistory({
             <Timeline empty="No payments recorded yet."
               rows={payments.timeline.map((p) => ({
                 key: p._id,
-                title: `${money(p.amount)} · ${cap(p.method)}${p.renewed ? ' · renewed' : ''}`,
+                title: p.tag === 'extension_without_fee' && !(p.amount > 0)
+                  ? `Extension without fee · ${money(0)}${p.renewed ? ' · extended' : ''}`
+                  : `${money(p.amount)} · ${cap(p.method)}${p.renewed ? ' · renewed' : ''}`,
                 right: formatDate(p.paidAt),
                 sub: [p.discountAmount > 0 ? `Discount ${money(p.discountAmount)}` : '', p.note || '']
                   .filter(Boolean).join(' · '),

@@ -148,11 +148,25 @@ export const createPayment = asyncHandler(async (req, res) => {
   }
 
   if (!studentId || typeof studentId !== 'string') throw new ApiError(400, 'Student is required');
-  const amount = requireFiniteNumber(body.amount, 'Amount', { min: 0, max: 10000000 });
-  if (amount <= 0) throw new ApiError(400, 'Amount must be greater than 0');
-  if (method !== undefined && !METHODS.includes(method)) {
+  // Fee tag first: extension_without_fee is a ₹0 waiver, not a payment —
+  // amount is forced to 0 and no payment method is needed.
+  const tag = normalizePaymentTag(rawTag);
+  if (tag === null) {
+    throw new ApiError(400, `tag must be one of: ${PAYMENT_TAGS.join(', ')}`);
+  }
+  const isFreeExtension = tag === 'extension_without_fee';
+  const amount = isFreeExtension
+    ? 0
+    : requireFiniteNumber(body.amount, 'Amount', { min: 0, max: 10000000 });
+  if (!isFreeExtension && amount <= 0) throw new ApiError(400, 'Amount must be greater than 0');
+  const rawMethod = typeof method === 'string' ? method.trim().toLowerCase() : method;
+  if (rawMethod !== undefined && rawMethod !== '' && rawMethod !== 'none'
+    && !METHODS.includes(rawMethod)) {
     throw new ApiError(400, `method must be one of: ${METHODS.join(', ')}`);
   }
+  const paymentMethod = isFreeExtension
+    ? ''
+    : (METHODS.includes(rawMethod) ? rawMethod : 'cash');
   if (note !== undefined && (typeof note !== 'string' || note.length > 500)) {
     throw new ApiError(400, 'note must be text of 500 characters or less');
   }
@@ -168,12 +182,12 @@ export const createPayment = asyncHandler(async (req, res) => {
   if (forMonth !== undefined && forMonth !== '' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(forMonth))) {
     throw new ApiError(400, 'forMonth must be YYYY-MM');
   }
-  // Fee tag: enum only (labels like "Late fee" are normalised); a custom
-  // tag is short free text and only meaningful with tag 'other'.
-  const tag = normalizePaymentTag(rawTag);
-  if (tag === null) {
-    throw new ApiError(400, `tag must be one of: ${PAYMENT_TAGS.join(', ')}`);
+  // The waived cycle is identified by its fee month — required, so the
+  // dues engine knows exactly which cycle is covered without fee.
+  if (isFreeExtension && !forMonth) {
+    throw new ApiError(400, 'Fee for month is required for extension without fee');
   }
+  // A custom tag is short free text, only meaningful with tag 'other'.
   let customTag = '';
   if (rawCustomTag !== undefined && rawCustomTag !== null && rawCustomTag !== '') {
     if (typeof rawCustomTag !== 'string' || rawCustomTag.trim().length > 40) {
@@ -215,7 +229,12 @@ export const createPayment = asyncHandler(async (req, res) => {
   // --- Discount: verify + price server-side (never trust client math) ---
   let discount = null;
   let discountAmount = 0;
-  let originalAmount = optionalFiniteNumber(body.originalAmount, 'originalAmount', amount, { min: 0, max: 10000000 });
+  let originalAmount = isFreeExtension
+    ? 0
+    : optionalFiniteNumber(body.originalAmount, 'originalAmount', amount, { min: 0, max: 10000000 });
+  if (discountCode && isFreeExtension) {
+    throw new ApiError(400, 'Discount code cannot be used with extension without fee');
+  }
   if (discountCode) {
     if (typeof discountCode !== 'string') throw new ApiError(400, 'Invalid discount code');
     discount = await DiscountCode.findOne({
@@ -264,6 +283,11 @@ export const createPayment = asyncHandler(async (req, res) => {
   }
   let shouldRenew = Boolean(renew);
   let autoRenewed = false;
+  if (isFreeExtension && !extendMode && renew === undefined) {
+    // A free extension extends by definition (from end date) unless the
+    // caller explicitly chose an extend mode / renew:false.
+    extendMode = 'from_end';
+  }
   if (extendMode) {
     // Explicit user choice in Record fee: honour it as-is.
     shouldRenew = extendMode !== 'none';
@@ -311,7 +335,7 @@ export const createPayment = asyncHandler(async (req, res) => {
       tenantId: req.tenantId,
       student: student._id,
       amount,
-      method: method || 'cash',
+      method: paymentMethod,
       forMonth: forMonth || monthKey(when),
       tag,
       customTag,
@@ -374,7 +398,9 @@ export const createPayment = asyncHandler(async (req, res) => {
     action: 'payment.create',
     entityType: 'Payment',
     entityId: payment._id,
-    description: `Recorded payment of ₹${amount} (${payment.method}) for member ${student.name}${shouldRenew ? ' (Renewed)' : ''}`,
+    description: isFreeExtension
+      ? `Extension without fee (₹0) for member ${student.name}, fee month ${payment.forMonth}${shouldRenew ? ' (Extended)' : ''}`
+      : `Recorded payment of ₹${amount} (${payment.method}) for member ${student.name}${shouldRenew ? ' (Renewed)' : ''}`,
     changes: {
       amount, method: payment.method, renewed: shouldRenew, autoRenewed,
       forMonth: payment.forMonth, tag: payment.tag, customTag: payment.customTag,

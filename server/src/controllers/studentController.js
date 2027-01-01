@@ -259,7 +259,8 @@ export const getStudentHistory = asyncHandler(async (req, res) => {
   const totalPaid = payments.reduce((sum, pay) => sum + (Number(pay.amount) || 0), 0);
   const methodMap = new Map();
   for (const pay of payments) {
-    const m = String(pay.method || 'other').toLowerCase();
+    if (!pay.method) continue; // extension without fee: no money moved
+    const m = String(pay.method).toLowerCase();
     const row = methodMap.get(m) || { method: m, total: 0, count: 0 };
     row.total += Number(pay.amount) || 0;
     row.count += 1;
@@ -333,7 +334,9 @@ export const getStudentHistory = asyncHandler(async (req, res) => {
         date: pay.paidAt || pay.createdAt,
         label: 'Renewed / extended',
         detail: [
-          `₹${Number(pay.amount) || 0} via ${String(pay.method || '').toUpperCase()}`,
+          pay.tag === 'extension_without_fee' && !(Number(pay.amount) > 0)
+            ? 'Extension without fee ₹0'
+            : `₹${Number(pay.amount) || 0} via ${String(pay.method || '').toUpperCase()}`,
           pay.forMonth ? `fee for ${pay.forMonth}` : '',
           pay.tag === 'other' && pay.customTag ? pay.customTag : (TAG_LABELS[pay.tag] || ''),
         ].filter(Boolean).join(' · '),
