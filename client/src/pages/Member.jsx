@@ -457,7 +457,7 @@ function useMemberTheme() {
   }, [theme]);
   return [theme, setTheme];
 }
-const memberShellBg = (theme) => (theme === 'light' ? '#eef0f4' : '#07080a');
+const memberShellBg = (theme) => (theme === 'light' ? '#eef0f4' : '#0a0d1c');
 
 function useMemberViewportLock() {
   useEffect(() => {
@@ -1100,7 +1100,7 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
         <div className="dates">
           <div><p className="lab">Started</p><p className="val">{fmtDate(member.subscriptionStart)}</p></div>
           <div><p className="lab">Expires</p><p className="val">{fmtDate(member.subscriptionEnd)}</p></div>
-          <div><p className="lab">Shift</p><p className="val">{member.shiftTiming || '—'}</p></div>
+          <div className="shift-cell"><p className="lab">Shift</p><p className="val">{(member.shiftTiming || '—').replace(/\s*\(.*\)\s*$/, '') || '—'}{/\(([^)]+)\)/.test(member.shiftTiming || '') && <span className="shift-time">{(member.shiftTiming.match(/\(([^)]+)\)/) || [])[1]}</span>}</p></div>
         </div>
         {usedPct !== null && (
           <div className="days">
@@ -1110,7 +1110,7 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
         )}
       </div>
 
-      <div className="stat-grid">
+      <div className="stat-grid stat-pair">
         <button type="button" className="stat-card" onClick={() => go(canScan ? 'scan' : 'attendance')}>
           <span className="lab" style={{ color: 'var(--sky)' }}><Ic name="clock" />TODAY</span>
           <span className="big" style={{ display: 'block' }}>{today ? (today.checkOut ? 'Checked out' : todayStale ? 'No check-out' : 'Checked in') : 'Not in yet'}</span>
@@ -1123,14 +1123,20 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
           <span className="big" style={{ display: 'block' }}>{dayCount(streak)}</span>
           <span className="sub" style={{ display: 'block' }}>{visits} visits in {monthName}</span>
         </button>
-        <div className="stat-card">
-          <span className="lab due-lab" style={{ color: summary.amountDue > 0 ? 'var(--coral)' : 'var(--emerald)' }}><Ic name={summary.amountDue > 0 ? 'rupee' : 'check'} />AMOUNT DUE<EyeToggle show={showAmounts} onToggle={toggleAmounts} style={{ marginLeft: 'auto' }} /></span>
-          <button type="button" className="stat-card-link" onClick={() => go('payments')} aria-label="Open payments">
-            <span className="big" style={{ display: 'block' }}>{summary.amountDue == null ? '—' : money(showAmounts, summary.amountDue)}</span>
-            <span className="sub" style={{ display: 'block' }}>{summary.amountDue == null ? 'Could not load — reopen the app' : summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
-          </button>
+      </div>
+      <div className="stat-card due-card">
+        <button type="button" className="due-main" onClick={() => go('payments')} aria-label="Open payments">
+          <span className="lab due-lab" style={{ color: summary.amountDue > 0 ? 'var(--coral)' : 'var(--emerald)' }}><Ic name={summary.amountDue > 0 ? 'rupee' : 'check'} />AMOUNT DUE</span>
+          <span className="big">{summary.amountDue == null ? '—' : money(showAmounts, summary.amountDue)}</span>
+          <span className="sub">{summary.amountDue == null ? 'Could not load — reopen the app' : summary.amountDue > 0 ? 'Monthly fee · pay at reception' : 'All clear — nothing pending'}</span>
+        </button>
+        <div className="due-side">
+          <EyeToggle show={showAmounts} onToggle={toggleAmounts} />
+          <span className="due-hint">{showAmounts ? 'Tap eye to hide' : 'Tap eye to show'}</span>
         </div>
-        {canDiet && (
+      </div>
+      {canDiet && (
+      <div className="stat-grid stat-single">
         <button type="button" className="stat-card" onClick={() => go('diet')}>
           <span className="lab" style={{ color: 'var(--emerald)' }}><Ic name="food" />DIET PLAN</span>
           <span className="big" style={{ display: 'block' }}>
@@ -1138,15 +1144,15 @@ function HomeTab({ member, summary, attendance, notices, unreadNotices = [], go,
           </span>
           <span className="sub" style={{ display: 'block' }}>{diet?.title || 'Ask your trainer for a plan'}</span>
         </button>
-        )}
       </div>
+      )}
 
       <div className="section-head"><h3>Quick actions</h3></div>
       <div className="quick-grid" style={{ gridTemplateColumns: `repeat(${1 + (canScan ? 1 : 0) + (canDiet ? 1 : 0) + (canNotices ? 1 : 0)}, 1fr)` }}>
-        {canScan && <button type="button" className="quick" onClick={() => go('scan')} aria-label="Scan gym QR to check in"><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span>Scan QR</button>}
-        {canDiet && <button type="button" className="quick" onClick={() => go('diet')} aria-label="Diet plan"><span className="tile" style={{ color: 'var(--emerald)' }}><Ic name="food" /></span>Diet</button>}
-        <button type="button" className="quick" onClick={() => go('profile')} aria-label="My ID card"><span className="tile" style={{ color: 'var(--sky)' }}><Ic name="qr" /></span>ID card</button>
-        {canNotices && <button type="button" className="quick" onClick={() => go('notices')}><span className="tile" style={{ color: 'var(--violet)' }}><Ic name="chat" /></span>Contact</button>}
+        {canScan && <button type="button" className="quick" onClick={() => go('scan')} aria-label="Scan gym QR to check in"><span className="tile" style={{ color: 'var(--saffron)' }}><Ic name="scan" /></span><span className="quick-lab">Scan QR</span></button>}
+        {canDiet && <button type="button" className="quick" onClick={() => go('diet')} aria-label="Diet plan"><span className="tile" style={{ color: 'var(--emerald)' }}><Ic name="food" /></span><span className="quick-lab">Diet</span></button>}
+        <button type="button" className="quick" onClick={() => go('profile')} aria-label="My ID card"><span className="tile" style={{ color: 'var(--sky)' }}><Ic name="qr" /></span><span className="quick-lab">ID card</span></button>
+        {canNotices && <button type="button" className="quick" onClick={() => go('notices')}><span className="tile" style={{ color: 'var(--violet)' }}><Ic name="chat" /></span><span className="quick-lab">Contact</span></button>}
       </div>
 
       <div className="section-head"><h3>For you</h3>{canNotices && <button type="button" onClick={() => go('notices')}>See all</button>}</div>
@@ -2020,9 +2026,9 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
       <div className="digital-id">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <p className="tiny" style={{ color: 'var(--faint)', fontWeight: 700, letterSpacing: '.12em' }}>{(member.workspace?.name || '').toUpperCase()}</p>
-            <p style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, marginTop: 6 }}>{member.name}</p>
-            <p className="small muted" style={{ marginTop: 3, letterSpacing: '.06em' }}>{member.memberId}{member.shiftTiming ? ` · ${member.shiftTiming}` : ''}</p>
+            <p className="tiny id-gym">{(member.workspace?.name || '').toUpperCase()}</p>
+            <p className="id-name">{member.name}</p>
+            <p className="small id-mid">{member.memberId}</p>
             <span className={`pill ${st.pill}`} style={{ marginTop: 13 }}>
               {member.expired ? 'Expired member' : member.status === 'active' ? 'Valid member' : `${planLabel(member.status)} member`}
             </span>
@@ -2034,7 +2040,7 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
           </div>
         </div>
         <div className="barcode-real">
-          <Barcode value={member.memberId} height={64} />
+          <Barcode value={member.memberId} height={44} />
           <p className="barcode-id">{member.memberId}</p>
         </div>
       </div>
