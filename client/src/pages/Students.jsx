@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Search, UserPlus, Eye, Pencil, Trash2, Users } from 'lucide-react';
 import { useApi } from '../hooks/useApi.js';
@@ -19,7 +19,8 @@ export default function Students() {
   const { money, labels } = useSettings();
   const navigate = useNavigate();
 
-  const [q, setQ] = useState('');
+  const [searchParams] = useSearchParams();
+  const [q, setQ] = useState(() => searchParams.get('q') || '');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [classPlan, setClassPlan] = useState('');
   const [status, setStatus] = useState('');
@@ -27,6 +28,7 @@ export default function Students() {
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
+  useEffect(() => { const v = searchParams.get('q') || ''; setQ((prev) => (prev === v ? prev : v)); }, [searchParams]);
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q.trim()), 300);
     return () => clearTimeout(t);

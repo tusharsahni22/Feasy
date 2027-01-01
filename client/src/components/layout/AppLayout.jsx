@@ -14,7 +14,7 @@ export default function AppLayout() {
 
   return (
     <div className="shell">
-      <Sidebar open={open} />
+      <Sidebar open={open} onClose={() => setOpen(false)} />
       <div className={`scrim ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
       <div className="main">
         <Topbar onMenu={() => setOpen((v) => !v)} />

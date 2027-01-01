@@ -2,7 +2,7 @@ import { daysLabel, daysTone } from '../../lib/format.js';
 
 /**
  * Signature "subscription runway" — a depleting bar that shrinks as the
- * remaining days count down, turns saffron in the final week, and switches
+ * remaining days count down, turns amber in the final week, and switches
  * to a hazard stripe once expired.
  *
  * @param days        remaining days (negative = expired, null = no data)
@@ -12,12 +12,12 @@ export default function SubscriptionBar({ days, windowDays = 30, showLabel = tru
   const expired = days != null && days < 0;
   const pct = expired ? 100 : Math.max(5, Math.min(100, ((days ?? 0) / windowDays) * 100));
   const hue = expired
-    ? 'var(--coral)'
+    ? '#fb7185'
     : days == null
-      ? 'var(--emerald)'
+      ? '#34d399'
       : days <= 7
-        ? 'var(--saffron)'
-        : 'var(--emerald)';
+        ? '#fbbf24'
+        : '#34d399';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 96 }}>

@@ -112,7 +112,7 @@ export default function Dashboard() {
               </>
             }
             icon={Wallet}
-            tone="saffron"
+            tone="amber"
           />
         </div>
         <div className="rise rise-2">
@@ -160,7 +160,7 @@ export default function Dashboard() {
       <div style={{ marginBottom: 18 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <div style={{ fontWeight: 700, fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <UserCheck size={18} color="var(--emerald)" /> Attendance &amp; Footfall Analytics
+            <UserCheck size={18} color="#34d399" /> Attendance &amp; Footfall Analytics
           </div>
           <Link to="/attendance" className="link" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
             Open Attendance Station <ArrowRight size={14} />
@@ -191,7 +191,7 @@ export default function Dashboard() {
             value={summary.attendance?.monthly || 0}
             foot="Month-to-date footfall"
             icon={UserCheck}
-            tone="saffron"
+            tone="amber"
           />
           <StatCard
             label="Attendance Rate"

@@ -210,7 +210,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
             )}
           </div>
           {appliedDiscount && (
-            <div style={{ fontSize: 12, color: 'var(--emerald)', marginTop: 4 }}>
+            <div style={{ fontSize: 12, color: '#34d399', marginTop: 4 }}>
               ✓ Code {appliedDiscount.code} applied (-{money(appliedDiscount.discountAmount)})
             </div>
           )}
@@ -220,7 +220,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
           <input
             type="number"
             className="input"
-            style={{ fontWeight: 'bold', color: 'var(--saffron)' }}
+            style={{ fontWeight: 'bold', color: '#6d7cff' }}
             value={freeExtension ? 0 : amount}
             disabled={freeExtension}
             min={0}
@@ -359,7 +359,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
                 type="checkbox"
                 checked={useRestartDate}
                 onChange={(e) => setUseRestartDate(e.target.checked)}
-                style={{ accentColor: 'var(--saffron)' }}
+                style={{ accentColor: '#6d7cff' }}
               />
               Renew from a new restart date (e.g. after a month leave / break)
             </span>
@@ -377,7 +377,7 @@ export default function PaymentModal({ student, onClose, onSaved }) {
           )}
 
           {previewEndDate && (
-            <div style={{ marginTop: 12, fontSize: 13, color: 'var(--emerald)', background: 'var(--emerald-soft)', padding: '8px 12px', borderRadius: 'var(--radius-sm)' }}>
+            <div style={{ marginTop: 12, fontSize: 13, color: '#34d399', background: 'rgba(52,211,153,0.13)', padding: '8px 12px', borderRadius: 'var(--radius-sm)' }}>
               Current expiry <strong>{formatDate(student?.subscriptionEnd)}</strong>
               {' → '}New expiry <strong>{formatDate(previewEndDate)}</strong>
             </div>

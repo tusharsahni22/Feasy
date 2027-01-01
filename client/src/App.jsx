@@ -20,6 +20,9 @@ const Attendance = lazy(() => import('./pages/Attendance.jsx'));
 const Discounts = lazy(() => import('./pages/Discounts.jsx'));
 const DietPlans = lazy(() => import('./pages/DietPlans.jsx'));
 const MyPlan = lazy(() => import('./pages/MyPlan.jsx'));
+const Enquiries = lazy(() => import('./pages/Enquiries.jsx'));
+const Notices = lazy(() => import('./pages/Notices.jsx'));
+const Reports = lazy(() => import('./pages/Reports.jsx'));
 const StudentSelfCheckIn = lazy(() => import('./pages/StudentSelfCheckIn.jsx'));
 import NotFound from './pages/NotFound.jsx';
 import Landing from './pages/Landing.jsx';
@@ -32,6 +35,43 @@ import { Loading } from './components/ui/Loader.jsx';
 import { FeatureRoute } from './components/layout/FeatureGate.jsx';
 
 const RETURN_KEY = 'feasy_staff_return_to';
+export const ADMIN_THEME_KEY = 'feasy-admin-theme';
+export const ADMIN_THEME_EVENT = 'feasy-admin-theme-change';
+
+/** Admin appearance: html[data-admin-theme] from localStorage
+ *  ('feasy-admin-theme', default Linear Dark). The only place the user
+ *  changes it is Settings → Appearance; this keeps the attribute in
+ *  sync on load, across tabs (storage) and within the tab (event). */
+export function applyAdminTheme(theme) {
+  const value = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.adminTheme = value;
+  return value;
+}
+
+export function storedAdminTheme() {
+  try {
+    return localStorage.getItem(ADMIN_THEME_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function useAdminTheme() {
+  useEffect(() => {
+    if (!isAdminHost) return undefined;
+    applyAdminTheme(storedAdminTheme());
+    const onStorage = (e) => {
+      if (e.key === ADMIN_THEME_KEY) applyAdminTheme(e.newValue);
+    };
+    const onChange = (e) => applyAdminTheme(e.detail || storedAdminTheme());
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(ADMIN_THEME_EVENT, onChange);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(ADMIN_THEME_EVENT, onChange);
+    };
+  }, []);
+}
 
 function ExternalRedirect({ to }) {
   const location = useLocation();
@@ -60,7 +100,7 @@ function DesktopDashboard() {
   const [open, setOpen] = useState(false);
   return (
     <div className="shell">
-      <Sidebar open={open} />
+      <Sidebar open={open} onClose={() => setOpen(false)} />
       <div className={`scrim ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
       <div className="main">
         <Topbar onMenu={() => setOpen((v) => !v)} />
@@ -107,6 +147,7 @@ function StaffIndex() {
 
 export default function App() {
   const { isAuthenticated, loading } = useAuth();
+  useAdminTheme();
   useEffect(() => {
     if (isSuperHost) document.title = 'Feasy Super Admin';
     else if (isAdminHost) document.title = 'Feasy Admin';
@@ -127,6 +168,9 @@ export default function App() {
       <Route path="/students/:id" element={<StudentDetail />} />
       <Route path="/students/:id/edit" element={<StudentForm />} />
       <Route path="/attendance" element={<Attendance />} />
+      <Route path="/enquiries" element={<FeatureRoute feature="enquiries"><Enquiries /></FeatureRoute>} />
+      <Route path="/notices" element={<FeatureRoute feature="notices"><Notices /></FeatureRoute>} />
+      <Route path="/reports" element={<FeatureRoute feature="reports"><Reports /></FeatureRoute>} />
       <Route path="/diet-plans" element={<FeatureRoute feature="diet"><DietPlans /></FeatureRoute>} />
       <Route path="/discounts" element={<FeatureRoute feature="discounts"><Discounts /></FeatureRoute>} />
       <Route path="/fees" element={<FeesPlans />} />
@@ -197,7 +241,8 @@ export default function App() {
       <Route path="/checkin/:slug" element={<StudentSelfCheckIn />} />
       <Route path="/super-admin" element={<SuperAdmin />} />
       {/* Staff/dashboard paths live on the admin host (keep deep link) */}
-      {['/students', '/students/*', '/attendance', '/diet-plans', '/discounts',
+      {['/students', '/students/*', '/attendance', '/enquiries', '/notices', '/reports',
+        '/diet-plans', '/discounts',
         '/fees', '/payments', '/reminders', '/team', '/audit-logs', '/settings', '/my-plan',
         '/workspaces', '/dashboard'].map((path) => (
         <Route

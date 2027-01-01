@@ -81,7 +81,7 @@ function ChannelRow({ icon: Icon, label, configured, detail }) {
 }
 
 export default function Settings() {
-  const { settings, refresh, labels } = useSettings();
+  const { settings, refresh } = useSettings();
   const { user, tenant, logout } = useAuth();
   const [form, setForm] = useState({
     instituteName: '',
@@ -92,6 +92,34 @@ export default function Settings() {
     reminderTemplate: '',
   });
   const [saving, setSaving] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('feasy-admin-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  // Stay in sync if the theme changes in another tab.
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === 'feasy-admin-theme') {
+        setTheme(e.newValue === 'light' ? 'light' : 'dark');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  function applyTheme(next) {
+    const value = next === 'light' ? 'light' : 'dark';
+    setTheme(value);
+    document.documentElement.dataset.adminTheme = value;
+    try {
+      localStorage.setItem('feasy-admin-theme', value);
+    } catch { /* private mode: theme still applies for this session */ }
+    window.dispatchEvent(new CustomEvent('feasy-admin-theme-change', { detail: value }));
+  }
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletingWorkspace, setDeletingWorkspace] = useState(false);
 
@@ -152,6 +180,37 @@ export default function Settings() {
 
       <div className="grid dash-cols">
         <div className="stack">
+
+          {/* Appearance — the only place the admin theme changes */}
+          <Card
+            title="Appearance"
+            subtitle="Theme lives here in Settings, same as mobile — no header toggle"
+          >
+            <div className="theme-segmented" role="group" aria-label="Admin theme">
+              <button
+                type="button"
+                className={theme === 'dark' ? 'active' : ''}
+                aria-pressed={theme === 'dark'}
+                onClick={() => applyTheme('dark')}
+              >
+                Linear Dark
+              </button>
+              <button
+                type="button"
+                className={theme === 'light' ? 'active' : ''}
+                aria-pressed={theme === 'light'}
+                onClick={() => applyTheme('light')}
+              >
+                Apple Light
+              </button>
+            </div>
+            <p style={{ margin: '14px 0 0', color: 'var(--text-dim)', fontSize: 13.5 }}>
+              {theme === 'dark'
+                ? 'Deep navy glass with ambient glow · matches mobile v2.'
+                : 'Clean light glass with soft shadows.'}
+              {' '}The whole web admin switches instantly — sidebar, cards, modals and forms included.
+            </p>
+          </Card>
 
           {/* Organization & Details */}
           <Card title="Organization Branding">
@@ -342,7 +401,7 @@ export default function Settings() {
             <Card
               title="Danger Zone"
               subtitle="Irreversible workspace actions"
-              style={{ marginTop: 24, borderColor: 'rgba(255, 107, 107, 0.3)' }}
+              style={{ marginTop: 24, borderColor: 'color-mix(in srgb, var(--coral) 35%, transparent)' }}
             >
               <div className="stack" style={{ gap: 12 }}>
                 <div style={{ fontSize: 13.5, color: 'var(--text-dim)' }}>

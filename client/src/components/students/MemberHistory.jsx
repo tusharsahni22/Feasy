@@ -12,7 +12,7 @@ import './MemberHistory.css';
    fee-month + tag pills, sticky solid action bar. Honest empty
    states; untagged legacy payments say "Untagged". */
 
-const COLORS = ['#6e7bf2', '#2dd4bf', '#f5a623', '#a78bfa', '#fb7185', '#38bdf8'];
+const COLORS = ['#6d7cff', '#2dd4bf', '#fbbf24', '#a855f7', '#fb7185', '#38bdf8'];
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '—');
 const fmtMins = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? `${m % 60}m` : ''}`.trim() : `${m}m`);
 const memberIdOf = (s) => s?.barcode || (s?._id ? `#${String(s._id).slice(-6).toUpperCase()}` : '—');
@@ -111,8 +111,8 @@ function CalendarHeat({ days }) {
       </div>
       <div className="mh-legend" aria-label={`${monthName} attendance legend`}>
         <span><span className="dot" style={{ background: '#2dd4bf' }} />Visited</span>
-        <span><span className="dot" style={{ background: 'rgba(124,108,255,.7)' }} />Today</span>
-        <span><span className="dot" style={{ background: 'rgba(148,163,255,.35)' }} />No visit</span>
+        <span><span className="dot" style={{ background: 'rgba(109,124,255,.7)' }} />Today</span>
+        <span><span className="dot" style={{ background: 'rgba(109,124,255,.35)' }} />No visit</span>
       </div>
     </div>
   );
@@ -188,17 +188,17 @@ export default function MemberHistory({
     </div>
   );
   const kpis = [
-    ['Total paid', money(payments.totalPaid), `${payments.count} payment${payments.count === 1 ? '' : 's'}`, '#7c6cff'],
+    ['Total paid', money(payments.totalPaid), `${payments.count} payment${payments.count === 1 ? '' : 's'}`, '#6d7cff'],
     ['Total visits', attendance.totalVisits,
       attendance.lastVisit ? `Last ${formatDate(attendance.lastVisit.checkIn || attendance.lastVisit.date)}` : 'No visits yet', '#2dd4bf'],
-    ['Current streak', `${attendance.streak} day${attendance.streak === 1 ? '' : 's'}`, 'Consecutive visit days', '#f5b544'],
+    ['Current streak', `${attendance.streak} day${attendance.streak === 1 ? '' : 's'}`, 'Consecutive visit days', '#fbbf24'],
     ['Avg workout', attendance.avgDurationMinutes ? fmtMins(attendance.avgDurationMinutes) : '—', 'Per visit', '#38bdf8'],
   ];
   const lastFee = dues.lastFee || null;
   const recentActivity = [
     ...(payments.timeline[0] ? [{
       key: `pay-${payments.timeline[0]._id}`,
-      color: payments.timeline[0].tag === 'late_fee' ? '#f5b544' : '#2dd4bf',
+      color: payments.timeline[0].tag === 'late_fee' ? '#fbbf24' : '#2dd4bf',
       title: payments.timeline[0].tag === 'extension_without_fee' && !(payments.timeline[0].amount > 0)
         ? `Extension without fee${payments.timeline[0].forMonth ? ` for ${formatMonthKey(payments.timeline[0].forMonth)}` : ''}`
         : `Fee cleared${payments.timeline[0].forMonth ? ` for ${formatMonthKey(payments.timeline[0].forMonth)}` : ''}`,
@@ -262,9 +262,9 @@ export default function MemberHistory({
           <div className="mh-ring" role="img"
             aria-label={`${Math.abs(ring.left)} days ${ring.left < 0 ? 'expired' : 'left'}`}>
             <svg viewBox="0 0 72 72" aria-hidden="true">
-              <circle cx="36" cy="36" r={R} fill="none" stroke="rgba(255,255,255,.12)" strokeWidth="6" />
+              <circle cx="36" cy="36" r={R} fill="none" stroke="var(--border)" strokeWidth="6" />
               <circle cx="36" cy="36" r={R} fill="none"
-                stroke={ring.left < 0 ? '#fb7185' : ring.left <= 7 ? '#f5b544' : '#2dd4bf'}
+                stroke={ring.left < 0 ? '#fb7185' : ring.left <= 7 ? '#fbbf24' : '#2dd4bf'}
                 strokeWidth="6" strokeLinecap="round"
                 strokeDasharray={`${ring.frac * C} ${C}`} />
             </svg>
@@ -348,12 +348,12 @@ export default function MemberHistory({
           <div className="mh-kpis mh-kpis-2">
             {[
               ['Total paid', money(payments.totalPaid),
-                `${payments.count} payment${payments.count === 1 ? '' : 's'}`, '#7c6cff'],
+                `${payments.count} payment${payments.count === 1 ? '' : 's'}`, '#6d7cff'],
               ['Next due', dues.amountDue > 0 ? money(dues.amountDue)
                 : dues.nextDue ? money(dues.nextDue.amount) : '—',
                 dues.amountDue > 0
                   ? (dues.nextDue?.date ? `Due since ${formatDate(dues.nextDue.date)}` : 'Fee due now')
-                  : dues.nextDue ? `By ${formatDate(dues.nextDue.date)}` : 'Nothing pending', '#f5b544'],
+                  : dues.nextDue ? `By ${formatDate(dues.nextDue.date)}` : 'Nothing pending', '#fbbf24'],
             ].map(kpiCard)}
           </div>
           <div className="mh-grid2">
@@ -397,8 +397,8 @@ export default function MemberHistory({
             <Timeline empty="No payments recorded yet."
               rows={payments.timeline.map((p) => ({
                 key: p._id,
-                color: p.tag === 'late_fee' ? '#f5b544'
-                  : p.tag === 'extension_without_fee' ? '#a78bfa' : '#2dd4bf',
+                color: p.tag === 'late_fee' ? '#fbbf24'
+                  : p.tag === 'extension_without_fee' ? '#a855f7' : '#2dd4bf',
                 title: p.tag === 'extension_without_fee' && !(p.amount > 0)
                   ? `Extension without fee${p.forMonth ? ` for ${formatMonthKey(p.forMonth)}` : ''}`
                   : `Fee${p.forMonth ? ` for ${formatMonthKey(p.forMonth)}` : ''}`,
@@ -431,8 +431,8 @@ export default function MemberHistory({
           <div className="mh-kpis">
             {[
               ['Total visits', attendance.totalVisits, 'All time', '#2dd4bf'],
-              ['Streak', `${attendance.streak} day${attendance.streak === 1 ? '' : 's'}`, 'Consecutive days', '#f5b544'],
-              ['Avg duration', attendance.avgDurationMinutes ? fmtMins(attendance.avgDurationMinutes) : '—', 'Per visit', '#7c6cff'],
+              ['Streak', `${attendance.streak} day${attendance.streak === 1 ? '' : 's'}`, 'Consecutive days', '#fbbf24'],
+              ['Avg duration', attendance.avgDurationMinutes ? fmtMins(attendance.avgDurationMinutes) : '—', 'Per visit', '#6d7cff'],
               ['Last visit', attendance.lastVisit ? formatDate(attendance.lastVisit.checkIn || attendance.lastVisit.date) : '—', 'Most recent', '#38bdf8'],
             ].map(kpiCard)}
           </div>
