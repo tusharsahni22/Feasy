@@ -208,12 +208,16 @@ const CODE39 = {
   '-': 'nwnnnnwnw', '.': 'wwnnnnwnn', ' ': 'nwwnnnwnn', '*': 'nwnnwnwnn',
   $: 'nwnwnwnnn', '/': 'nwnwnnnwn', '+': 'nwnnnwnwn', '%': 'nnnwnwnwn',
 };
-function Barcode({ value, height = 44, dark = '#141a2c' }) {
+function Barcode({ value, height = 64, dark = '#111318' }) {
+  // Crisp Code 39: integer module units, wide:narrow = 3:1, generous
+  // quiet zones, black bars on pure white, NO aspect distortion
+  // (preserveAspectRatio meet + height auto) so bars stay sharp and
+  // scannable at any screen width.
   const text = String(value || '').toUpperCase().split('')
     .filter((c) => CODE39[c]).join('') || 'MEMBER';
   const encoded = `*${text}*`;
   const rects = [];
-  let x = 10; // quiet zone
+  let x = 12; // left quiet zone (modules)
   encoded.split('').forEach((ch, ci) => {
     CODE39[ch].split('').forEach((el, ei) => {
       const w = el === 'w' ? 3 : 1;
@@ -222,11 +226,12 @@ function Barcode({ value, height = 44, dark = '#141a2c' }) {
     });
     x += 1; // inter-character gap
   });
-  const width = x + 9;
+  const width = x + 11; // right quiet zone
   return (
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Member ID barcode ${text}`}
-      style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="none">
-      <rect x={0} y={0} width={width} height={height} fill="#f4f6fc" />
+      style={{ width: '100%', height: 'auto', display: 'block' }}
+      preserveAspectRatio="xMidYMid meet" shapeRendering="crispEdges">
+      <rect x={0} y={0} width={width} height={height} fill="#ffffff" />
       {rects}
     </svg>
   );
@@ -440,6 +445,20 @@ function PinDots({ pin, total = 4, shake }) {
 
 // Member routes only: lock viewport zoom (restored on unmount so landing/admin keep a11y zoom).
 // H5 wontfix-owner: zoom-lock is owner-requested for the member PWA; do not remove.
+// Member App v2 theme: Linear Dark / Apple Light, switched ONLY in
+// Profile > Settings > Appearance, persisted on this phone.
+function useMemberTheme() {
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('feasy-member-theme') === 'light' ? 'light' : 'dark'; }
+    catch { return 'dark'; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('feasy-member-theme', theme); } catch { /* private mode */ }
+  }, [theme]);
+  return [theme, setTheme];
+}
+const memberShellBg = (theme) => (theme === 'light' ? '#eef0f4' : '#07080a');
+
 function useMemberViewportLock() {
   useEffect(() => {
     const meta = document.querySelector('meta[name="viewport"]');
@@ -458,6 +477,7 @@ function useMemberViewportLock() {
 
 export function MemberLogin() {
   useMemberViewportLock();
+  const [theme] = useMemberTheme();
   const navigate = useNavigate();
   const { slug: slugParam } = useParams();
   const slug = (slugParam || DEFAULT_SLUG).toLowerCase();
@@ -598,8 +618,8 @@ export function MemberLogin() {
 
   if (slugNotFound) {
     return (
-      <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
-        <div className="mapp"><div className="screens">
+      <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
+        <div className="mapp" data-theme={theme}><div className="screens">
           <section className="screen no-nav active" aria-label="Gym not found">
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
@@ -613,8 +633,8 @@ export function MemberLogin() {
   }
   if (checking) {
     return (
-      <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
-        <div className="mapp"><div className="screens">
+      <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
+        <div className="mapp" data-theme={theme}><div className="screens">
           <section className="screen no-nav active">
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
@@ -629,8 +649,8 @@ export function MemberLogin() {
   const gymName = workspace?.name || 'your gym';
 
   return (
-    <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
-      <div className="mapp">
+    <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
+      <div className="mapp" data-theme={theme}>
         <div className="screens">
           <section className="screen no-nav active" aria-label="Login">
             <div className="login-hero">
@@ -740,6 +760,7 @@ function hasMemberFeature(member, feature) {
   return !features || features[feature] !== false;
 }
 export function MemberHome() {
+  const [theme, setTheme] = useMemberTheme();
   useMemberViewportLock();
   const navigate = useNavigate();
   const { slug: slugParam } = useParams();
@@ -920,7 +941,7 @@ export function MemberHome() {
     }
   }, [member, tab, canScan, canDiet, canNotices, setTab]);
 
-  const ctx = { member, features, summary, attendance, payments, support, notices, unreadNotices, markNoticesRead, dataErrors, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
+  const ctx = { member, theme, setTheme, features, summary, attendance, payments, support, notices, unreadNotices, markNoticesRead, dataErrors, go: setTab, toast, setSheet, tokenRef, showAmounts, toggleAmounts: () => setShowAmounts((v) => !v), reload: () => load(tokenRef.current).catch(() => {}) };
 
   async function logout() {
     // Always clear local state and go to login, even if the server call
@@ -935,8 +956,8 @@ export function MemberHome() {
 
   if (!member) {
     return (
-      <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
-        <div className="mapp"><div className="screens">
+      <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
+        <div className="mapp" data-theme={theme}><div className="screens">
           <section className="screen no-nav active">
             <div className="login-hero">
               <div className="logo-mark" aria-hidden="true">F</div>
@@ -956,8 +977,8 @@ export function MemberHome() {
   }
 
   return (
-    <div style={{ background: '#0a0e1a', minHeight: '100dvh' }}>
-      <div className="mapp">
+    <div style={{ background: memberShellBg(theme), minHeight: '100dvh' }}>
+      <div className="mapp" data-theme={theme}>
         <div className="screens">
           {tab === 'home' && <HomeTab {...ctx} />}
           {tab === 'attendance' && <AttendanceTab {...ctx} />}
@@ -1236,13 +1257,8 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
         <p>{monthLabel}{member.shiftTiming ? ` · ${member.shiftTiming}` : ''}</p>
       </div>
 
-      <div className="att-summary">
-        <div className="stat-card"><span className="lab" style={{ color: 'var(--emerald)' }}>VISITS</span><span className="big" style={{ display: 'block' }}>{presentDays.size}</span><span className="sub" style={{ display: 'block' }}>{isCurrentMonth ? 'this month' : 'that month'}</span></div>
-        <div className="stat-card"><span className="lab" style={{ color: 'var(--sky)' }}>ATTENDANCE</span><span className="big" style={{ display: 'block' }}>{pct}%</span><span className="sub" style={{ display: 'block' }}>of {openDays} open days</span></div>
-        <div className="stat-card"><span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span><span className="big" style={{ display: 'block' }}>{streak}<span style={{ fontSize: 15, color: 'var(--dim)' }}> {streak === 1 ? 'day' : 'days'}</span></span><span className="sub" style={{ display: 'block' }}>Sundays skipped</span></div>
-      </div>
-
-      <div className="card" style={{ marginTop: 16 }}>
+      {/* Order per owner: calendar first, then week-wise bar graph, then summary + history */}
+      <div className="card" style={{ marginTop: 20 }}>
         <div className="cal-head">
           <button type="button" className="cal-nav" aria-label="Previous month" onClick={() => moveMonth(-1)}>‹</button>
           <h3>{monthLabel}</h3>
@@ -1278,6 +1294,7 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
         </div>
       </div>
 
+
       <div className="section-head"><h3>Visits per week</h3><span className="small muted">Last 6 weeks</span></div>
       <div className="card">
         <div className="bars">
@@ -1288,6 +1305,13 @@ function AttendanceTab({ member, attendance, dataErrors, reload }) {
             </div>
           ))}
         </div>
+      </div>
+
+
+      <div className="att-summary">
+        <div className="stat-card"><span className="lab" style={{ color: 'var(--emerald)' }}>VISITS</span><span className="big" style={{ display: 'block' }}>{presentDays.size}</span><span className="sub" style={{ display: 'block' }}>{isCurrentMonth ? 'this month' : 'that month'}</span></div>
+        <div className="stat-card"><span className="lab" style={{ color: 'var(--sky)' }}>ATTENDANCE</span><span className="big" style={{ display: 'block' }}>{pct}%</span><span className="sub" style={{ display: 'block' }}>of {openDays} open days</span></div>
+        <div className="stat-card"><span className="lab" style={{ color: 'var(--saffron)' }}>STREAK</span><span className="big" style={{ display: 'block' }}>{streak}<span style={{ fontSize: 15, color: 'var(--dim)' }}> {streak === 1 ? 'day' : 'days'}</span></span><span className="sub" style={{ display: 'block' }}>Sundays skipped</span></div>
       </div>
 
       <div className="section-head"><h3>Recent visits</h3></div>
@@ -1951,7 +1975,7 @@ function NoticesTab({ member, support, notices: gymNotices, setSheet, go, dataEr
   );
 }
 
-function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, reload }) {
+function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, reload, theme, setTheme }) {
   const canDiet = hasMemberFeature(member, 'diet');
   const canNotices = hasMemberFeature(member, 'notices');
   const st = statusOf(member);
@@ -2009,10 +2033,10 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
             {member.shiftTiming && <><p className="lab" style={{ marginTop: 12 }}>Shift</p><p className="val">{member.shiftTiming}</p></>}
           </div>
         </div>
-        <div className="barcode-real"><Barcode value={member.memberId} height={48} /></div>
-        <p className="tiny muted" style={{ textAlign: 'center', marginTop: 8, letterSpacing: '.3em' }}>
-          Member ID · {String(member.memberId || '').split('').join(' ')}
-        </p>
+        <div className="barcode-real">
+          <Barcode value={member.memberId} height={64} />
+          <p className="barcode-id">{member.memberId}</p>
+        </div>
       </div>
 
       <div className="section-head">
@@ -2049,6 +2073,19 @@ function ProfileTab({ member, support, tokenRef, go, logout, setSheet, toast, re
           <span className="chev"><Ic name="chev" /></span>
         </button>
         )}
+      </div>
+
+
+      <div className="section-head"><h3>Settings</h3></div>
+      <div className="card appearance-card">
+        <p className="appearance-label">Appearance</p>
+        <div className="appearance-seg" role="group" aria-label="Appearance theme">
+          <button type="button" className={theme === 'dark' ? 'on' : ''} aria-pressed={theme === 'dark'}
+            onClick={() => setTheme && setTheme('dark')}>Linear Dark</button>
+          <button type="button" className={theme === 'light' ? 'on' : ''} aria-pressed={theme === 'light'}
+            onClick={() => setTheme && setTheme('light')}>Apple Light</button>
+        </div>
+        <p className="small muted" style={{ marginTop: 8 }}>Applies across the whole member app on this phone.</p>
       </div>
 
       <div className="section-head"><h3>Account &amp; security</h3></div>
