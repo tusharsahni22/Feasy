@@ -33,6 +33,7 @@ import { isAdminHost, isSuperHost, ADMIN_ORIGIN, MAIN_ORIGIN } from './lib/host.
 import { useAuth } from './context/AuthContext.jsx';
 import { Loading } from './components/ui/Loader.jsx';
 import { FeatureRoute } from './components/layout/FeatureGate.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 
 const RETURN_KEY = 'feasy_staff_return_to';
 export const ADMIN_THEME_KEY = 'feasy-admin-theme';
@@ -187,19 +188,19 @@ export default function App() {
   // ---- Super host (superadmin.* / dev-superadmin.*): Super Admin only ----
   if (isSuperHost) {
     return (
-      <Suspense fallback={<Loading label="Loading…" />}><Routes>
+      <ErrorBoundary key={location.pathname}><Suspense fallback={<Loading label="Loading…" />}><Routes>
         <Route path="/" element={<SuperAdmin />} />
         <Route path="/super-admin" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes></Suspense>
+      </Routes></Suspense></ErrorBoundary>
     );
   }
 
   // ---- Admin host (dev-admin.*): staff login + dashboard only ----
   if (isAdminHost) {
     return (
-      <Suspense fallback={<Loading label="Loading…" />}><Routes>
+      <ErrorBoundary key={location.pathname}><Suspense fallback={<Loading label="Loading…" />}><Routes>
         <Route
           path="/login"
           element={!loading && isAuthenticated
@@ -218,14 +219,14 @@ export default function App() {
         <Route path="/super-admin" element={<SuperAdmin />} />
         {staffRoutes}
         <Route path="*" element={<NotFound />} />
-      </Routes></Suspense>
+      </Routes></Suspense></ErrorBoundary>
     );
   }
 
   // ---- Main/customer host: landing + member login only, NO admin login ----
   const toAdmin = (path) => <ExternalRedirect to={`${ADMIN_ORIGIN}${path}`} />;
   return (
-    <Suspense fallback={<Loading label="Loading…" />}><Routes>
+    <ErrorBoundary key={location.pathname}><Suspense fallback={<Loading label="Loading…" />}><Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/w/:slug" element={<Landing />} />
       <Route path="/landing" element={<Landing />} />
@@ -253,6 +254,6 @@ export default function App() {
       ))}
       {/* Unknown routes are a real 404 page, not a soft-404 homepage. */}
       <Route path="*" element={<NotFound />} />
-    </Routes></Suspense>
+    </Routes></Suspense></ErrorBoundary>
   );
 }

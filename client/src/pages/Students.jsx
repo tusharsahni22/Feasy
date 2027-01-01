@@ -178,15 +178,15 @@ export default function Students() {
         ) : (
           <div className="table-scroll">
             <table className="tbl members-tbl">
-              <colgroup><col style={{ width: 230 }} /><col style={{ width: 150 }} /><col style={{ width: 90 }} /><col style={{ width: 190 }} /><col style={{ width: 210 }} /><col style={{ width: 150 }} /><col style={{ width: 110 }} /><col style={{ width: 120 }} /></colgroup>
+              <colgroup><col style={{ width: 220 }} /><col style={{ width: 150 }} /><col style={{ width: 84 }} /><col style={{ width: 190 }} /><col style={{ width: 220 }} /><col style={{ width: 140 }} /><col style={{ width: 150 }} /><col style={{ width: 132 }} /></colgroup>
               <thead>
                 <tr>
                   <th>{labels.memberSingular}</th>
-                  <th>{labels.categorySingular}</th>
-                  <th className="right">{labels.feeLabel} / mo</th>
+                  <th>Tier</th>
+                  <th className="right">Fee/mo</th>
                   <th>Next due</th>
                   <th className="hide-md">Last fee</th>
-                  <th>{labels.subscriptionLabel}</th>
+                  <th>Membership</th>
                   <th className="hide-md">Status</th>
                   <th className="right">Actions</th>
                 </tr>
