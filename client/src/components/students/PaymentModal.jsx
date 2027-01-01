@@ -24,18 +24,22 @@ const currentMonthKey = istMonthKey;
 
 export default function PaymentModal({ student, onClose, onSaved }) {
   const { money, labels } = useSettings();
-  const [originalAmount, setOriginalAmount] = useState(student?.monthlyFee ?? 0);
-  const [amount, setAmount] = useState(student?.monthlyFee ?? 0);
+  /* Arrears (last month's fee paid this month): default fee month =
+     month owed, Late fee, No extend — extending would make the next
+     cycle due immediately. */
+  const arrears = (student?.amountDue || 0) > 0;
+  const [originalAmount, setOriginalAmount] = useState(student?.amountDue || student?.monthlyFee || 0);
+  const [amount, setAmount] = useState(student?.amountDue || student?.monthlyFee || 0);
   const [discountCode, setDiscountCode] = useState('');
   const [appliedDiscount, setAppliedDiscount] = useState(null);
   const [validatingDiscount, setValidatingDiscount] = useState(false);
   const [method, setMethod] = useState('cash');
-  const [forMonth, setForMonth] = useState(currentMonthKey());
-  const [tag, setTag] = useState('on_time');
+  const [forMonth, setForMonth] = useState(arrears && student?.duesForMonth ? student.duesForMonth : currentMonthKey());
+  const [tag, setTag] = useState(arrears ? 'late_fee' : 'on_time');
   const [customTag, setCustomTag] = useState('');
   const [paidAt, setPaidAt] = useState(istToday());
   const [note, setNote] = useState('');
-  const [extendMode, setExtendMode] = useState('from_end');
+  const [extendMode, setExtendMode] = useState(arrears ? 'none' : 'from_end');
   const [renewUntil, setRenewUntil] = useState('');
   const renew = extendMode !== 'none';
   const freeExtension = tag === 'extension_without_fee';

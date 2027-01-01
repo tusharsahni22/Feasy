@@ -85,7 +85,9 @@ export default function Payments() {
   );
 
   const rows = payments || [];
-  const total = rows.reduce((s, p) => s + (p.amount || 0), 0);
+  const paidRows = rows.filter((p) => (p.amount || 0) > 0);
+  const freeRows = rows.filter((p) => !((p.amount || 0) > 0));
+  const total = paidRows.reduce((s, p) => s + (p.amount || 0), 0);
   const hasFilters = student || method || tag || from || to;
 
   async function confirmDelete() {
@@ -106,7 +108,7 @@ export default function Payments() {
         <div>
           <div className="eyebrow">Ledger</div>
           <h2>Payments</h2>
-          <p>Every {labels.feeLabel.toLowerCase()} collected, newest first. Filter by {labels.memberSingular.toLowerCase()}, method or date.</p>
+          <p>Members who paid, newest first. ₹0 extensions without fee are tagged and never counted as collected.</p>
         </div>
         <Button variant="primary" icon={IndianRupee} onClick={() => setPicking(true)}>
           Record payment
@@ -160,7 +162,7 @@ export default function Payments() {
       </div>
 
       <Card
-        subtitle={`${rows.length} payments · ${money(total)} collected`}
+        subtitle={`${paidRows.length} ${paidRows.length === 1 ? 'payment' : 'payments'} · ${money(total)} collected${freeRows.length ? ` · ${freeRows.length} extension${freeRows.length === 1 ? '' : 's'} without fee (₹0, not collected)` : ''}`}
         bodyClass="tight"
         title="Transactions"
       >
