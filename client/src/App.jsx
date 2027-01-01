@@ -19,6 +19,7 @@ const AuditLogs = lazy(() => import('./pages/AuditLogs.jsx'));
 const Attendance = lazy(() => import('./pages/Attendance.jsx'));
 const Discounts = lazy(() => import('./pages/Discounts.jsx'));
 const DietPlans = lazy(() => import('./pages/DietPlans.jsx'));
+const MyPlan = lazy(() => import('./pages/MyPlan.jsx'));
 const StudentSelfCheckIn = lazy(() => import('./pages/StudentSelfCheckIn.jsx'));
 import NotFound from './pages/NotFound.jsx';
 import Landing from './pages/Landing.jsx';
@@ -28,6 +29,7 @@ const MemberHome = lazy(() => import('./pages/Member.jsx').then(m => ({ default:
 import { isAdminHost, isSuperHost, ADMIN_ORIGIN, MAIN_ORIGIN } from './lib/host.js';
 import { useAuth } from './context/AuthContext.jsx';
 import { Loading } from './components/ui/Loader.jsx';
+import { FeatureRoute } from './components/layout/FeatureGate.jsx';
 
 const RETURN_KEY = 'feasy_staff_return_to';
 
@@ -125,13 +127,14 @@ export default function App() {
       <Route path="/students/:id" element={<StudentDetail />} />
       <Route path="/students/:id/edit" element={<StudentForm />} />
       <Route path="/attendance" element={<Attendance />} />
-      <Route path="/diet-plans" element={<DietPlans />} />
-      <Route path="/discounts" element={<Discounts />} />
+      <Route path="/diet-plans" element={<FeatureRoute feature="diet"><DietPlans /></FeatureRoute>} />
+      <Route path="/discounts" element={<FeatureRoute feature="discounts"><Discounts /></FeatureRoute>} />
       <Route path="/fees" element={<FeesPlans />} />
       <Route path="/payments" element={<Payments />} />
-      <Route path="/reminders" element={<Reminders />} />
+      <Route path="/reminders" element={<FeatureRoute feature="reminders"><Reminders /></FeatureRoute>} />
       <Route path="/team" element={<Team />} />
-      <Route path="/audit-logs" element={<AuditLogs />} />
+      <Route path="/audit-logs" element={<FeatureRoute feature="audit"><AuditLogs /></FeatureRoute>} />
+      <Route path="/my-plan" element={<MyPlan />} />
       <Route path="/settings" element={<Settings />} />
       <Route path="/workspaces" element={<Workspaces />} />
     </Route>
@@ -195,7 +198,7 @@ export default function App() {
       <Route path="/super-admin" element={<SuperAdmin />} />
       {/* Staff/dashboard paths live on the admin host (keep deep link) */}
       {['/students', '/students/*', '/attendance', '/diet-plans', '/discounts',
-        '/fees', '/payments', '/reminders', '/team', '/audit-logs', '/settings',
+        '/fees', '/payments', '/reminders', '/team', '/audit-logs', '/settings', '/my-plan',
         '/workspaces', '/dashboard'].map((path) => (
         <Route
           key={path}
